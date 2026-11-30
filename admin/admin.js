@@ -4184,7 +4184,14 @@ function gastoEnAprobacion(f) {
   });
 }
 function esManoDeObra(nombre) { return String(nombre || "").trim().toLowerCase() === "mano de obra"; }
-function esTareaCita(t) { return t.tipo === "cita"; }
+function esTareaCita(t) { return t.tipo === "cita" || t.tipo === "cita_borrada"; }
+// De una cita borrada ya no queda la cita: lo que se enseña va en la tarea.
+function datosCita(t) {
+  if (t.tipo !== "cita_borrada") {
+    return { titulo: t.cita_titulo, inicio: t.cita_inicio, direccion: t.cita_direccion };
+  }
+  try { return JSON.parse(t.cambios || "{}"); } catch (e) { return {}; }
+}
 function esTareaGasto(t) { return t.tipo === "validar_gasto" || t.tipo === "editar_gasto"; }
 
 // Cómo se lee un valor de un gasto en la tarea de aprobar su edición.
@@ -4288,18 +4295,19 @@ function abrirTareaGasto(t) {
 
 // Aviso de una cita nueva en una obra que lleva quien la recibe.
 function abrirTareaCita(t) {
-  var pendiente = t.estado === "pendiente";
+  var pendiente = t.estado === "pendiente", borrada = t.tipo === "cita_borrada", dc = datosCita(t);
+  var accion = borrada ? "borrado" : "puesto";
   modal(t.titulo,
     '<div class="aviso aviso--err" id="tc-err" hidden></div>' +
     '<p style="color:var(--muted);line-height:1.55">' +
-      (YO && t.solicita_id === YO.id ? "Has puesto" : esc(t.solicita || "Alguien del equipo") + " ha puesto") +
+      (YO && t.solicita_id === YO.id ? "Has " + accion : esc(t.solicita || "Alguien del equipo") + " ha " + accion) +
       " una cita en tu obra <b>" + esc(t.obra || "") + "</b>.</p>" +
-    (t.cita_titulo
+    (dc.titulo
       ? '<div class="tabla-caja"><table><tbody>' +
-        "<tr><th>Qué es</th><td>" + esc(t.cita_titulo) + "</td></tr>" +
-        "<tr><th>Cuándo</th><td>" + esc(fechaHora(t.cita_inicio)) + "</td></tr>" +
-        (t.cita_direccion && t.cita_direccion.replace(/[ ,]/g, "")
-          ? "<tr><th>Dónde</th><td>" + esc(t.cita_direccion) + "</td></tr>" : "") +
+        "<tr><th>" + (borrada ? "Qué era" : "Qué es") + "</th><td>" + esc(dc.titulo) + "</td></tr>" +
+        "<tr><th>Cuándo</th><td>" + esc(fechaHora(dc.inicio)) + "</td></tr>" +
+        (dc.direccion && dc.direccion.replace(/[ ,]/g, "")
+          ? "<tr><th>Dónde</th><td>" + esc(dc.direccion) + "</td></tr>" : "") +
         "</tbody></table></div>"
       : "<p style='color:var(--muted)'>La cita ya no existe.</p>") +
     (pendiente ? "" : '<p style="margin:12px 0 0">' + estadoTarea(t) + "</p>"),
@@ -4361,7 +4369,7 @@ function verTareas() {
           '<span class="vis-item__foto tarea__ico">' + svg(esTareaGasto(t) ? ico.euro : esTareaCita(t) ? ico.calendario : ico.estrella) + "</span>" +
           '<span class="vis-item__txt"><b>' + esc(t.titulo) + "</b>" +
             (esTareaCita(t)
-              ? "<small>" + esc(fechaHora(t.cita_inicio)) + "</small>" +
+              ? "<small>" + esc((t.tipo === "cita_borrada" ? "Borrada · " : "") + fechaHora(datosCita(t).inicio)) + "</small>" +
                 "<small>" + esc(t.obra || "") + (t.solicita ? " · de " + esc(t.solicita) : "") + "</small>"
               : esTareaGasto(t)
               ? "<small>" + esc("De " + (t.solicita || "un miembro")) + "</small>" +

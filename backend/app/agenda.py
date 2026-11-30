@@ -21,6 +21,7 @@ import logging
 import os
 import secrets
 import threading
+from urllib.parse import quote
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -351,55 +352,89 @@ def _cuando(c: dict) -> str:
     return texto
 
 
-def _correo_cita(cita_id: int, responsable_id: int, quien_id: int):
+def cita_formateada(cita_id: int) -> dict | None:
+    """La cita como la pinta la agenda, en sus dos versiones: con la dirección
+    del cliente como último recurso (True) y sin ella (False). Se guarda antes
+    de borrarla para poder avisar después."""
+    dia = db.escalar("SELECT substr(inicio, 1, 10) FROM citas WHERE id = ?", (cita_id,))
+    if not dia:
+        return None
+    out = {}
+    for con in (True, False):
+        lista = [c for c in _citas(dia, dia, None, con_cliente=con) if c["id"] == cita_id]
+        if not lista:
+            return None
+        out[con] = lista[0]
+    return out
+
+
+def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: bool = False):
     from .auth import usuario_por_id
     from .equipo import _correo
 
     resp, quien = usuario_por_id(responsable_id), usuario_por_id(quien_id)
     if not resp or not resp["activo"] or not (resp.get("email") or "").strip():
         return
-    dia = db.escalar("SELECT substr(inicio, 1, 10) FROM citas WHERE id = ?", (cita_id,))
-    if not dia:
-        return
-    citas = [c for c in _citas(dia, dia, None, con_cliente=ve_clientes(resp)) if c["id"] == cita_id]
-    if not citas:
-        return
     # Nada del cliente para quien no tiene el permiso de verlo.
-    c = sin_clientes(resp, citas)[0]
+    c = sin_clientes(resp, [dict(versiones[ve_clientes(resp)])])[0]
     yo_misma = quien_id == responsable_id
+    quien_txt = "Has" if yo_misma else f"{(quien or {}).get('nombre') or 'Alguien del equipo'} ha"
+    accion = "borrado" if borrada else "puesto"
     parrafos = [
-        ("Has puesto una cita" if yo_misma else
-         f"{(quien or {}).get('nombre') or 'Alguien del equipo'} ha puesto una cita")
-        + f" en tu obra «{c['obra']}»." if c.get("obra") else "Hay una cita nueva.",
+        f"{quien_txt} {accion} una cita en tu obra «{c['obra']}»." if c.get("obra")
+        else f"{quien_txt} {accion} una cita.",
         f"Qué: {c['titulo']}",
         f"Cuándo: {_cuando(c)}",
     ]
+    maps = None
     if c.get("direccion_efectiva"):
         parrafos.append(f"Dónde: {c['direccion_efectiva']}")
+        # Búsqueda de Google Maps con la dirección: en el móvil abre la app.
+        if not borrada:
+            maps = ("Cómo llegar (Google Maps)",
+                    "https://www.google.com/maps/search/?api=1&query=" + quote(c["direccion_efectiva"]))
     if c.get("profesional"):
         parrafos.append(f"Profesional: {c['profesional']}")
     if c.get("cliente"):
         parrafos.append(f"Cliente: {c['cliente']}" + (f" · {c['cliente_tel']}" if c.get("cliente_tel") else ""))
     if (c.get("notas") or "").strip():
         parrafos.append(f"Notas: {c['notas'].strip()}")
-    parrafos.append("Va adjunta para añadirla a tu calendario.")
-    _correo(resp["email"], f"Cita nueva: {c['titulo']} · {c['obra'] or ''}".rstrip(" ·"),
+    if borrada:
+        parrafos.append("Ya no está en la agenda. Si la tenías en tu calendario, bórrala de ahí también.")
+    else:
+        parrafos.append("Va adjunta para añadirla a tu calendario.")
+    asunto = f"{'Cita borrada' if borrada else 'Cita nueva'}: {c['titulo']} · {c['obra'] or ''}".rstrip(" ·")
+    _correo(resp["email"], asunto,
             f"Hola {(resp.get('nombre') or '').split(' ')[0]},".replace("Hola ,", "Hola,"),
             parrafos, "Ver en la agenda", PANEL_URL,
             "Te llega porque eres el responsable de la obra.",
-            adjuntos=[("cita.ics", _ics([c], "Loureiro · Cita").encode("utf-8"))])
+            adjuntos=None if borrada else [("cita.ics", _ics([c], "Loureiro · Cita").encode("utf-8"))],
+            otro_boton=maps)
+
+
+def _en_segundo_plano(versiones: dict | None, responsable_id: int, quien_id: int, borrada: bool):
+    # El SMTP tarda unos segundos: guardar o borrar la cita no lo espera.
+    if not versiones:
+        return
+
+    def enviar():
+        try:
+            _correo_cita(versiones, responsable_id, quien_id, borrada)
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo mandar el correo de la cita %s", versiones[True].get("id"))
+    threading.Thread(target=enviar, daemon=True).start()
 
 
 def avisar_cita(cita_id: int, responsable_id: int, quien_id: int):
-    """Manda al responsable de la obra el correo de la cita nueva, con la cita
-    en .ics para su calendario. En segundo plano: el SMTP tarda unos
-    segundos y guardar la cita no tiene que esperarlo."""
-    def enviar():
-        try:
-            _correo_cita(cita_id, responsable_id, quien_id)
-        except Exception:  # noqa: BLE001
-            log.exception("no se pudo mandar el correo de la cita %s", cita_id)
-    threading.Thread(target=enviar, daemon=True).start()
+    """Correo al responsable de la obra por una cita nueva, con la cita en
+    .ics para su calendario y el enlace a Google Maps."""
+    _en_segundo_plano(cita_formateada(cita_id), responsable_id, quien_id, borrada=False)
+
+
+def avisar_cita_borrada(versiones: dict | None, responsable_id: int, quien_id: int):
+    """Correo al responsable de la obra por una cita que se ha borrado.
+    `versiones` sale de cita_formateada ANTES de borrarla."""
+    _en_segundo_plano(versiones, responsable_id, quien_id, borrada=True)
 
 
 @publico.get("/agenda/{token}.ics")
