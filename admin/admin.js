@@ -1392,7 +1392,7 @@ function celda(col, fila) {
   if (col.tipo === "estadoGasto") {
     var est = (cache["listas/gasto-estados"] || []).filter(function (e) { return e.nombre === v; })[0];
     return (v ? '<span class="tag ' + (est && est.pagado ? "tag--verde" : "tag--amber") + '">' + esc(v) + "</span>" : "—") +
-      (fila.edicion_pendiente ? ' <span class="tag" title="Hay una edición esperando al administrador">edición pedida</span>' : "");
+      "";
   }
   if (col.tipo === "conIva") return fila[col.c] ? eur(conIva(fila)) : "—";
   if (col.tipo === "tique") {
@@ -1464,7 +1464,7 @@ function pintarFilas(clave, filas) {
              : '<button data-accion="' + i + ":" + f.id + '" title="' + esc(a.titulo) + '">' + svg(ico[a.ico]) + "</button>";
          }).join("") +
          (m.soloAlta && !esAdmin()
-           ? '<button data-editar="' + f.id + '" title="Ver o pedir una edición">' + svg(ico.lapiz) + "</button>"
+           ? '<button data-editar="' + f.id + '" title="Ver o solicitar una modificación">' + svg(ico.lapiz) + "</button>"
            : '<button data-editar="' + f.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
              '<button class="borrar" data-borrar="' + f.id + '" title="Borrar">' + svg(ico.papelera) + "</button>") +
          "</td></tr>";
@@ -1745,7 +1745,8 @@ function abrirFormulario(clave, registro, inicial) {
       (pideEdicion
         ? '<div class="aviso aviso--aviso">Este gasto ya está apuntado' +
           (registro.estado ? " (" + esc(registro.estado) + ")" : "") + ". Cambia lo que haga falta y pulsa " +
-          "«Solicitar edición»: el administrador lo revisa y, si lo aprueba, se aplica." +
+          "«Solicitar modificación»: el gasto pasa a «Modificación solicitada» hasta que el administrador " +
+          "la apruebe o la rechace." +
           (registro.edicion_pendiente ? " <b>Ya hay una petición esperando: la nueva la sustituye.</b>" : "") +
           "</div>"
         : "") +
@@ -1796,13 +1797,13 @@ function abrirFormulario(clave, registro, inicial) {
           : '<small style="color:var(--muted-2);font-size:.79rem">PDF, Word, Excel, PowerPoint, OpenDocument, TXT o CSV, hasta 20 MB cada uno.</small>');
     }
 
-    modal(pideEdicion ? "Pedir edición del " + m.uno : m.uno ? (editando ? "Editar " + m.uno : m.nuevo || "Nueva " + m.uno)
+    modal(pideEdicion ? "Pedir modificación del " + m.uno : m.uno ? (editando ? "Editar " + m.uno : m.nuevo || "Nueva " + m.uno)
                : (editando ? "Editar " : "Nuevo en ") + m.titulo.toLowerCase(), cuerpo,
       (editando && m.borrarDesdeFicha
         ? '<button class="btn btn--peligro" id="f-borrar" style="margin-right:auto">Borrar</button>'
         : "") +
       '<button class="btn btn--fant" id="f-cancelar">Cancelar</button>' +
-      '<button class="btn btn--amber" id="f-guardar">' + (pideEdicion ? "Solicitar edición" : "Guardar") + "</button>");
+      '<button class="btn btn--amber" id="f-guardar">' + (pideEdicion ? "Solicitar modificación" : "Guardar") + "</button>");
 
     var galeria = m.fotos ? galeriaFotos({
       caja: "#f-fotos", entradas: "#modal .f-imagen", guardar: "#f-guardar",
@@ -2120,7 +2121,7 @@ function abrirFormulario(clave, registro, inicial) {
           .then(function () {
             return api("/api/admin/" + m.recurso + "/" + registro.id + "/solicitar-edicion",
                        { metodo: "POST", datos: { cambios: datos, motivo: $("#f-motivo").value.trim() } })
-              .then(function () { return "Edición pedida. La aplicará el administrador si la aprueba"; })
+              .then(function () { return "Modificación solicitada. La aplicará el administrador si la aprueba"; })
               .catch(function (err) {
                 if (tiqueNuevo && /No has cambiado nada/.test(err.message)) return "Tique guardado";
                 throw err;
@@ -2133,7 +2134,7 @@ function abrirFormulario(clave, registro, inicial) {
           })
           .catch(function (err) {
             var e = $("#f-err"); e.textContent = err.message; e.hidden = false;
-            btn.disabled = false; btn.textContent = "Solicitar edición";
+            btn.disabled = false; btn.textContent = "Solicitar modificación";
           });
         return;
       }
@@ -2839,8 +2840,10 @@ function moverStock(art) {
 // como activa (el contador del panel).
 var LISTAS_EDIT = {
   "gasto-categorias": { una: "categoría", nueva: "Nueva categoría", ruta: "listas/gasto-categorias",
+    ver: { vista: "costes", param: "categoria", titulo: "Ver los gastos de esta categoría" },
     cosas: "gastos", ayuda: "Si cambias el nombre de una categoría, cambia también en todos los gastos que la llevan." },
   "gasto-estados": { una: "estado", nueva: "Nuevo estado", ruta: "listas/gasto-estados", cosas: "gastos",
+    ver: { vista: "costes", param: "estado", titulo: "Ver los gastos en este estado" },
     marca: { c: "pagado", si: "Pagado", no: "Pendiente de pago", pregunta: "Un gasto en este estado cuenta como" },
     ayuda: "El estado marcado como «Pagado» cuenta como pagado en contabilidad; el resto, como pendiente de pago. " +
            "Los gastos nuevos empiezan en el primer estado pendiente de la lista." },
@@ -2849,6 +2852,7 @@ var LISTAS_EDIT = {
     ayuda: "Son las opciones del desplegable «¿Cómo nos conociste?» de la web y de la ficha del cliente. " +
            "Si cambias un nombre, cambia en los clientes y solicitudes que lo llevan." },
   "obra-estados": { una: "estado", nueva: "Nuevo estado", ruta: "listas/obra-estados", cosas: "obras",
+    ver: { vista: "obras", param: "estado", titulo: "Ver las obras en este estado" },
     marca: { c: "activa", si: "Obra activa", no: "No activa", pregunta: "Una obra en este estado cuenta como" },
     ayuda: "Las obras en un estado marcado como activo cuentan en «Obras activas» del panel. " +
            "Las obras nuevas empiezan en el primer estado de la lista." }
@@ -2867,10 +2871,18 @@ function verListaEditable(clave) {
       '<th class="num">' + esc(L.cosas.charAt(0).toUpperCase() + L.cosas.slice(1)) + '</th><th class="num">Acciones</th></tr></thead><tbody>';
     filas.forEach(function (f) {
       var si = L.marca && f[L.marca.c];
-      h += "<tr><td><b>" + esc(f.nombre) + "</b></td>" +
+      // Pinchar el nombre lleva a la lista filtrada por él.
+      var enlace = L.ver
+        ? '<a class="enlace-num" href="#' + L.ver.vista + "?" + L.ver.param + "=" + encodeURIComponent(f.nombre) +
+          '" title="' + esc(L.ver.titulo) + '"><b>' + esc(f.nombre) + "</b></a>"
+        : "<b>" + esc(f.nombre) + "</b>";
+      h += "<tr><td>" + enlace + "</td>" +
         (L.marca ? '<td><span class="tag ' + (si ? "tag--verde" : "tag--amber") + '">' +
                    esc(si ? L.marca.si : L.marca.no) + "</span></td>" : "") +
-        '<td class="num">' + f.n + "</td>" +
+        '<td class="num">' + (L.ver && f.n
+          ? '<a class="enlace-num" href="#' + L.ver.vista + "?" + L.ver.param + "=" + encodeURIComponent(f.nombre) +
+            '" title="' + esc(L.ver.titulo) + '">' + f.n + "</a>"
+          : f.n) + "</td>" +
         '<td class="acciones"><button data-editar="' + f.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
         '<button class="borrar" data-borrar="' + f.id + '" title="Borrar">' + svg(ico.papelera) + "</button></td></tr>";
     });
@@ -4164,7 +4176,7 @@ function abrirTareaGasto(t) {
         cuerpo += "<p style='color:var(--muted)'>Ese gasto ya no existe.</p>";
       } else {
         cuerpo += '<p style="color:var(--muted);line-height:1.55">' +
-          esc(t.solicita || "Un miembro") + (edicion ? " pide cambiar este gasto:" : " ha apuntado este gasto:") + "</p>" +
+          esc(t.solicita || "Un miembro") + (edicion ? " solicita modificar este gasto:" : " ha apuntado este gasto:") + "</p>" +
           '<div class="tabla-caja"><table><tbody>' +
           "<tr><th>Concepto</th><td>" + esc(g.concepto) + "</td></tr>" +
           "<tr><th>Obra</th><td>" + esc(valorGasto("obra_id", g.obra_id)) + "</td></tr>" +
@@ -4186,7 +4198,7 @@ function abrirTareaGasto(t) {
             : '<p style="color:var(--muted-2);font-size:.88rem;margin-top:10px">Sin tique adjunto.</p>');
         if (edicion) {
           var iva = cambios.iva !== undefined ? cambios.iva : g.iva;
-          cuerpo += '<h3 style="margin:16px 0 8px">Cambios que pide</h3>' +
+          cuerpo += '<h3 style="margin:16px 0 8px">Cambios que solicita</h3>' +
             '<div class="tabla-caja"><table><thead><tr><th>Campo</th><th>Ahora</th><th>Pasaría a</th></tr></thead><tbody>' +
             Object.keys(cambios).map(function (c) {
               return "<tr><td>" + esc(etiquetas[c] || c) + "</td><td>" + esc(valorGasto(c, g[c], g.iva)) +
@@ -4200,7 +4212,7 @@ function abrirTareaGasto(t) {
         (pendiente && g
           ? '<button class="btn btn--fant btn--sm" id="tg-rechazar" style="margin-right:auto">Rechazar</button>' +
             '<button class="btn btn--fant" id="tg-no">Cerrar</button>' +
-            '<button class="btn btn--amber" id="tg-si">' + (edicion ? "Aprobar edición" : "Aprobar gasto") + "</button>"
+            '<button class="btn btn--amber" id="tg-si">' + (edicion ? "Aprobar modificación" : "Aprobar gasto") + "</button>"
           : '<button class="btn btn--fant" id="tg-no">Cerrar</button>'), true);
       $("#tg-no").addEventListener("click", cerrarModal);
       if (g) {
@@ -4221,12 +4233,12 @@ function abrirTareaGasto(t) {
       if ($("#tg-si")) $("#tg-si").addEventListener("click", function () {
         this.disabled = true;
         api("/api/admin/tareas/" + t.id + "/aprobar", { metodo: "POST" })
-          .then(function () { listo(edicion ? "Edición aplicada" : "Gasto aprobado: pendiente de cobro"); })
+          .then(function () { listo(edicion ? "Modificación aplicada" : "Gasto aprobado: pendiente de cobro"); })
           .catch(fallo);
       });
       if ($("#tg-rechazar")) $("#tg-rechazar").addEventListener("click", function () {
         api("/api/admin/tareas/" + t.id + "/estado", { metodo: "PUT", datos: { estado: "descartada" } })
-          .then(function () { listo(edicion ? "Edición rechazada: el gasto no cambia" : "Tarea rechazada"); })
+          .then(function () { listo(edicion ? "Modificación rechazada: el gasto vuelve a su estado" : "Tarea rechazada"); })
           .catch(fallo);
       });
     });
@@ -4261,7 +4273,7 @@ function verTareas() {
       if (!filas.length) {
         caja.innerHTML = '<div class="vacia">' + (TAREAS_FILTRO === "pendiente"
           ? "No hay nada pendiente. Aquí salen pedir la valoración al cliente cuando una obra pasa a «terminada» " +
-            "y, al administrador, aprobar los gastos y las ediciones de gastos que piden los miembros."
+            "y, al administrador, aprobar los gastos y las modificaciones de gastos que solicitan los miembros."
           : "No hay tareas en este estado.") + "</div>";
         return;
       }

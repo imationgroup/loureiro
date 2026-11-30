@@ -826,6 +826,9 @@ MIGRACIONES = [
     # apunta un miembro, hasta que el administrador lo valida) y «cobro»
     # (validado, pendiente de cobro). Se pueden renombrar pero no borrar.
     ("gasto_estados", "clave", "TEXT"),
+    # El estado que tenía el gasto antes de pedir la modificación: al aprobarla
+    # o rechazarla, vuelve a él.
+    ("tareas", "estado_previo", "TEXT"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
@@ -835,8 +838,8 @@ CATEGORIAS_GASTO = ["material", "mano de obra", "subcontrata", "desplazamiento",
 # pasan a «otros». Se hace una vez (ver _quitar_categorias): si el
 # administrador las vuelve a crear después, se respetan.
 CATEGORIAS_QUITADAS = ["maquinaria", "residuos"]
-ESTADOS_GASTO = [("Pendiente de aprobación", 0, "validacion"), ("Pendiente de cobro", 0, "cobro"),
-                 ("pagado", 1, None)]
+ESTADOS_GASTO = [("Pendiente de aprobación", 0, "validacion"), ("Modificación solicitada", 0, "modificacion"),
+                 ("Pendiente de cobro", 0, "cobro"), ("pagado", 1, None)]
 ESTADOS_OBRA = [("presupuesto", 0), ("en curso", 1), ("pausada", 1), ("terminada", 0),
                 ("cancelada", 0)]
 # Los canales de siempre. El primero es el que sale en el formulario de la web
@@ -864,6 +867,25 @@ ESTADOS_SOLICITUD_ANTIGUOS = {
     "ganada": "atendida",
     "perdida": "descartada",
 }
+
+
+def _estado_modificacion(con):
+    """«Modificación solicitada»: el gasto del que un miembro ha pedido un
+    cambio, hasta que el administrador lo aprueba o lo rechaza. Va justo
+    detrás de «Pendiente de aprobación»."""
+    if con.execute("SELECT COUNT(*) FROM gasto_estados WHERE clave = 'modificacion'").fetchone()[0]:
+        return
+    existe = con.execute("SELECT id FROM gasto_estados WHERE nombre = 'Modificación solicitada' "
+                         "COLLATE NOCASE").fetchone()
+    if existe:
+        con.execute("UPDATE gasto_estados SET clave = 'modificacion', pagado = 0 WHERE id = ?",
+                    (existe["id"],))
+        return
+    tras = con.execute("SELECT orden FROM gasto_estados WHERE clave = 'validacion'").fetchone()
+    orden = (tras["orden"] if tras else 0) + 1
+    con.execute("UPDATE gasto_estados SET orden = orden + 1 WHERE orden >= ?", (orden,))
+    con.execute("INSERT INTO gasto_estados (nombre, pagado, orden, clave) "
+                "VALUES ('Modificación solicitada', 0, ?, 'modificacion')", (orden,))
 
 
 def _quitar_categorias(con):
@@ -981,6 +1003,7 @@ def migrar():
             con.execute("INSERT INTO gasto_estados (nombre, pagado, orden, clave) VALUES (?,?,?,?)",
                         (nombre, pagado, i, clave))
     _flujo_de_gastos(con)
+    _estado_modificacion(con)
     _quitar_categorias(con)
     if not con.execute("SELECT COUNT(*) FROM obra_estados").fetchone()[0]:
         for i, (nombre, activa) in enumerate(ESTADOS_OBRA, 1):
