@@ -390,8 +390,12 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     if t.nombre == "costes":
         _gasto_con_obra(u, d)
         # Lo que apunta un miembro entra a validar: el estado no lo elige él.
+        # Y el gasto es suyo: el profesional es su ficha, no otro.
         if not es_admin(u):
             _sin_mano_de_obra(d)
+            d["profesional_id"] = u.get("profesional_id")
+            if d["profesional_id"] is None:
+                d.pop("profesional_id")
             validar_gasto = estado_con_clave("validacion")
             if validar_gasto:
                 d["estado"] = validar_gasto["nombre"]
@@ -535,8 +539,8 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
 # no por el nombre: el administrador los puede renombrar.
 
 # Lo que un miembro no puede proponer cambiar: el estado y el responsable los
-# lleva el administrador.
-_NO_PROPONIBLE = ("estado", "usuario_id")
+# lleva el administrador, y el profesional es siempre él.
+_NO_PROPONIBLE = ("estado", "usuario_id", "profesional_id")
 
 
 def _es_mano_de_obra(categoria) -> bool:
