@@ -155,10 +155,19 @@ def _sin_valoracion(u: dict) -> str:
     return "1=1" if ve_clientes(u) else f"t.tipo != '{TIPO_VALORACION}'"
 
 
+def _limpias(u: dict, filas: list[dict]) -> list[dict]:
+    """Sin nada del cliente para quien no lo ve: además de lo común, el
+    teléfono y el correo, que aquí van con su nombre de columna."""
+    if not ve_clientes(u):
+        for f in filas:
+            f["telefono"] = f["email"] = f["resena_pedida"] = None
+    return sin_clientes(u, filas)
+
+
 def pendientes(u: dict) -> list[dict]:
     """Las tareas pendientes que ve este usuario, para la campanita."""
     cond, params = filtro_responsable(u, "t")
-    return sin_clientes(u, db.filas(f"{_SELECT} WHERE t.estado = 'pendiente' AND {cond} AND {_sin_valoracion(u)} "
+    return _limpias(u, db.filas(f"{_SELECT} WHERE t.estado = 'pendiente' AND {cond} AND {_sin_valoracion(u)} "
                                     "ORDER BY t.creado DESC, t.id DESC", params))
 
 
@@ -175,7 +184,7 @@ def listar(u: dict = Depends(sesion_actual)):
     exigir(u, "tareas")
     cond, params = filtro_responsable(u, "t")
     # Primero lo pendiente; dentro, lo último arriba.
-    return sin_clientes(u, db.filas(f"{_SELECT} WHERE {cond} AND {_sin_valoracion(u)} "
+    return _limpias(u, db.filas(f"{_SELECT} WHERE {cond} AND {_sin_valoracion(u)} "
                                     "ORDER BY t.estado != 'pendiente', t.creado DESC, t.id DESC", params))
 
 
