@@ -4303,7 +4303,7 @@ function abrirTareaCita(t) {
     '<div class="aviso aviso--err" id="tc-err" hidden></div>' +
     '<p style="color:var(--muted);line-height:1.55">' +
       (YO && t.solicita_id === YO.id ? "Has " + accion : esc(t.solicita || "Alguien del equipo") + " ha " + accion) +
-      " una cita en tu obra <b>" + esc(t.obra || "") + "</b>.</p>" +
+      " una cita" + (t.obra ? " en la obra <b>" + esc(t.obra) + "</b>" : "") + ".</p>" +
     (dc.titulo
       ? '<div class="tabla-caja"><table><tbody>' +
         "<tr><th>" + (borrada ? "Qué era" : "Qué es") + "</th><td>" + esc(dc.titulo) + "</td></tr>" +

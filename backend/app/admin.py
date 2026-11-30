@@ -24,7 +24,8 @@ from pydantic import BaseModel, Field
 from . import db
 from .iva import (con_iva, fijar as fijar_iva, fijar_presupuestos, imp, linea,
                   presupuestos_con_iva, venta)
-from .agenda import avisar_cita, avisar_cita_borrada, cita_formateada, validar_cita
+from .agenda import (avisar_cita, avisar_cita_borrada, cita_formateada, destinatarios_cita,
+                     validar_cita)
 from .documentos import totales
 from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
@@ -379,7 +380,7 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         d["aviso_admin"] = 1
         comprobar_obra(u, d.get("obra_id"))
     validar_gasto = None
-    responsable_cita = None
+    avisar_a = None
     if t.nombre == "costes":
         # Lo que apunta un miembro entra a validar: el estado no lo elige él.
         # Y el gasto es suyo: el profesional es su ficha, no otro.
@@ -404,16 +405,16 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         nuevo = cur.lastrowid
         if t.nombre == "tiempos":
             gasto_de_parte(con, nuevo)
-        # Una cita nueva en una obra avisa a quien la lleva: una tarea y un
-        # correo (después de guardar), también si la pone él mismo.
-        if t.nombre == "citas" and d.get("obra_id"):
-            resp = con.execute("SELECT usuario_id FROM obras WHERE id = ?", (d["obra_id"],)).fetchone()
-            if resp and resp["usuario_id"]:
-                responsable_cita = resp["usuario_id"]
+        # Una cita nueva avisa a quien lleva su obra y al profesional que va:
+        # una tarea y un correo (después de guardar) a cada uno, también si la
+        # pone él mismo.
+        if t.nombre == "citas":
+            avisar_a = destinatarios_cita(con, d.get("obra_id"), d.get("profesional_id"))
+            for uid, _ in avisar_a:
                 con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, cita_id, solicita_id, usuario_id)
                                VALUES (?, ?, ?, ?, ?, ?)""",
                             (TIPO_CITA, f"Cita nueva: {d.get('titulo') or ''}".strip(),
-                             d["obra_id"], nuevo, u["id"], resp["usuario_id"]))
+                             d.get("obra_id"), nuevo, u["id"], uid))
         # Un proveedor que da de alta un miembro queda entre los suyos: si no,
         # no lo vería después de crearlo.
         if t.nombre == "proveedores" and not es_admin(u):
@@ -427,8 +428,8 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     if t.nombre == "obras":
         _presupuesto_a_la_obra(nuevo, d)
         al_guardar_obra(nuevo)
-    if responsable_cita:
-        avisar_cita(nuevo, responsable_cita, u["id"])
+    if avisar_a:
+        avisar_cita(nuevo, avisar_a, u["id"])
     return sin_clientes(u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (nuevo,)))
 
 
@@ -483,24 +484,26 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
     exigir(u, t.modulo)
     fila = _fila_visible(t, u, id_)
     _gasto_intocable(t, u)
-    # Una cita con obra que se borra avisa a quien lleva la obra (tarea y
-    # correo), también si la borra él mismo. Lo que se cuenta se guarda antes.
+    # Una cita que se borra avisa a los mismos que al ponerla (tarea y
+    # correo), también si la borra uno de ellos. Lo que se cuenta se guarda antes.
     aviso_borrada = None
-    if t.nombre == "citas" and fila.get("obra_id"):
-        resp = db.escalar("SELECT usuario_id FROM obras WHERE id = ?", (fila["obra_id"],), None)
-        if resp:
-            aviso_borrada = (cita_formateada(id_), resp)
+    if t.nombre == "citas":
+        with db.tx() as con:
+            dest = destinatarios_cita(con, fila.get("obra_id"), fila.get("profesional_id"))
+        if dest:
+            aviso_borrada = (cita_formateada(id_), dest)
     with db.tx() as con:
         if t.nombre == "citas":
             con.execute("DELETE FROM tareas WHERE cita_id = ?", (id_,))
             if aviso_borrada and aviso_borrada[0]:
                 c = aviso_borrada[0][False]
-                con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, solicita_id, usuario_id, cambios)
-                               VALUES (?, ?, ?, ?, ?, ?)""",
-                            (TIPO_CITA_BORRADA, f"Cita borrada: {c['titulo'] or ''}".strip(),
-                             fila["obra_id"], u["id"], aviso_borrada[1],
-                             json.dumps({"titulo": c["titulo"], "inicio": c["inicio"],
-                                         "direccion": c["direccion_efectiva"]}, ensure_ascii=False)))
+                for uid, _ in aviso_borrada[1]:
+                    con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, solicita_id, usuario_id, cambios)
+                                   VALUES (?, ?, ?, ?, ?, ?)""",
+                                (TIPO_CITA_BORRADA, f"Cita borrada: {c['titulo'] or ''}".strip(),
+                                 fila.get("obra_id"), u["id"], uid,
+                                 json.dumps({"titulo": c["titulo"], "inicio": c["inicio"],
+                                             "direccion": c["direccion_efectiva"]}, ensure_ascii=False)))
         if t.nombre == "costes":
             con.execute("DELETE FROM tareas WHERE coste_id = ?", (id_,))
             # El tique va con el gasto (por si la base no aplica las claves foráneas).

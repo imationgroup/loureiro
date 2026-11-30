@@ -368,7 +368,31 @@ def cita_formateada(cita_id: int) -> dict | None:
     return out
 
 
-def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: bool = False):
+def destinatarios_cita(con, obra_id, profesional_id) -> list[tuple[int, str]]:
+    """A quién avisa una cita: al responsable de su obra y a quien tenga la
+    ficha del profesional de la cita. Cada usuario una vez, con su motivo
+    («responsable», «profesional» o «ambos»)."""
+    motivos: dict[int, str] = {}
+    if obra_id:
+        r = con.execute("SELECT usuario_id FROM obras WHERE id = ?", (obra_id,)).fetchone()
+        if r and r["usuario_id"]:
+            motivos[r["usuario_id"]] = "responsable"
+    if profesional_id:
+        for r in con.execute("SELECT id FROM usuarios WHERE profesional_id = ? AND activo = 1",
+                             (profesional_id,)).fetchall():
+            motivos[r["id"]] = "ambos" if motivos.get(r["id"]) == "responsable" else "profesional"
+    return list(motivos.items())
+
+
+PIE_CITA = {
+    "responsable": "Te llega porque eres el responsable de la obra.",
+    "profesional": "Te llega porque eres el profesional de la cita.",
+    "ambos": "Te llega porque eres el responsable de la obra y el profesional de la cita.",
+}
+
+
+def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: bool = False,
+                 motivo: str = "responsable"):
     from .auth import usuario_por_id
     from .equipo import _correo
 
@@ -380,9 +404,13 @@ def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: b
     yo_misma = quien_id == responsable_id
     quien_txt = "Has" if yo_misma else f"{(quien or {}).get('nombre') or 'Alguien del equipo'} ha"
     accion = "borrado" if borrada else "puesto"
+    if motivo == "profesional":
+        # «contigo» solo si la ha puesto otro: a uno mismo no se le dice.
+        donde = ("" if yo_misma else " contigo") + (f" en la obra «{c['obra']}»" if c.get("obra") else "")
+    else:
+        donde = f" en tu obra «{c['obra']}»" if c.get("obra") else ""
     parrafos = [
-        f"{quien_txt} {accion} una cita en tu obra «{c['obra']}»." if c.get("obra")
-        else f"{quien_txt} {accion} una cita.",
+        f"{quien_txt} {accion} una cita{donde}.",
         f"Qué: {c['titulo']}",
         f"Cuándo: {_cuando(c)}",
     ]
@@ -407,34 +435,37 @@ def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: b
     _correo(resp["email"], asunto,
             f"Hola {(resp.get('nombre') or '').split(' ')[0]},".replace("Hola ,", "Hola,"),
             parrafos, "Ver en la agenda", PANEL_URL,
-            "Te llega porque eres el responsable de la obra.",
+            PIE_CITA.get(motivo, PIE_CITA["responsable"]),
             adjuntos=None if borrada else [("cita.ics", _ics([c], "Loureiro · Cita").encode("utf-8"))],
             otro_boton=maps)
 
 
-def _en_segundo_plano(versiones: dict | None, responsable_id: int, quien_id: int, borrada: bool):
+def _en_segundo_plano(versiones: dict | None, destinatarios: list[tuple[int, str]],
+                      quien_id: int, borrada: bool):
     # El SMTP tarda unos segundos: guardar o borrar la cita no lo espera.
-    if not versiones:
+    if not versiones or not destinatarios:
         return
 
     def enviar():
-        try:
-            _correo_cita(versiones, responsable_id, quien_id, borrada)
-        except Exception:  # noqa: BLE001
-            log.exception("no se pudo mandar el correo de la cita %s", versiones[True].get("id"))
+        for uid, motivo in destinatarios:
+            try:
+                _correo_cita(versiones, uid, quien_id, borrada, motivo)
+            except Exception:  # noqa: BLE001
+                log.exception("no se pudo mandar el correo de la cita %s a %s",
+                              versiones[True].get("id"), uid)
     threading.Thread(target=enviar, daemon=True).start()
 
 
-def avisar_cita(cita_id: int, responsable_id: int, quien_id: int):
-    """Correo al responsable de la obra por una cita nueva, con la cita en
-    .ics para su calendario y el enlace a Google Maps."""
-    _en_segundo_plano(cita_formateada(cita_id), responsable_id, quien_id, borrada=False)
+def avisar_cita(cita_id: int, destinatarios: list[tuple[int, str]], quien_id: int):
+    """Correo por una cita nueva al responsable de la obra y al profesional,
+    con la cita en .ics para su calendario y el enlace a Google Maps."""
+    _en_segundo_plano(cita_formateada(cita_id), destinatarios, quien_id, borrada=False)
 
 
-def avisar_cita_borrada(versiones: dict | None, responsable_id: int, quien_id: int):
-    """Correo al responsable de la obra por una cita que se ha borrado.
-    `versiones` sale de cita_formateada ANTES de borrarla."""
-    _en_segundo_plano(versiones, responsable_id, quien_id, borrada=True)
+def avisar_cita_borrada(versiones: dict | None, destinatarios: list[tuple[int, str]], quien_id: int):
+    """Correo por una cita que se ha borrado, a los mismos que avisó al
+    ponerla. `versiones` sale de cita_formateada ANTES de borrarla."""
+    _en_segundo_plano(versiones, destinatarios, quien_id, borrada=True)
 
 
 @publico.get("/agenda/{token}.ics")
