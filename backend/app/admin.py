@@ -36,7 +36,7 @@ from .tareas import (TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
                      salir_de_modificacion)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
                    cerrar_sesion, es_admin, exigir, filtro_responsable, fijar_responsable,
-                   exigir_admin, gastos_de_empresa,
+                   exigir_admin, gastos_de_empresa, sin_clientes, ve_clientes,
                    limpiar_intentos, obras_suyas, clientes_suyos, publico, puede,
                    registrar_intento, sesion_actual,
                    usuario_por_email, verificar_password)
@@ -352,7 +352,9 @@ def listar(recurso: str, u: dict = Depends(sesion_actual)):
                  f" AND tr.tipo = '{TIPO_EDITAR_GASTO}' AND tr.estado = 'pendiente') AS edicion_pendiente")
     filas = db.filas(f"SELECT *{extra} FROM {t.nombre} WHERE {cond} ORDER BY {t.orden}", params)
     # Cada gasto con su tique (ids de fotos y archivos), para el formulario.
-    return tiques_de(filas) if t.nombre == "costes" else filas
+    if t.nombre == "costes":
+        tiques_de(filas)
+    return sin_clientes(u, filas)
 
 
 @router_crud.post("/{recurso}", status_code=201)
@@ -1161,7 +1163,17 @@ def informe_obras(u: dict = Depends(sesion_actual)):
         LEFT JOIN clientes c ON c.id = o.cliente_id
         WHERE {cond}
         ORDER BY o.id DESC
-    """, params)
+    """, params) if ve_clientes(u) else sin_clientes(u, db.filas(f"""
+        SELECT o.id, o.codigo, o.titulo, o.estado, o.ciudad, {venta()} AS importe_venta, o.usuario_id,
+               o.fecha_inicio, o.creado,
+               COALESCE((SELECT SUM({imp()}) FROM costes   WHERE obra_id = o.id), 0) AS costes,
+               COALESCE((SELECT SUM({imp()}) FROM ingresos WHERE obra_id = o.id), 0) AS facturado,
+               COALESCE((SELECT SUM(segundos) FROM tiempos WHERE obra_id = o.id), 0) AS segundos,
+               (SELECT COUNT(*) FROM obra_profesionales WHERE obra_id = o.id) AS n_profesionales
+        FROM obras o
+        WHERE {cond}
+        ORDER BY o.id DESC
+    """, params))
 
 
 # ═══ De dónde vienen los clientes ═══════════════════════════════════════
@@ -1348,7 +1360,11 @@ def dashboard(periodo: str | None = None, u: dict = Depends(sesion_actual)):
     ve_stock = puede(u, "stock")
 
     if not es_admin(u):
-        return _panel_miembro(u, periodo, fmt, meses, ve_solicitudes)
+        panel = _panel_miembro(u, periodo, fmt, meses, ve_solicitudes)
+        for v in panel.values():
+            if isinstance(v, list):
+                sin_clientes(u, v)
+        return panel
 
     return {
         "contadores": {
