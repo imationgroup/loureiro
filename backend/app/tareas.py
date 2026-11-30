@@ -40,6 +40,41 @@ MENSAJE_RESENA = ("Gracias por confiar en mí, ¿me dejarías una valoración en
                   "otros vecinos me encuentren.")
 
 
+def _estado_por_clave(con, clave: str):
+    return con.execute("SELECT nombre, pagado FROM gasto_estados WHERE clave = ? ORDER BY orden, id LIMIT 1",
+                       (clave,)).fetchone()
+
+
+def poner_en_modificacion(con, coste_id: int) -> str | None:
+    """Pasa el gasto a «Modificación solicitada» y devuelve el estado que tenía
+    (para volver a él). Si ya estaba en modificación, devuelve None."""
+    g = con.execute("SELECT estado FROM costes WHERE id = ?", (coste_id,)).fetchone()
+    mod = _estado_por_clave(con, "modificacion")
+    if not g or not mod or g["estado"] == mod["nombre"]:
+        return None
+    con.execute("UPDATE costes SET estado = ?, pagado = ? WHERE id = ?",
+                (mod["nombre"], mod["pagado"], coste_id))
+    return g["estado"]
+
+
+def salir_de_modificacion(con, coste_id: int, previo: str | None):
+    """Devuelve el gasto al estado que tenía antes de pedir la modificación.
+
+    Solo si sigue en «Modificación solicitada»: si el administrador ya le
+    cambió el estado a mano, manda lo que hizo él. Si el estado de antes ya no
+    existe, queda pendiente de cobro."""
+    g = con.execute("SELECT estado FROM costes WHERE id = ?", (coste_id,)).fetchone()
+    mod = _estado_por_clave(con, "modificacion")
+    if not g or not mod or g["estado"] != mod["nombre"]:
+        return
+    destino = con.execute("SELECT nombre, pagado FROM gasto_estados WHERE nombre = ? "
+                          "AND COALESCE(clave, '') != 'modificacion'", (previo or "",)).fetchone() \
+        or _estado_por_clave(con, "cobro")
+    if destino:
+        con.execute("UPDATE costes SET estado = ?, pagado = ? WHERE id = ?",
+                    (destino["nombre"], destino["pagado"], coste_id))
+
+
 def al_guardar_obra(obra_id: int):
     """Lo que toca a las tareas cada vez que se guarda una obra.
 
@@ -212,11 +247,16 @@ def cambiar_estado(id_: int, datos: Estado, u: dict = Depends(sesion_actual)):
     Lo que se mandó (canal y fecha) se queda apuntado en cualquier caso.
     """
     exigir(u, "tareas")
-    _tarea(id_, u)
+    t = _tarea(id_, u)
     with db.tx() as con:
         con.execute("UPDATE tareas SET estado = ?, hecha_el = CASE WHEN ? = 'pendiente' "
                     "THEN NULL ELSE datetime('now') END WHERE id = ?",
                     (datos.estado, datos.estado, id_))
+        if t["tipo"] == TIPO_EDITAR_GASTO and t.get("coste_id"):
+            if datos.estado == "pendiente":
+                poner_en_modificacion(con, t["coste_id"])
+            else:
+                salir_de_modificacion(con, t["coste_id"], t.get("estado_previo"))
     return _tarea(id_, u)
     with db.tx() as con:
         if datos.estado == "pendiente":

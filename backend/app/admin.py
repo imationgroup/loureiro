@@ -32,7 +32,8 @@ from .tiempos import _duracion, comprobar_obra, gasto_de_parte, gastos_del_profe
 from .notas import adjuntos_de
 from .tiques import adjuntos_de as tiques_de
 from .tareas import (TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
-                     pendientes as tareas_pendientes)
+                     pendientes as tareas_pendientes, poner_en_modificacion,
+                     salir_de_modificacion)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
                    cerrar_sesion, es_admin, exigir, filtro_responsable, fijar_responsable,
                    exigir_admin, gastos_de_empresa,
@@ -485,9 +486,10 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
 #      administrador una tarea para validarlo.
 #   2. Al validarlo pasa a «Pendiente de cobro» (y de ahí, a pagado, cuando lo
 #      decida el administrador).
-#   3. Si el miembro necesita cambiar algo, pide la edición: manda los cambios
-#      y el motivo, y al administrador le sale una tarea para aprobarlos. Al
-#      aprobarla se aplican tal cual; si la rechaza (descartar), no cambia nada.
+#   3. Si el miembro necesita cambiar algo, pide la modificación: manda los
+#      cambios y el motivo, el gasto pasa a «Modificación solicitada» y al
+#      administrador le sale una tarea. Al aprobarla, el gasto vuelve al estado
+#      que tenía y se le aplican los cambios; si la rechaza, solo vuelve.
 # Los estados de validación y cobro se reconocen por su clave en gasto_estados,
 # no por el nombre: el administrador los puede renombrar.
 
@@ -521,12 +523,13 @@ def _gasto_intocable(t: Tabla, u: dict):
 
 def _cerrar_validacion(con, coste_id: int):
     """Si el gasto ya no está en validación (lo validó o le cambió el estado
-    el administrador), su tarea de validar deja de estar pendiente."""
+    el administrador), su tarea de validar deja de estar pendiente. En
+    «Modificación solicitada» sigue abierta: puede volver a validación."""
     con.execute(
         """UPDATE tareas SET estado = 'hecha', hecha_el = datetime('now')
            WHERE coste_id = ? AND tipo = ? AND estado = 'pendiente'
              AND NOT EXISTS (SELECT 1 FROM costes g JOIN gasto_estados e ON e.nombre = g.estado
-                             WHERE g.id = ? AND e.clave = 'validacion')""",
+                             WHERE g.id = ? AND e.clave IN ('validacion', 'modificacion'))""",
         (coste_id, TIPO_VALIDAR_GASTO, coste_id))
 
 
@@ -589,16 +592,22 @@ def solicitar_edicion(id_: int, p: PeticionEdicion, u: dict = Depends(sesion_act
     completar_gasto(dict(d), existente)   # solo para comprobar la categoría
     motivo = p.motivo.strip()
     with db.tx() as con:
+        # Si ya había una esperando, la nueva la sustituye y hereda el estado
+        # al que hay que volver (el gasto ya está en modificación).
+        anterior = con.execute("SELECT estado_previo FROM tareas WHERE coste_id = ? AND tipo = ? "
+                               "AND estado = 'pendiente' ORDER BY id DESC LIMIT 1",
+                               (id_, TIPO_EDITAR_GASTO)).fetchone()
         con.execute("UPDATE tareas SET estado = 'descartada', hecha_el = datetime('now') "
                     "WHERE coste_id = ? AND tipo = ? AND estado = 'pendiente'",
                     (id_, TIPO_EDITAR_GASTO))
+        previo = poner_en_modificacion(con, id_) or (anterior["estado_previo"] if anterior else None)
         con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, coste_id, solicita_id,
-                                           cambios, motivo)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                                           cambios, motivo, estado_previo)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     (TIPO_EDITAR_GASTO,
-                     f"Aprobar edición de gasto: {existente.get('concepto') or ''}".strip(),
+                     f"Aprobar modificación de gasto: {existente.get('concepto') or ''}".strip(),
                      existente.get("obra_id"), id_, u["id"],
-                     json.dumps(d, ensure_ascii=False), motivo or None))
+                     json.dumps(d, ensure_ascii=False), motivo or None, previo))
     return {"ok": True}
 
 
@@ -617,8 +626,11 @@ def aprobar_tarea_gasto(id_: int, u: dict = Depends(sesion_actual)):
         gasto = _validar_gasto(tarea["coste_id"])
     else:
         cambios = json.loads(tarea["cambios"] or "{}")
-        # Se aplica como si lo editara el administrador: pasa por las mismas
+        # Primero vuelve al estado que tenía y luego se aplican los cambios
+        # como si los hiciera el administrador: pasan por las mismas
         # comprobaciones que cualquier edición.
+        with db.tx() as con:
+            salir_de_modificacion(con, tarea["coste_id"], tarea["estado_previo"])
         gasto = actualizar("costes", tarea["coste_id"], cambios, u)
     with db.tx() as con:
         con.execute("UPDATE tareas SET estado = 'hecha', hecha_el = datetime('now') WHERE id = ?",
