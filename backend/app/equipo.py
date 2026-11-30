@@ -55,6 +55,12 @@ def yo(u: dict = Depends(sesion_actual)):
 
 # ── Correos ──────────────────────────────────────────────────────────────
 
+def _con_saltos(texto: str) -> str:
+    """Texto escapado para HTML conservando los saltos de línea que escribió
+    quien lo puso (unas notas con un itinerario, por ejemplo)."""
+    return escape(texto.replace("\r\n", "\n").replace("\r", "\n")).replace("\n", "<br>")
+
+
 def _correo(para: str, asunto: str, saludo: str, parrafos: list[str],
             boton: str, enlace: str, pie: str,
             adjuntos: list[tuple[str, bytes]] | None = None,
@@ -78,7 +84,7 @@ def _correo(para: str, asunto: str, saludo: str, parrafos: list[str],
   <tr><td style="background:#1E2533;padding:20px 28px"><span style="font-size:19px;font-weight:bold;color:#FFFFFF">Loureiro</span><span style="font-size:19px;color:#9AA2B1">soluciones</span></td></tr>
   <tr><td style="padding:28px">
     <p style="margin:0 0 14px;font-size:20px;font-weight:bold;color:#1E2533">{escape(saludo)}</p>
-    {"".join(f'<p style="margin:0 0 14px;font-size:15px;line-height:1.6">{escape(p)}</p>' for p in parrafos)}
+    {"".join(f'<p style="margin:0 0 14px;font-size:15px;line-height:1.6">{_con_saltos(p)}</p>' for p in parrafos)}
     <p style="margin:24px 0">{segundo}<a href="{escape(enlace)}" style="display:inline-block;background:#F2A81C;color:#2C3444;font-weight:bold;font-size:15px;text-decoration:none;padding:13px 24px;border-radius:999px">{escape(boton)}</a></p>
     <p style="margin:0;font-size:13px;line-height:1.6;color:#6B7180">{escape(pie)}</p>
   </td></tr>

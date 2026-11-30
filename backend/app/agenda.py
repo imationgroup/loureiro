@@ -426,7 +426,8 @@ def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: b
     if c.get("cliente"):
         parrafos.append(f"Cliente: {c['cliente']}" + (f" · {c['cliente_tel']}" if c.get("cliente_tel") else ""))
     if (c.get("notas") or "").strip():
-        parrafos.append(f"Notas: {c['notas'].strip()}")
+        # En su propio bloque: suelen ser varias líneas (un itinerario, una lista).
+        parrafos.append("Notas:\n" + c["notas"].strip())
     if borrada:
         parrafos.append("Ya no está en la agenda. Si la tenías en tu calendario, bórrala de ahí también.")
     else:
