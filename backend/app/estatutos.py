@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from . import db
-from .auth import exigir_admin, sesion_actual
+from .auth import exigir, exigir_admin, sesion_actual
 
 router = APIRouter(prefix="/api/admin", tags=["estatutos"])
 
@@ -57,7 +57,9 @@ def _una(id_: int) -> dict:
 
 
 @router.get("/estatutos")
-def listar(_: dict = Depends(sesion_actual)):
+def listar(u: dict = Depends(sesion_actual)):
+    # Leerlos es un permiso más de Equipo; sin marcar, un miembro no los ve.
+    exigir(u, "estatutos")
     return _lista()
 
 

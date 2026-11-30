@@ -52,10 +52,23 @@ def completar_cliente(d: dict, existente: dict | None):
         d["origen"] = _existente("cliente_origenes", d["origen"], "origen")["nombre"]
 
 
-def estado_pendiente(con=None) -> str | None:
-    """El estado que se pone a un gasto nuevo: el primero que no es pagado."""
+def estado_con_clave(clave: str, con=None) -> dict | None:
+    """El estado de gasto con ese papel en el flujo: «validacion» o «cobro»."""
     con = con or db.conexion()
-    fila = con.execute("SELECT nombre FROM gasto_estados ORDER BY pagado, orden, id LIMIT 1").fetchone()
+    fila = con.execute("SELECT * FROM gasto_estados WHERE clave = ? ORDER BY orden, id LIMIT 1",
+                       (clave,)).fetchone()
+    return dict(fila) if fila else None
+
+
+def estado_pendiente(con=None) -> str | None:
+    """El estado que se pone a un gasto nuevo del administrador (o de un parte):
+    pendiente de cobro. Los de un miembro empiezan en validación (admin.py)."""
+    con = con or db.conexion()
+    e = estado_con_clave("cobro", con)
+    if e:
+        return e["nombre"]
+    fila = con.execute("SELECT nombre FROM gasto_estados ORDER BY pagado, "
+                       "COALESCE(clave, '') = 'validacion', orden, id LIMIT 1").fetchone()
     return fila[0] if fila else None
 
 
@@ -164,6 +177,9 @@ def editar(que: str, id_: int, e: Elemento, u: dict = Depends(sesion_actual)):
         raise HTTPException(404, "No encontrado")
     nombre = _nombre(e)
     _repetido(l["tabla"], nombre, id_)
+    if viejo.get("clave") and e.marca:
+        raise HTTPException(409, f"«{viejo['nombre']}» es un paso del flujo de los gastos: "
+                                 "no puede contar como pagado.")
     with db.tx() as con:
         con.execute(f"UPDATE {l['tabla']} SET nombre = ? WHERE id = ?", (nombre, id_))
         for t, c in _usos(l):
@@ -185,6 +201,9 @@ def borrar(que: str, id_: int, mover_a: str | None = None, u: dict = Depends(ses
     viejo = db.fila(f"SELECT * FROM {l['tabla']} WHERE id = ?", (id_,))
     if not viejo:
         raise HTTPException(404, "No encontrado")
+    if viejo.get("clave"):
+        raise HTTPException(409, f"«{viejo['nombre']}» es un paso del flujo de los gastos: "
+                                 "se puede renombrar, pero no borrar.")
     if db.escalar(f"SELECT COUNT(*) FROM {l['tabla']}") <= 1:
         raise HTTPException(409, f"No se puede borrar: tiene que quedar al menos {l['una']}.")
     en_uso = sum(db.escalar(f"SELECT COUNT(*) FROM {t} WHERE {c} = ?", (viejo["nombre"],))

@@ -6,7 +6,7 @@ código, con sus fuentes citadas, y se leen en pantalla o se descargan en PDF.
 La razón de que no sean editables es justamente esa: son informes con citas
 del reglamento, y una cita que cualquiera pueda cambiar deja de ser una cita.
 
-Se lee sin permisos especiales, como los estatutos: son instrucciones de
+Se lee sin permisos especiales (los estatutos, en cambio, piden el suyo): son instrucciones de
 trabajo, no datos de nadie.
 """
 

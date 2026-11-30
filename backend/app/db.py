@@ -572,6 +572,34 @@ CREATE TABLE IF NOT EXISTS nota_archivo_trozos (
   PRIMARY KEY (archivo_id, indice)
 );
 
+-- El tique de un gasto (ver tiques.py): fotos y archivos, igual que los de
+-- las notas.
+CREATE TABLE IF NOT EXISTS gasto_fotos (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  coste_id    INTEGER NOT NULL REFERENCES costes(id) ON DELETE CASCADE,
+  tipo        TEXT NOT NULL,
+  datos       BLOB NOT NULL,
+  miniatura   BLOB,
+  creado      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS gasto_archivos (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  coste_id  INTEGER NOT NULL REFERENCES costes(id) ON DELETE CASCADE,
+  nombre    TEXT NOT NULL,
+  tipo      TEXT NOT NULL,
+  tamano    INTEGER NOT NULL,
+  completo  INTEGER NOT NULL DEFAULT 0,
+  creado    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS gasto_archivo_trozos (
+  archivo_id INTEGER NOT NULL REFERENCES gasto_archivos(id) ON DELETE CASCADE,
+  indice     INTEGER NOT NULL,
+  datos      BLOB NOT NULL,
+  PRIMARY KEY (archivo_id, indice)
+);
+
 -- ── Tareas ───────────────────────────────────────────────────────────
 -- Lo que queda por hacer al acabar una obra: hoy, pedir la valoración al
 -- cliente (ver tareas.py). Una por obra y tipo.
@@ -661,6 +689,8 @@ CREATE INDEX IF NOT EXISTS idx_firmas_presupuesto ON firmas(presupuesto_id);
 CREATE INDEX IF NOT EXISTS idx_visita_fotos       ON visita_fotos(visita_id);
 CREATE INDEX IF NOT EXISTS idx_notas_obra         ON notas(obra_id);
 CREATE INDEX IF NOT EXISTS idx_nota_fotos         ON nota_fotos(nota_id);
+CREATE INDEX IF NOT EXISTS idx_gasto_fotos        ON gasto_fotos(coste_id);
+CREATE INDEX IF NOT EXISTS idx_gasto_archivos     ON gasto_archivos(coste_id);
 CREATE INDEX IF NOT EXISTS idx_nota_archivos      ON nota_archivos(nota_id);
 CREATE INDEX IF NOT EXISTS idx_tiempos_obra       ON tiempos(obra_id);
 CREATE INDEX IF NOT EXISTS idx_cie_circuitos     ON certificado_circuitos(certificado_id);
@@ -785,13 +815,25 @@ MIGRACIONES = [
     # Cuándo se le mandó al cliente la petición de valoración. Mandarla no
     # cierra la tarea: eso es «Ya la pedí» (ver tareas.py).
     ("tareas", "enviada_el", "TEXT"),
+    # Flujo de los gastos (ver admin.py, «Flujo de los gastos»): las tareas de
+    # validar un gasto o aprobar su edición apuntan al gasto, a quien la pidió,
+    # a los cambios que propone (JSON) y a su motivo.
+    ("tareas", "coste_id", "INTEGER REFERENCES costes(id) ON DELETE CASCADE"),
+    ("tareas", "solicita_id", "INTEGER"),
+    ("tareas", "cambios", "TEXT"),
+    ("tareas", "motivo", "TEXT"),
+    # Los estados de gasto con un papel en el flujo: «validacion» (lo que
+    # apunta un miembro, hasta que el administrador lo valida) y «cobro»
+    # (validado, pendiente de cobro). Se pueden renombrar pero no borrar.
+    ("gasto_estados", "clave", "TEXT"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
 # tabla está vacía: después son del usuario.
 CATEGORIAS_GASTO = ["material", "mano de obra", "maquinaria", "residuos", "subcontrata",
                     "desplazamiento", "otros"]
-ESTADOS_GASTO = [("pendiente", 0), ("pagado", 1)]
+ESTADOS_GASTO = [("Pendiente de aprobación", 0, "validacion"), ("Pendiente de cobro", 0, "cobro"),
+                 ("pagado", 1, None)]
 ESTADOS_OBRA = [("presupuesto", 0), ("en curso", 1), ("pausada", 1), ("terminada", 0),
                 ("cancelada", 0)]
 # Los canales de siempre. El primero es el que sale en el formulario de la web
@@ -819,6 +861,41 @@ ESTADOS_SOLICITUD_ANTIGUOS = {
     "ganada": "atendida",
     "perdida": "descartada",
 }
+
+
+def _flujo_de_gastos(con):
+    """Los dos estados del flujo de gastos, en las bases de antes de él.
+
+    El «pendiente» de siempre (el primer estado no pagado) pasa a ser el de
+    cobro y, si se sigue llamando «pendiente», se renombra a «pendiente de
+    cobro» con sus gastos. Delante de él entra «Pendiente de aprobación».
+    """
+    if not con.execute("SELECT COUNT(*) FROM gasto_estados WHERE clave = 'cobro'").fetchone()[0]:
+        fila = con.execute("SELECT id, nombre FROM gasto_estados WHERE pagado = 0 "
+                           "ORDER BY orden, id LIMIT 1").fetchone()
+        if fila:
+            con.execute("UPDATE gasto_estados SET clave = 'cobro' WHERE id = ?", (fila["id"],))
+            if fila["nombre"].strip().lower() == "pendiente" and not con.execute(
+                    "SELECT COUNT(*) FROM gasto_estados WHERE nombre = 'Pendiente de cobro' COLLATE NOCASE"
+                    ).fetchone()[0]:
+                con.execute("UPDATE gasto_estados SET nombre = 'Pendiente de cobro' WHERE id = ?",
+                            (fila["id"],))
+                con.execute("UPDATE costes SET estado = 'Pendiente de cobro' WHERE estado = ?",
+                            (fila["nombre"],))
+        else:
+            orden = con.execute("SELECT COALESCE(MAX(orden), 0) + 1 FROM gasto_estados").fetchone()[0]
+            con.execute("INSERT INTO gasto_estados (nombre, pagado, orden, clave) "
+                        "VALUES ('Pendiente de cobro', 0, ?, 'cobro')", (orden,))
+    if not con.execute("SELECT COUNT(*) FROM gasto_estados WHERE clave = 'validacion'").fetchone()[0]:
+        orden = con.execute("SELECT COALESCE(MIN(orden), 1) - 1 FROM gasto_estados").fetchone()[0]
+        existe = con.execute("SELECT id FROM gasto_estados WHERE nombre = 'Pendiente de aprobación' "
+                             "COLLATE NOCASE").fetchone()
+        if existe:
+            con.execute("UPDATE gasto_estados SET clave = 'validacion', pagado = 0 WHERE id = ?",
+                        (existe["id"],))
+        else:
+            con.execute("INSERT INTO gasto_estados (nombre, pagado, orden, clave) "
+                        "VALUES ('Pendiente de aprobación', 0, ?, 'validacion')", (orden,))
 
 
 def migrar():
@@ -878,9 +955,10 @@ def migrar():
                    SELECT DISTINCT categoria, 100 FROM costes
                    WHERE categoria IS NOT NULL AND trim(categoria) != ''""")
     if not con.execute("SELECT COUNT(*) FROM gasto_estados").fetchone()[0]:
-        for i, (nombre, pagado) in enumerate(ESTADOS_GASTO, 1):
-            con.execute("INSERT INTO gasto_estados (nombre, pagado, orden) VALUES (?,?,?)",
-                        (nombre, pagado, i))
+        for i, (nombre, pagado, clave) in enumerate(ESTADOS_GASTO, 1):
+            con.execute("INSERT INTO gasto_estados (nombre, pagado, orden, clave) VALUES (?,?,?,?)",
+                        (nombre, pagado, i, clave))
+    _flujo_de_gastos(con)
     if not con.execute("SELECT COUNT(*) FROM obra_estados").fetchone()[0]:
         for i, (nombre, activa) in enumerate(ESTADOS_OBRA, 1):
             con.execute("INSERT INTO obra_estados (nombre, activa, orden) VALUES (?,?,?)",
@@ -895,7 +973,7 @@ def migrar():
     # estado que diga lo mismo que su casilla de pagado.
     con.execute("""UPDATE costes SET estado = (
                      SELECT nombre FROM gasto_estados e WHERE e.pagado = costes.pagado
-                     ORDER BY orden, id LIMIT 1)
+                     ORDER BY COALESCE(e.clave, '') = 'validacion', orden, id LIMIT 1)
                    WHERE estado IS NULL OR estado = ''""")
     # Un presupuesto no se "rechaza", se cancela, y al cancelarlo se pide el
     # motivo. Los que quedaron rechazados pasan al nombre nuevo.
