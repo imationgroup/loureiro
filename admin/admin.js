@@ -157,6 +157,21 @@ var YO = null;
 // CATEGORIAS_CON_PROVEEDOR en listas.py.
 var CATEGORIAS_CON_PROVEEDOR = ["material", "subcontrata", "desplazamiento", "empresa", "otros"];
 function esAdmin() { return !!YO && YO.rol === "admin"; }
+// Ver clientes es un permiso (Equipo → Clientes). Sin él no sale nada de
+// ningún cliente en ninguna parte: ni columnas, ni campos, ni filtros. El
+// servidor tampoco los manda; esto solo evita huecos vacíos en pantalla.
+function veClientes() { return esAdmin() || !!(YO && YO.ve_clientes); }
+function esDeCliente(c) {
+  return c.c === "cliente_id" || c.c === "_cliente" || c.tipo === "clienteObra" ||
+         c.de === "clientes" || c.de === "tiempos/clientes";
+}
+// Debajo del título de una obra: el cliente (si se puede ver) y la población.
+function lugarObra(o) {
+  var partes = [];
+  if (veClientes()) partes.push(o.cliente || "sin cliente");
+  if (o.ciudad) partes.push(o.ciudad);
+  return esc(partes.join(" · "));
+}
 
 // Configuración del panel, la misma para toda la empresa (Configuración, solo
 // el administrador la cambia). Se carga al entrar.
@@ -1048,10 +1063,14 @@ function clientePorNombre(lista, nombre) {
 
 // Campos y columnas que tocan a este usuario: el responsable, solo al admin.
 function camposDe(m) {
-  return (m.campos || []).filter(function (c) { return !c.soloAdmin || esAdmin(); });
+  return (m.campos || []).filter(function (c) {
+    return (!c.soloAdmin || esAdmin()) && (veClientes() || !esDeCliente(c));
+  });
 }
 function columnasDe(m) {
-  return (m.columnas || []).filter(function (c) { return !c.soloAdmin || esAdmin(); });
+  return (m.columnas || []).filter(function (c) {
+    return (!c.soloAdmin || esAdmin()) && (veClientes() || !esDeCliente(c));
+  });
 }
 
 /* ── Router ───────────────────────────────────────────────────────────── */
@@ -1223,7 +1242,7 @@ function verTabla(clave) {
   });
 
   var fil = m.filtro;
-  if (fil && fil.cliente && refs.indexOf(fil.cliente) < 0) refs.push(fil.cliente);
+  if (fil && fil.cliente && veClientes() && refs.indexOf(fil.cliente) < 0) refs.push(fil.cliente);
   // En Clientes el desplegable filtra la propia lista.
   var propio = m.filtroPropio;
   if (propio && refs.indexOf(propio) < 0) refs.push(propio);
@@ -1243,7 +1262,7 @@ function verTabla(clave) {
       var est = (fil || propio || pors.length) ? (FILTRO[clave] = FILTRO[clave] || { cliente: "", obra: "", por: "" }) : null;
       $("#vista").innerHTML =
         '<div class="herr">' +
-        ((fil && fil.cliente) || propio
+        ((fil && fil.cliente && veClientes()) || propio
           ? '<input id="filtro-cliente" list="lista-filtro-cliente" autocomplete="off" class="herr__cliente"' +
             ' placeholder="Cliente: escribe para filtrar…" value="' + esc(est.cliente) + '">' +
             '<datalist id="lista-filtro-cliente">' + (cache[fil ? fil.cliente : propio] || []).map(function (c) {
@@ -2398,7 +2417,7 @@ function verDashboard() {
       ? '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' + d.obras_recientes.map(function (o) {
           var m2 = (o.importe_venta || 0) - (o.costes || 0);
           return "<tr><td><b>" + esc(o.titulo) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
-                 esc(o.cliente || "sin cliente") + (o.ciudad ? " · " + esc(o.ciudad) : "") + "</div></td>" +
+                 lugarObra(o) + "</div></td>" +
                  '<td><span class="tag">' + esc(o.estado) + "</span></td>" +
                  '<td class="num" style="color:' + (m2 >= 0 ? "var(--verde)" : "var(--rojo)") + '">' + eur(m2) + "</td></tr>";
         }).join("") + "</tbody></table></div>"
@@ -2461,7 +2480,7 @@ function panelMiembro(d, periodo) {
     (d.obras_activas.length
       ? '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' + d.obras_activas.map(function (o) {
           return "<tr><td><b>" + esc(o.titulo) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
-                 esc(o.cliente || "sin cliente") + (o.ciudad ? " · " + esc(o.ciudad) : "") + "</div></td>" +
+                 lugarObra(o) + "</div></td>" +
                  '<td><span class="tag tag--verde">' + esc(o.estado) + "</span></td>" +
                  '<td class="num">' + esc(duracion(o.segundos)) + "</td></tr>";
         }).join("") + "</tbody></table></div>"
@@ -2476,7 +2495,7 @@ function panelMiembro(d, periodo) {
       '<th class="num">Ganado</th><th class="num">Cobrado</th><th class="num">Pendiente</th></tr></thead><tbody>' +
       term.map(function (o) {
         return "<tr><td><b>" + esc(o.titulo) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
-               esc(o.cliente || "sin cliente") + (o.ciudad ? " · " + esc(o.ciudad) : "") +
+               lugarObra(o) +
                (o.fecha_fin_real ? " · terminada el " + esc(fecha(o.fecha_fin_real)) : "") + "</div></td>" +
                '<td class="num">' + esc(duracion(o.segundos)) + "</td>" +
                '<td class="num"><b>' + esc(eur(o.ganado)) + "</b></td>" +
@@ -2579,11 +2598,13 @@ function verObras() {
       }
       $("#vista").innerHTML =
         '<div class="herr">' +
-          '<input id="filtro-cliente" list="lista-filtro-cliente" autocomplete="off" class="herr__cliente"' +
-          ' placeholder="Cliente: escribe para filtrar…" value="' + esc(est.cliente) + '">' +
-          '<datalist id="lista-filtro-cliente">' + (cache.clientes || []).map(function (c) {
-            return '<option value="' + esc(nombreCliente(c)) + '"></option>';
-          }).join("") + "</datalist>" +
+          (veClientes()
+            ? '<input id="filtro-cliente" list="lista-filtro-cliente" autocomplete="off" class="herr__cliente"' +
+              ' placeholder="Cliente: escribe para filtrar…" value="' + esc(est.cliente) + '">' +
+              '<datalist id="lista-filtro-cliente">' + (cache.clientes || []).map(function (c) {
+                return '<option value="' + esc(nombreCliente(c)) + '"></option>';
+              }).join("") + "</datalist>"
+            : "") +
           '<select id="filtro-estado" aria-label="Estado"><option value="">Todos los estados</option>' +
           res[5].map(function (e) {
             return '<option value="' + esc(e.nombre) + '"' + (e.nombre === est.estado ? " selected" : "") + ">" +
@@ -2599,7 +2620,7 @@ function verObras() {
         var pct = o.importe_venta ? Math.round(margen / o.importe_venta * 100) : null;
         return "<tr><td><b>" + esc(o.titulo) + "</b>" +
              (o.codigo ? '<div style="font-size:.78rem;color:var(--muted-2)">' + esc(o.codigo) + "</div>" : "") +
-             "</td><td>" + (esc(o.cliente) || "—") + "</td>" +
+             "</td>" + (veClientes() ? "<td>" + (esc(o.cliente) || "—") + "</td>" : "") +
              (esAdmin() ? "<td>" + (esc(nombreDe("equipo", o.usuario_id)) || "—") + "</td>" : "") +
              '<td><span class="tag ' + claseEstadoObra(o.estado, res[5]) + '">' + esc(o.estado) + "</span></td>" +
              '<td><button class="btn btn--sm ' + (o.n_profesionales ? "btn--fant" : "btn--amber") +
@@ -2656,7 +2677,7 @@ function verObras() {
           return;
         }
         caja.innerHTML = "<table><thead><tr>" +
-          "<th>Obra</th><th>Cliente</th>" + (esAdmin() ? "<th>Responsable</th>" : "") +
+          "<th>Obra</th>" + (veClientes() ? "<th>Cliente</th>" : "") + (esAdmin() ? "<th>Responsable</th>" : "") +
           "<th>Estado</th><th>Profesionales</th>" + (conNotas ? "<th>Notas</th>" : "") +
           (conHoras ? '<th class="num">Horas</th>' : "") +
           '<th class="num">Presupuestado</th><th class="num">Gastos ' + etiquetaIva() + '</th><th class="num">Facturado</th>' +
@@ -2682,7 +2703,7 @@ function verObras() {
       }
       repintarObras = repintar;
       repintar();
-      $("#filtro-cliente").addEventListener("input", function () { est.cliente = this.value; repintar(); });
+      if ($("#filtro-cliente")) $("#filtro-cliente").addEventListener("input", function () { est.cliente = this.value; repintar(); });
       $("#filtro-estado").addEventListener("change", function () { est.estado = this.value; repintar(); });
       $("#buscar").addEventListener("input", repintar);
     }).catch(error);
@@ -3914,11 +3935,13 @@ function verDocumentos(clave) {
       var est = FILTRO[clave] = FILTRO[clave] || { cliente: "", obra: "", estado: "" };
       $("#vista").innerHTML =
         '<div class="herr">' +
-          '<input id="filtro-cliente" list="lista-filtro-cliente" autocomplete="off" class="herr__cliente"' +
-          ' placeholder="Cliente: escribe para filtrar…" value="' + esc(est.cliente) + '">' +
-          '<datalist id="lista-filtro-cliente">' + (cache.clientes || []).map(function (c) {
-            return '<option value="' + esc(nombreCliente(c)) + '"></option>';
-          }).join("") + "</datalist>" +
+          (veClientes()
+            ? '<input id="filtro-cliente" list="lista-filtro-cliente" autocomplete="off" class="herr__cliente"' +
+              ' placeholder="Cliente: escribe para filtrar…" value="' + esc(est.cliente) + '">' +
+              '<datalist id="lista-filtro-cliente">' + (cache.clientes || []).map(function (c) {
+                return '<option value="' + esc(nombreCliente(c)) + '"></option>';
+              }).join("") + "</datalist>"
+            : "") +
           '<select id="filtro-obra" aria-label="Obra"></select>' +
           '<select id="filtro-estado" aria-label="Estado"><option value="">Todos los estados</option>' +
           ESTADOS_DOC[tipo].map(function (e) {
@@ -6906,7 +6929,9 @@ function formMiembro(p) {
       }).join("") + "</div>" +
       ayuda("El Panel lo tiene siempre, con sus propios números. En cada pestaña verá solo lo que lleva él. " +
             "Los gastos de sus obras los puede imputar siempre; «Gastos de empresa» le deja además apuntar " +
-            "los que no van a ninguna obra.") +
+            "los que no van a ninguna obra. Sin «Clientes» no ve nada de ningún cliente en ninguna parte, y " +
+            "Solicitudes, Visitas, Presupuestos, Proformas, Facturas, Certificados, Contabilidad y Tareas " +
+            "no se le abren aunque estén marcados.") +
     "</div>" +
     '<p id="m-admin-nota" style="color:var(--muted);font-size:.88rem;margin:4px 0 12px" hidden>' +
       "El administrador entra en todo y lo ve todo, también Equipo.</p>" +

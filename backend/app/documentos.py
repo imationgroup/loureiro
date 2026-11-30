@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
 from . import db, pdf
-from .auth import (comprobar_referencias, exigir, fijar_responsable, filtro_responsable,
+from .auth import (comprobar_referencias, exigir, fijar_responsable, filtro_responsable, sin_clientes,
                    sesion_actual)
 
 router = APIRouter(prefix="/api/admin", tags=["documentos"])
@@ -355,7 +355,9 @@ def listar(tipo: str, u: dict = Depends(sesion_actual)):
         if tipo == "presupuestos":
             doc["firmas_previas"] = _firmas_previas(doc["id"])
         _aligerar(doc)
-    return docs
+    # Con Obras se lee para el desplegable de la obra; sin el permiso de
+    # clientes, sin sus datos.
+    return sin_clientes(u, docs)
 
 
 @router.get("/documentos/{tipo}/{id_}")

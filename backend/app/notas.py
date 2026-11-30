@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import db
-from .auth import exigir, filtro_responsable, sesion_actual
+from .auth import exigir, filtro_responsable, sesion_actual, sin_clientes
 from .visitas import FotoNueva, MAX_FOTO, MAX_MINIATURA, _decodificar, _tipo_imagen
 
 router = APIRouter(prefix="/api/admin", tags=["notas"])
@@ -61,9 +61,9 @@ def listar(u: dict = Depends(sesion_actual)):
     """
     exigir(u, "notas")
     cond, params = filtro_responsable(u)
-    return adjuntos_de(db.filas(
+    return sin_clientes(u, adjuntos_de(db.filas(
         f"SELECT * FROM notas WHERE {cond} ORDER BY COALESCE(actualizado, creado) DESC, id DESC",
-        params))
+        params)))
 
 
 @router.post("/notas/{id_}/fotos", status_code=201)

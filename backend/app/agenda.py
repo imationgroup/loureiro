@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from . import db
-from .auth import es_admin, exigir, puede, sesion_actual
+from .auth import es_admin, exigir, puede, sesion_actual, sin_clientes, ve_clientes
 
 router = APIRouter(prefix="/api/admin", tags=["agenda"])
 publico = APIRouter(prefix="/api", tags=["agenda"])
@@ -89,11 +89,12 @@ def _lugar(*partes) -> str:
     return ", ".join(limpio)
 
 
-def _direccion(c: dict) -> str:
-    """La de la cita; si no tiene, la de la obra; si tampoco, la del cliente."""
+def _direccion(c: dict, con_cliente: bool = True) -> str:
+    """La de la cita; si no tiene, la de la obra; si tampoco, la del cliente
+    (esta última, solo para quien puede ver clientes)."""
     if (c.get("direccion") or "").strip():
         return c["direccion"].strip()
-    for pre in ("ob", "cl"):
+    for pre in (("ob", "cl") if con_cliente else ("ob",)):
         if (c.get(f"{pre}_dir") or "").strip():
             return _lugar(c[f"{pre}_dir"], c.get(f"{pre}_cp"),
                           c.get(f"{pre}_ciudad"), c.get(f"{pre}_prov"))
@@ -156,7 +157,7 @@ def _citas(desde: str, hasta: str, u: dict | None = None) -> list[dict]:
             "cliente_id": c["cliente_id"], "cliente": c["cliente"],
             "cliente_tel": c["cliente_tel"],
             "obra_id": c["obra_id"], "obra": c["obra"],
-            "direccion": c["direccion"], "direccion_efectiva": _direccion(c),
+            "direccion": c["direccion"], "direccion_efectiva": _direccion(c, u is None or ve_clientes(u)),
             "notas": c["notas"], "solapa": False,
             "cancelada_por": c.get("cancelada_por"),
             "motivo_cancelacion": c.get("motivo_cancelacion"),
@@ -187,7 +188,7 @@ def agenda(desde: str = Query(...), hasta: str = Query(...),
            u: dict = Depends(sesion_actual)):
     """Citas entre dos días, ambos incluidos, de las que puede ver el usuario."""
     exigir(u, "agenda")
-    return _citas(_dia(desde, "desde"), _dia(hasta, "hasta"), u)
+    return sin_clientes(u, _citas(_dia(desde, "desde"), _dia(hasta, "hasta"), u))
 
 
 # ── Enlace de suscripción ───────────────────────────────────────────────────
@@ -350,6 +351,9 @@ def agenda_ics(token: str):
     hoy = date.today()
     citas = _citas((hoy - timedelta(days=90)).isoformat(),
                    (hoy + timedelta(days=400)).isoformat(), usuario)
+    # El calendario de un miembro tampoco lleva datos del cliente.
+    if usuario is not None:
+        sin_clientes(usuario, citas)
     return Response(
         content=_ics(citas, nombre),
         media_type="text/calendar; charset=utf-8",

@@ -162,6 +162,36 @@ def permisos_de(texto) -> list[str]:
 # Lo que ve sigue siendo solo lo suyo: los gastos tienen responsable.
 SIEMPRE = ("costes",)
 
+# Ver clientes es el permiso «clientes» de Equipo. Sin él, un miembro no ve
+# nada de ningún cliente en ninguna parte del panel: ni su nombre, ni su
+# teléfono, ni su correo, ni su ficha (pedido el 2026-11-30). Por eso los
+# módulos que no se entienden sin clientes lo necesitan también: marcados
+# solos en Equipo, no abren.
+NECESITAN_CLIENTES = ("solicitudes", "visitas", "presupuestos", "proformas", "facturas",
+                      "certificados", "contabilidad", "tareas")
+
+
+def ve_clientes(u: dict) -> bool:
+    return es_admin(u) or "clientes" in u.get("permisos", [])
+
+
+# Lo que se le quita a una fila antes de dársela a quien no ve clientes.
+CAMPOS_DE_CLIENTE = ("cliente_id", "cliente", "cliente_tel", "cliente_nombre", "cliente_email",
+                     "cliente_telefono")
+
+
+def sin_clientes(u: dict, filas):
+    """Quita los datos de cliente de una fila o lista de filas si u no tiene
+    el permiso de clientes. Devuelve lo mismo que recibe, ya limpio."""
+    if ve_clientes(u) or not filas:
+        return filas
+    for f in (filas if isinstance(filas, list) else [filas]):
+        if isinstance(f, dict):
+            for c in CAMPOS_DE_CLIENTE:
+                if c in f:
+                    f[c] = None
+    return filas
+
 
 def es_admin(u: dict) -> bool:
     return u.get("rol") == "admin"
@@ -169,7 +199,10 @@ def es_admin(u: dict) -> bool:
 
 def puede(u: dict, *modulos: str) -> bool:
     """¿Tiene alguno de estos módulos? El administrador, siempre."""
-    return es_admin(u) or any(m in u["permisos"] or m in SIEMPRE for m in modulos)
+    if es_admin(u):
+        return True
+    return any((m in u["permisos"] or m in SIEMPRE)
+               and (m not in NECESITAN_CLIENTES or ve_clientes(u)) for m in modulos)
 
 
 def gastos_de_empresa(u: dict) -> bool:
@@ -216,9 +249,13 @@ def obras_suyas(u: dict, alias: str = "") -> tuple[str, tuple]:
 
 
 def clientes_suyos(u: dict, alias: str = "") -> tuple[str, tuple]:
-    """Los clientes que lleva y los de las obras en las que trabaja."""
+    """Los clientes que ve: el administrador, todos; un miembro con el
+    permiso de clientes, los que lleva y los de las obras en las que trabaja;
+    sin el permiso, ninguno."""
     if es_admin(u):
         return "1=1", ()
+    if not ve_clientes(u):
+        return "0=1", ()
     pre = f"{alias}." if alias else ""
     fo, po = obras_suyas(u, "ob")
     return (f"({pre}usuario_id = ? OR {pre}id IN (SELECT ob.cliente_id FROM obras ob WHERE {fo}))",
@@ -315,7 +352,9 @@ def publico(u: dict) -> dict:
     """Lo que se puede enseñar de un usuario: nunca el hash ni su enlace."""
     return {
         "id": u["id"], "email": u["email"], "nombre": u.get("nombre") or u["email"],
-        "rol": u["rol"], "permisos": list(MODULOS) if es_admin(u) else u["permisos"],
+        "rol": u["rol"],
+        "permisos": list(MODULOS) if es_admin(u) else [m for m in u["permisos"] if puede(u, m)],
+        "ve_clientes": ve_clientes(u),
         "profesional_id": u.get("profesional_id"),
         "gastos_empresa": gastos_de_empresa(u),
         "suplantado_por": u.get("suplantado_por"),

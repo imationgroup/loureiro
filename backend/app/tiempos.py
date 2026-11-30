@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from . import db
-from .auth import es_admin, exigir, sesion_actual
+from .auth import es_admin, exigir, sesion_actual, ve_clientes
 from .listas import estado_pendiente
 
 # Va montado antes del CRUD genérico: su /{recurso}/{id} se tragaría
@@ -57,7 +57,10 @@ def obras(u: dict = Depends(sesion_actual)):
 
 @router.get("/clientes")
 def clientes(u: dict = Depends(sesion_actual)):
-    """Los clientes de esas obras: los únicos que se pueden elegir en el parte."""
+    """Los clientes de esas obras: los únicos que se pueden elegir en el parte.
+    Sin el permiso de clientes, lista vacía (elige la obra directamente)."""
+    if not ve_clientes(u):
+        return []
     exigir(u, "tiempos")
     if es_admin(u):
         return db.filas("SELECT * FROM clientes ORDER BY nombre COLLATE NOCASE")
