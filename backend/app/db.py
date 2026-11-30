@@ -830,8 +830,11 @@ MIGRACIONES = [
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
 # tabla está vacía: después son del usuario.
-CATEGORIAS_GASTO = ["material", "mano de obra", "maquinaria", "residuos", "subcontrata",
-                    "desplazamiento", "otros"]
+CATEGORIAS_GASTO = ["material", "mano de obra", "subcontrata", "desplazamiento", "otros"]
+# Categorías que se quitaron el 2026-11-30 (pedido del usuario). Sus gastos
+# pasan a «otros». Se hace una vez (ver _quitar_categorias): si el
+# administrador las vuelve a crear después, se respetan.
+CATEGORIAS_QUITADAS = ["maquinaria", "residuos"]
 ESTADOS_GASTO = [("Pendiente de aprobación", 0, "validacion"), ("Pendiente de cobro", 0, "cobro"),
                  ("pagado", 1, None)]
 ESTADOS_OBRA = [("presupuesto", 0), ("en curso", 1), ("pausada", 1), ("terminada", 0),
@@ -861,6 +864,25 @@ ESTADOS_SOLICITUD_ANTIGUOS = {
     "ganada": "atendida",
     "perdida": "descartada",
 }
+
+
+def _quitar_categorias(con):
+    """Quita maquinaria y residuos, una sola vez; sus gastos pasan a «otros»."""
+    marca = "migracion_categorias_2026_11_30"
+    if con.execute("SELECT 1 FROM ajustes WHERE clave = ?", (marca,)).fetchone():
+        return
+    destino = con.execute("SELECT nombre FROM gasto_categorias WHERE nombre = 'otros' COLLATE NOCASE").fetchone()
+    if not destino:
+        orden = con.execute("SELECT COALESCE(MAX(orden), 0) + 1 FROM gasto_categorias").fetchone()[0]
+        con.execute("INSERT INTO gasto_categorias (nombre, orden) VALUES ('otros', ?)", (orden,))
+        destino_nombre = "otros"
+    else:
+        destino_nombre = destino["nombre"]
+    for nombre in CATEGORIAS_QUITADAS:
+        con.execute("UPDATE costes SET categoria = ? WHERE categoria = ? COLLATE NOCASE",
+                    (destino_nombre, nombre))
+        con.execute("DELETE FROM gasto_categorias WHERE nombre = ? COLLATE NOCASE", (nombre,))
+    con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, datetime('now'))", (marca,))
 
 
 def _flujo_de_gastos(con):
@@ -959,6 +981,7 @@ def migrar():
             con.execute("INSERT INTO gasto_estados (nombre, pagado, orden, clave) VALUES (?,?,?,?)",
                         (nombre, pagado, i, clave))
     _flujo_de_gastos(con)
+    _quitar_categorias(con)
     if not con.execute("SELECT COUNT(*) FROM obra_estados").fetchone()[0]:
         for i, (nombre, activa) in enumerate(ESTADOS_OBRA, 1):
             con.execute("INSERT INTO obra_estados (nombre, activa, orden) VALUES (?,?,?)",
