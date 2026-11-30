@@ -507,7 +507,7 @@ var MODULOS = {
       { c: "tipo", t: "Tipo", tipo: "select", ops: TIPOS_CITA, mitad: true },
       { c: "estado", t: "Estado", tipo: "select", ops: ESTADOS_CITA, mitad: true },
       { c: "inicio", t: "Empieza", tipo: "fechahora", req: true, mitad: true },
-      { c: "fin", t: "Termina", tipo: "fechahora", mitad: true, ayuda: "Se pone sola una hora después. Cámbiala si dura más, aunque sean varios días" },
+      { c: "fin", t: "Termina", tipo: "fechahora", mitad: true },
       // Un miembro solo puede ponerse a sí mismo (el servidor lo exige).
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional",
         soloYo: true },
