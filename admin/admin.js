@@ -172,12 +172,18 @@ function puedeVer(k) {
   if (MODULOS[k] && MODULOS[k].permiso) k = MODULOS[k].permiso;
   if (k === "dashboard") return true;
   if (k === "equipo" || k === "configuracion") return esAdmin();
+  // Categorías y estados (de gastos y de obras) son de toda la empresa: solo
+  // los toca el administrador. El servidor también lo exige.
+  if (k === "admin") return esAdmin();
   // Los estatutos los lee todo el mundo: de nada sirve escribir cómo
   // funciona la empresa si media plantilla no puede abrirlo.
   if (k === "estatutos") return true;
   // La documentación, igual: son instrucciones de trabajo, no datos de nadie.
   if (k === "documentacion" || k === "guia") return true;
   if (esAdmin()) return true;
+  // Gastos lo tiene todo el mundo: cualquier miembro imputa gastos a las obras
+  // en las que trabaja. El módulo marcado en Equipo da además los de empresa.
+  if (k === "costes") return true;
   if (k === "ingresos") return YO.permisos.indexOf("facturas") >= 0 || YO.permisos.indexOf("contabilidad") >= 0;
   return YO.permisos.indexOf(k) >= 0;
 }
@@ -875,11 +881,11 @@ MODULOS.configuracion = { titulo: "Configuración", sub: "Cómo funciona el pane
   icono: ico.engranaje, especial: "configuracion" };
 // Submenús de Gastos: sus listas de categorías y estados.
 MODULOS.gastos_categorias = { titulo: "Categorías de gasto", menu: "Categorías", sub: "Para clasificar los gastos",
-  icono: ico.etiqueta, especial: "listaEditable", lista: "gasto-categorias", permiso: "costes" };
+  icono: ico.etiqueta, especial: "listaEditable", lista: "gasto-categorias", permiso: "admin" };
 MODULOS.gastos_estados = { titulo: "Estados de gasto", menu: "Estados", sub: "Pendiente, pagado… los que uséis",
-  icono: ico.ok, especial: "listaEditable", lista: "gasto-estados", permiso: "costes" };
+  icono: ico.ok, especial: "listaEditable", lista: "gasto-estados", permiso: "admin" };
 MODULOS.obras_estados = { titulo: "Estados de obra", menu: "Estados", sub: "Presupuesto, en curso… los que uséis",
-  icono: ico.ok, especial: "listaEditable", lista: "obra-estados", permiso: "obras" };
+  icono: ico.ok, especial: "listaEditable", lista: "obra-estados", permiso: "admin" };
 // Submenús de Clientes: de dónde vienen y la lista de canales.
 MODULOS.clientes_origenes = { titulo: "Cómo nos conocen", menu: "Orígenes",
   sub: "Los canales por los que llega la gente",
@@ -1624,9 +1630,15 @@ function campoHTML(campo, valor, esNuevo) {
     // Por eso va aparte del vacío de verdad, que no deja guardar. Un registro
     // que ya existe sin obra se abre con esa opción elegida.
     var ninguna = (!esNuevo && v === "") || v === "ninguna";
+    // Los gastos de empresa solo los apunta quien tiene el módulo Gastos; el
+    // resto de miembros, solo a sus obras. Uno que ya es de empresa (se lo pasó
+    // el administrador) conserva la opción para poder abrirse y guardarse.
+    var conNinguna = esAdmin() || (YO && YO.gastos_empresa) || (!esNuevo && v === "");
     h += '<select id="c-' + campo.c + '" data-c="' + campo.c + '">' +
          '<option value=""' + (!ninguna && v === "" ? " selected" : "") + ">— elige a qué va —</option>" +
-         '<option value="ninguna"' + (ninguna ? " selected" : "") + ">" + esc(campo.sinObra) + "</option>";
+         (conNinguna
+           ? '<option value="ninguna"' + (ninguna ? " selected" : "") + ">" + esc(campo.sinObra) + "</option>"
+           : "");
     if (v !== "" && !(cache[campo.de] || []).some(function (o) { return String(o.id) === String(v); })) {
       h += '<option value="' + esc(v) + '" selected>(lo lleva otra persona)</option>';
     }
@@ -6671,9 +6683,11 @@ function formMiembro(p) {
     '<div class="campo" id="m-permisos-caja"><label>Puede entrar en</label>' +
       '<div class="multi" id="m-permisos">' + MODULOS_EQUIPO.map(function (k) {
         return '<label><input type="checkbox" value="' + k + '"' + (p.permisos.indexOf(k) >= 0 ? " checked" : "") + ">" +
-               esc(MODULOS[k].titulo) + "</label>";
+               esc(k === "costes" ? "Gastos de empresa" : MODULOS[k].titulo) + "</label>";
       }).join("") + "</div>" +
-      ayuda("El Panel lo tiene siempre, con sus propios números. En cada pestaña verá solo lo que lleva él.") +
+      ayuda("El Panel lo tiene siempre, con sus propios números. En cada pestaña verá solo lo que lleva él. " +
+            "Los gastos de sus obras los puede imputar siempre; «Gastos de empresa» le deja además apuntar " +
+            "los que no van a ninguna obra.") +
     "</div>" +
     '<p id="m-admin-nota" style="color:var(--muted);font-size:.88rem;margin:4px 0 12px" hidden>' +
       "El administrador entra en todo y lo ve todo, también Equipo.</p>" +

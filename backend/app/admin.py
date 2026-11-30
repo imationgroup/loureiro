@@ -31,6 +31,7 @@ from .notas import adjuntos_de
 from .tareas import al_guardar_obra, pendientes as tareas_pendientes
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
                    cerrar_sesion, es_admin, exigir, filtro_responsable, fijar_responsable,
+                   gastos_de_empresa,
                    limpiar_intentos, obras_suyas, clientes_suyos, publico, puede,
                    registrar_intento, sesion_actual,
                    usuario_por_email, verificar_password)
@@ -282,6 +283,15 @@ def _importe_de_obra(d: dict):
     d["importe_venta"] = totales(lineas)["base"]
 
 
+def _gasto_con_obra(u: dict, d: dict):
+    """Sin el módulo Gastos marcado en Equipo, un miembro solo imputa gastos a
+    sus obras: no puede apuntar gastos de empresa. Que la obra sea suya lo
+    mira después comprobar_referencias."""
+    if not gastos_de_empresa(u) and not d.get("obra_id"):
+        raise HTTPException(422, "Elige la obra a la que va el gasto: los gastos de empresa "
+                                 "solo los apunta quien tiene el módulo Gastos.")
+
+
 def _tabla(recurso: str) -> Tabla:
     t = TABLAS.get(recurso)
     if not t:
@@ -360,6 +370,8 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         d["profesional_id"] = u.get("profesional_id")
         d["aviso_admin"] = 1
         comprobar_obra(u, d.get("obra_id"))
+    if t.nombre == "costes":
+        _gasto_con_obra(u, d)
     comprobar_referencias(u, d)
     if t.nombre == "obras":
         _importe_de_obra(d)
@@ -394,6 +406,10 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
         d.pop("profesional_id", None)
         if d.get("obra_id") and d["obra_id"] != existente.get("obra_id"):
             comprobar_obra(u, d["obra_id"])
+    # Solo si cambia: un gasto de empresa que el administrador le pasó a un
+    # miembro se sigue pudiendo retocar sin tener que inventarle una obra.
+    if t.nombre == "costes" and "obra_id" in d and d["obra_id"] != existente.get("obra_id"):
+        _gasto_con_obra(u, d)
     comprobar_referencias(u, d, existente)
     if t.nombre == "obras":
         _importe_de_obra(d)
