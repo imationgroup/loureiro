@@ -84,6 +84,11 @@ def _existente(tabla: str, nombre, que: str) -> dict:
     return fila
 
 
+# Categorías en las que un gasto lleva proveedor; en el resto (mano de obra)
+# se vacía. La misma lista que CATEGORIAS_CON_PROVEEDOR en admin.js.
+CATEGORIAS_CON_PROVEEDOR = ("material", "subcontrata", "desplazamiento", "empresa", "otros")
+
+
 def completar_gasto(d: dict, existente: dict | None):
     """Comprueba categoría y estado de un gasto y deja `pagado` a juego."""
     if existente is None:
@@ -94,6 +99,10 @@ def completar_gasto(d: dict, existente: dict | None):
         d["estado"], d["pagado"] = e["nombre"], e["pagado"]
     if d.get("categoria"):
         d["categoria"] = _existente("gasto_categorias", d["categoria"], "categoría de gasto")["nombre"]
+    categoria = d["categoria"] if "categoria" in d else (existente or {}).get("categoria")
+    if str(categoria or "").strip().lower() not in CATEGORIAS_CON_PROVEEDOR \
+            and (d.get("proveedor_id") or (existente or {}).get("proveedor_id")):
+        d["proveedor_id"] = None
 
 
 def completar_obra(d: dict, existente: dict | None):

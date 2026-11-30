@@ -153,6 +153,9 @@ function pedirSesion() {
 // (/login) o al recargar (/yo). Con esto se pinta el menú, pero quien decide
 // de verdad qué se ve es el servidor: esconder una pestaña no protege nada.
 var YO = null;
+// Categorías de gasto en las que se pide el proveedor. La misma lista que
+// CATEGORIAS_CON_PROVEEDOR en listas.py.
+var CATEGORIAS_CON_PROVEEDOR = ["material", "subcontrata", "desplazamiento", "empresa", "otros"];
 function esAdmin() { return !!YO && YO.rol === "admin"; }
 
 // Configuración del panel, la misma para toda la empresa (Configuración, solo
@@ -807,7 +810,10 @@ var MODULOS = {
       // gestoría, la furgoneta). Sin elegir no se guarda.
       { c: "obra_id", t: "A qué obra va", tipo: "ref", de: "obras", req: true, sinObra: "Gastos de empresa (no es de una obra)" },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional" },
-      { c: "proveedor_id", t: "Proveedor", tipo: "ref", de: "proveedores", mitad: true },
+      // El proveedor solo tiene sentido en lo que se compra fuera (no en la
+      // mano de obra). El servidor lo vacía en el resto (listas.py).
+      { c: "proveedor_id", t: "Proveedor", tipo: "ref", de: "proveedores", mitad: true,
+        soloSi: { campo: "categoria", valores: CATEGORIAS_CON_PROVEEDOR } },
       // El estado lo lleva el administrador. Lo que apunta un miembro empieza
       // en «Pendiente de aprobación» sin que lo elija.
       { c: "estado", t: "Estado", tipo: "lista", de: "listas/gasto-estados", soloAdmin: true },
@@ -1532,7 +1538,8 @@ function campoHTML(campo, valor, esNuevo) {
       : campo.pordefecto;
   }
   var h = '<div class="campo"' +
-          (campo.soloSi ? ' data-solosi="' + esc(campo.soloSi.campo) + "=" + esc(campo.soloSi.valor) + '"' : "") +
+          (campo.soloSi ? ' data-solosi="' + esc(campo.soloSi.campo) + "=" +
+                          esc([].concat(campo.soloSi.valores || campo.soloSi.valor).join("|")) + '"' : "") +
           '><label for="c-' + campo.c + '">' + esc(campo.t) + (campo.req ? " *" : "") + "</label>";
   if (campo.tipo === "area") {
     h += '<textarea id="c-' + campo.c + '" data-c="' + campo.c + '">' + esc(v) + "</textarea>";
@@ -1970,7 +1977,10 @@ function abrirFormulario(clave, registro, inicial) {
     $$("#f-form [data-solosi]").forEach(function (caja) {
       var partes = caja.dataset.solosi.split("="), mando = $("#c-" + partes[0]);
       if (!mando) return;
-      var repintar = function () { caja.style.display = mando.value === partes[1] ? "" : "none"; };
+      var valores = partes[1].toLowerCase().split("|");
+      var repintar = function () {
+        caja.style.display = valores.indexOf(String(mando.value).trim().toLowerCase()) >= 0 ? "" : "none";
+      };
       repintar();
       mando.addEventListener("change", repintar);
     });
