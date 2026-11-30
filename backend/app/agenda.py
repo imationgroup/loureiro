@@ -17,8 +17,10 @@ los cambios de hora de marzo y octubre sin que el servidor tenga que convertir
 nada ni depender de la base de zonas horarias del sistema.
 """
 
+import logging
 import os
 import secrets
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -105,9 +107,11 @@ _SQL = """
     SELECT c.*,
            p.nombre AS profesional, p.telefono AS profesional_tel,
            TRIM(COALESCE(cl.nombre, '') || ' ' || COALESCE(cl.apellidos, '')) AS cliente, cl.telefono AS cliente_tel,
-           cl.direccion AS cl_dir, cl.cp AS cl_cp, cl.ciudad AS cl_ciudad, cl.provincia AS cl_prov,
+           TRIM(COALESCE(cl.direccion, '') || ' ' || COALESCE(cl.numero, '')) AS cl_dir,
+           cl.cp AS cl_cp, cl.ciudad AS cl_ciudad, cl.provincia AS cl_prov,
            o.titulo AS obra,
-           o.direccion AS ob_dir, o.cp AS ob_cp, o.ciudad AS ob_ciudad, o.provincia AS ob_prov
+           TRIM(COALESCE(o.direccion, '') || ' ' || COALESCE(o.numero, '')) AS ob_dir,
+           o.cp AS ob_cp, o.ciudad AS ob_ciudad, o.provincia AS ob_prov
     FROM citas c
     LEFT JOIN profesionales p ON p.id = c.profesional_id
     LEFT JOIN clientes cl ON cl.id = c.cliente_id
@@ -131,7 +135,8 @@ def _filtro(u: dict | None) -> tuple[str, tuple]:
     return "c.usuario_id = ?", (u["id"],)
 
 
-def _citas(desde: str, hasta: str, u: dict | None = None) -> list[dict]:
+def _citas(desde: str, hasta: str, u: dict | None = None,
+           con_cliente: bool | None = None) -> list[dict]:
     """Citas que ocupan algún momento entre dos días, ambos incluidos.
 
     No basta con mirar el día de inicio: una obra de varios días que empezó
@@ -157,7 +162,8 @@ def _citas(desde: str, hasta: str, u: dict | None = None) -> list[dict]:
             "cliente_id": c["cliente_id"], "cliente": c["cliente"],
             "cliente_tel": c["cliente_tel"],
             "obra_id": c["obra_id"], "obra": c["obra"],
-            "direccion": c["direccion"], "direccion_efectiva": _direccion(c, u is None or ve_clientes(u)),
+            "direccion": c["direccion"], "direccion_efectiva": _direccion(c, con_cliente if con_cliente is not None
+                                                else (u is None or ve_clientes(u))),
             "notas": c["notas"], "solapa": False,
             "cancelada_por": c.get("cancelada_por"),
             "motivo_cancelacion": c.get("motivo_cancelacion"),
@@ -329,6 +335,71 @@ def _ics(citas: list[dict], nombre: str = "Loureiro · Agenda") -> str:
         lineas.append("END:VEVENT")
     lineas.append("END:VCALENDAR")
     return "\r\n".join(_plegar(l) for l in lineas) + "\r\n"
+
+
+log = logging.getLogger("loureiro-admin")
+DIAS_SEMANA = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+         "septiembre", "octubre", "noviembre", "diciembre")
+
+
+def _cuando(c: dict) -> str:
+    ini = datetime.strptime(c["inicio"], FORMATO)
+    fin = datetime.strptime(c["fin_efectivo"], FORMATO)
+    texto = f"{DIAS_SEMANA[ini.weekday()]} {ini.day} de {MESES[ini.month - 1]}, de {ini:%H:%M} a "
+    texto += f"{fin:%H:%M}" if fin.date() == ini.date() else f"{fin.day} de {MESES[fin.month - 1]} a las {fin:%H:%M}"
+    return texto
+
+
+def _correo_cita(cita_id: int, responsable_id: int, quien_id: int):
+    from .auth import usuario_por_id
+    from .equipo import _correo
+
+    resp, quien = usuario_por_id(responsable_id), usuario_por_id(quien_id)
+    if not resp or not resp["activo"] or not (resp.get("email") or "").strip():
+        return
+    dia = db.escalar("SELECT substr(inicio, 1, 10) FROM citas WHERE id = ?", (cita_id,))
+    if not dia:
+        return
+    citas = [c for c in _citas(dia, dia, None, con_cliente=ve_clientes(resp)) if c["id"] == cita_id]
+    if not citas:
+        return
+    # Nada del cliente para quien no tiene el permiso de verlo.
+    c = sin_clientes(resp, citas)[0]
+    yo_misma = quien_id == responsable_id
+    parrafos = [
+        ("Has puesto una cita" if yo_misma else
+         f"{(quien or {}).get('nombre') or 'Alguien del equipo'} ha puesto una cita")
+        + f" en tu obra «{c['obra']}»." if c.get("obra") else "Hay una cita nueva.",
+        f"Qué: {c['titulo']}",
+        f"Cuándo: {_cuando(c)}",
+    ]
+    if c.get("direccion_efectiva"):
+        parrafos.append(f"Dónde: {c['direccion_efectiva']}")
+    if c.get("profesional"):
+        parrafos.append(f"Profesional: {c['profesional']}")
+    if c.get("cliente"):
+        parrafos.append(f"Cliente: {c['cliente']}" + (f" · {c['cliente_tel']}" if c.get("cliente_tel") else ""))
+    if (c.get("notas") or "").strip():
+        parrafos.append(f"Notas: {c['notas'].strip()}")
+    parrafos.append("Va adjunta para añadirla a tu calendario.")
+    _correo(resp["email"], f"Cita nueva: {c['titulo']} · {c['obra'] or ''}".rstrip(" ·"),
+            f"Hola {(resp.get('nombre') or '').split(' ')[0]},".replace("Hola ,", "Hola,"),
+            parrafos, "Ver en la agenda", PANEL_URL,
+            "Te llega porque eres el responsable de la obra.",
+            adjuntos=[("cita.ics", _ics([c], "Loureiro · Cita").encode("utf-8"))])
+
+
+def avisar_cita(cita_id: int, responsable_id: int, quien_id: int):
+    """Manda al responsable de la obra el correo de la cita nueva, con la cita
+    en .ics para su calendario. En segundo plano: el SMTP tarda unos
+    segundos y guardar la cita no tiene que esperarlo."""
+    def enviar():
+        try:
+            _correo_cita(cita_id, responsable_id, quien_id)
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo mandar el correo de la cita %s", cita_id)
+    threading.Thread(target=enviar, daemon=True).start()
 
 
 @publico.get("/agenda/{token}.ics")

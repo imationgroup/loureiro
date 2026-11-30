@@ -56,7 +56,8 @@ def yo(u: dict = Depends(sesion_actual)):
 # ── Correos ──────────────────────────────────────────────────────────────
 
 def _correo(para: str, asunto: str, saludo: str, parrafos: list[str],
-            boton: str, enlace: str, pie: str) -> bool:
+            boton: str, enlace: str, pie: str,
+            adjuntos: list[tuple[str, bytes]] | None = None) -> bool:
     # Import tardío: main.py importa este módulo para registrar sus rutas, y
     # importarlo arriba sería una importación circular.
     from .main import send_email
@@ -75,7 +76,7 @@ def _correo(para: str, asunto: str, saludo: str, parrafos: list[str],
   </td></tr>
 </table></td></tr></table></body></html>"""
     return send_email(to=para, subject=asunto, body=texto, html=html,
-                      cabeceras={"Auto-Submitted": "auto-generated"})
+                      cabeceras={"Auto-Submitted": "auto-generated"}, adjuntos=adjuntos)
 
 
 def _invitar(m: dict) -> dict:

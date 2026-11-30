@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from . import db
 from .iva import (con_iva, fijar as fijar_iva, fijar_presupuestos, imp, linea,
                   presupuestos_con_iva, venta)
-from .agenda import validar_cita
+from .agenda import avisar_cita, validar_cita
 from .documentos import totales
 from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
@@ -386,6 +386,7 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         d["aviso_admin"] = 1
         comprobar_obra(u, d.get("obra_id"))
     validar_gasto = None
+    responsable_cita = None
     if t.nombre == "costes":
         _gasto_con_obra(u, d)
         # Lo que apunta un miembro entra a validar: el estado no lo elige él.
@@ -407,11 +408,12 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         nuevo = cur.lastrowid
         if t.nombre == "tiempos":
             gasto_de_parte(con, nuevo)
-        # Una cita nueva en una obra avisa a quien la lleva con una tarea,
-        # salvo que la ponga él mismo.
+        # Una cita nueva en una obra avisa a quien la lleva: una tarea y un
+        # correo (después de guardar), también si la pone él mismo.
         if t.nombre == "citas" and d.get("obra_id"):
             resp = con.execute("SELECT usuario_id FROM obras WHERE id = ?", (d["obra_id"],)).fetchone()
-            if resp and resp["usuario_id"] and resp["usuario_id"] != u["id"]:
+            if resp and resp["usuario_id"]:
+                responsable_cita = resp["usuario_id"]
                 con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, cita_id, solicita_id, usuario_id)
                                VALUES (?, ?, ?, ?, ?, ?)""",
                             (TIPO_CITA, f"Cita nueva: {d.get('titulo') or ''}".strip(),
@@ -429,6 +431,8 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     if t.nombre == "obras":
         _presupuesto_a_la_obra(nuevo, d)
         al_guardar_obra(nuevo)
+    if responsable_cita:
+        avisar_cita(nuevo, responsable_cita, u["id"])
     return db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (nuevo,))
 
 

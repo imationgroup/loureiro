@@ -12,6 +12,7 @@ algo que nunca llegó.
 """
 
 import logging
+import mimetypes
 import os
 import smtplib
 import time
@@ -255,9 +256,13 @@ def send_email(to: str | list[str], subject: str, body: str,
         # lee sin HTML, y un correo solo HTML puntúa peor en los filtros.
         msg.add_alternative(html, subtype="html", cte="quoted-printable")
 
-    # Adjuntos (hoy solo el presupuesto firmado en PDF).
+    # Adjuntos: el presupuesto firmado en PDF, la cita en .ics… El tipo sale
+    # de la extensión.
     for nombre, datos in (adjuntos or []):
-        msg.add_attachment(datos, maintype="application", subtype="pdf", filename=nombre)
+        tipo = "text/calendar" if nombre.lower().endswith(".ics") \
+            else (mimetypes.guess_type(nombre)[0] or "application/octet-stream")
+        principal, sub = tipo.split("/", 1)
+        msg.add_attachment(datos, maintype=principal, subtype=sub, filename=nombre)
 
     try:
         if SMTP_USE_TLS:
