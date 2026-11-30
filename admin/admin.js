@@ -4291,8 +4291,9 @@ function abrirTareaCita(t) {
   var pendiente = t.estado === "pendiente";
   modal(t.titulo,
     '<div class="aviso aviso--err" id="tc-err" hidden></div>' +
-    '<p style="color:var(--muted);line-height:1.55">' + esc(t.solicita || "Alguien del equipo") +
-      " ha puesto una cita en tu obra <b>" + esc(t.obra || "") + "</b>.</p>" +
+    '<p style="color:var(--muted);line-height:1.55">' +
+      (YO && t.solicita_id === YO.id ? "Has puesto" : esc(t.solicita || "Alguien del equipo") + " ha puesto") +
+      " una cita en tu obra <b>" + esc(t.obra || "") + "</b>.</p>" +
     (t.cita_titulo
       ? '<div class="tabla-caja"><table><tbody>' +
         "<tr><th>Qué es</th><td>" + esc(t.cita_titulo) + "</td></tr>" +

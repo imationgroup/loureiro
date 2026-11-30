@@ -898,6 +898,21 @@ def _estado_modificacion(con):
                 "VALUES ('Modificación solicitada', 0, ?, 'modificacion')", (orden,))
 
 
+def _tareas_de_citas_recientes(con):
+    """Una vez (2026-11-30): las citas con obra puestas en los dos últimos
+    días que se quedaron sin tarea para su responsable (antes no se creaba si
+    la ponía él mismo) la reciben ahora. El correo no se manda con esto."""
+    marca = "migracion_tareas_citas_2026_11_30"
+    if con.execute("SELECT 1 FROM ajustes WHERE clave = ?", (marca,)).fetchone():
+        return
+    con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, cita_id, solicita_id, usuario_id)
+                   SELECT 'cita', 'Cita nueva: ' || c.titulo, c.obra_id, c.id, c.usuario_id, o.usuario_id
+                   FROM citas c JOIN obras o ON o.id = c.obra_id
+                   WHERE o.usuario_id IS NOT NULL AND c.creado >= datetime('now', '-2 days')
+                     AND NOT EXISTS (SELECT 1 FROM tareas t WHERE t.cita_id = c.id)""")
+    con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, datetime('now'))", (marca,))
+
+
 def _quitar_categorias(con):
     """Quita maquinaria y residuos, una sola vez; sus gastos pasan a «otros»."""
     marca = "migracion_categorias_2026_11_30"
@@ -1015,6 +1030,7 @@ def migrar():
     _flujo_de_gastos(con)
     _estado_modificacion(con)
     _quitar_categorias(con)
+    _tareas_de_citas_recientes(con)
     if not con.execute("SELECT COUNT(*) FROM obra_estados").fetchone()[0]:
         for i, (nombre, activa) in enumerate(ESTADOS_OBRA, 1):
             con.execute("INSERT INTO obra_estados (nombre, activa, orden) VALUES (?,?,?)",
