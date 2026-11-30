@@ -556,7 +556,7 @@ var MODULOS = {
     ]
   },
 
-  tareas: { titulo: "Tareas", sub: "Lo que queda por hacer: valoraciones de clientes y gastos por aprobar",
+  tareas: { titulo: "Tareas", sub: "Lo que tienes pendiente de hacer",
             icono: ico.ok, especial: "tareas" },
 
   visitas: { titulo: "Visitas", sub: "Notas y fotos de la toma de datos, antes del presupuesto",
@@ -1696,9 +1696,6 @@ function campoHTML(campo, valor, esNuevo) {
     // Por eso va aparte del vacío de verdad, que no deja guardar. Un registro
     // que ya existe sin obra se abre con esa opción elegida.
     var ninguna = (!esNuevo && v === "") || v === "ninguna";
-    // Los gastos de empresa solo los apunta quien tiene el módulo Gastos; el
-    // resto de miembros, solo a sus obras. Uno que ya es de empresa (se lo pasó
-    // el administrador) conserva la opción para poder abrirse y guardarse.
     var conNinguna = true;
     h += '<select id="c-' + campo.c + '" data-c="' + campo.c + '">' +
          '<option value=""' + (!ninguna && v === "" ? " selected" : "") + ">— elige a qué va —</option>" +
@@ -1953,7 +1950,7 @@ function abrirFormulario(clave, registro, inicial) {
     });
 
     // Cliente para encontrar la obra: deja en el desplegable solo sus obras.
-    // «Gastos de empresa» y lo que lleva otra persona se ofrecen siempre. Al
+    // «Sin obra» y lo que lleva otra persona se ofrecen siempre. Al
     // editar, o al elegir la obra con el cliente vacío, se pone el de la obra.
     $$("#f-form [data-filtra-obras]").forEach(function (inp) {
       var sel = $("#c-" + inp.dataset.filtraObras);
@@ -4360,8 +4357,10 @@ function verTareas() {
       var caja = $("#tr-lista");
       if (!filas.length) {
         caja.innerHTML = '<div class="vacia">' + (TAREAS_FILTRO === "pendiente"
-          ? "No hay nada pendiente. Aquí salen pedir la valoración al cliente cuando una obra pasa a «terminada» " +
-            "y, al administrador, aprobar los gastos y las modificaciones de gastos que solicitan los miembros."
+          ? (esAdmin()
+              ? "No hay nada pendiente. Aquí salen pedir la valoración al cliente cuando una obra pasa a «terminada», " +
+                "las citas de tus obras y aprobar los gastos y las modificaciones que solicitan los miembros."
+              : "No tienes nada pendiente. Aquí te irá saliendo lo que tengas que hacer o revisar.")
           : "No hay tareas en este estado.") + "</div>";
         return;
       }
