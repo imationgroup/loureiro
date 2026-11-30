@@ -20,19 +20,20 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db
-from .auth import exigir, sesion_actual
+from .auth import exigir, exigir_admin, sesion_actual
 
 router = APIRouter(prefix="/api/admin/listas", tags=["listas"])
 
 LISTAS = {
     "gasto-categorias": {"tabla": "gasto_categorias", "uso": "costes", "columna": "categoria",
-                         "una": "la categoría", "modulo": "costes"},
+                         "una": "la categoría", "modulo": "costes", "solo_admin": True},
     "gasto-estados": {"tabla": "gasto_estados", "uso": "costes", "columna": "estado",
-                      "una": "el estado", "modulo": "costes",
+                      "una": "el estado", "modulo": "costes", "solo_admin": True,
                       # la marca se copia a esta columna de cada gasto
                       "marca": "pagado", "espejo": "pagado"},
     "obra-estados": {"tabla": "obra_estados", "uso": "obras", "columna": "estado",
-                     "una": "el estado", "modulo": "obras", "marca": "activa"},
+                     "una": "el estado", "modulo": "obras", "marca": "activa",
+                     "solo_admin": True},
     "cliente-origenes": {"tabla": "cliente_origenes", "uso": "clientes", "columna": "origen",
                          "una": "el origen", "modulo": "clientes",
                          # el mismo canal se apunta también en la solicitud
@@ -97,6 +98,16 @@ def _lista(que: str) -> dict:
     return l
 
 
+def _puede_cambiar(u: dict, l: dict):
+    """Categorías y estados son de toda la empresa: solo el administrador los
+    crea, renombra o borra. Leerlos (para los desplegables) sigue yendo con el
+    módulo."""
+    if l.get("solo_admin"):
+        exigir_admin(u)
+    else:
+        exigir(u, l["modulo"])
+
+
 class Elemento(BaseModel):
     nombre: str = Field(min_length=1, max_length=60)
     marca: bool | None = None       # pagado / activa, en las listas que la llevan
@@ -128,7 +139,7 @@ def listar(que: str, u: dict = Depends(sesion_actual)):
 @router.post("/{que}", status_code=201)
 def crear(que: str, e: Elemento, u: dict = Depends(sesion_actual)):
     l = _lista(que)
-    exigir(u, l["modulo"])
+    _puede_cambiar(u, l)
     nombre = _nombre(e)
     _repetido(l["tabla"], nombre)
     with db.tx() as con:
@@ -147,7 +158,7 @@ def crear(que: str, e: Elemento, u: dict = Depends(sesion_actual)):
 def editar(que: str, id_: int, e: Elemento, u: dict = Depends(sesion_actual)):
     """Renombra (y los registros que lo llevan con él) o cambia su marca."""
     l = _lista(que)
-    exigir(u, l["modulo"])
+    _puede_cambiar(u, l)
     viejo = db.fila(f"SELECT * FROM {l['tabla']} WHERE id = ?", (id_,))
     if not viejo:
         raise HTTPException(404, "No encontrado")
@@ -170,7 +181,7 @@ def editar(que: str, id_: int, e: Elemento, u: dict = Depends(sesion_actual)):
 def borrar(que: str, id_: int, mover_a: str | None = None, u: dict = Depends(sesion_actual)):
     """Borra un elemento. Si hay registros con él, se pasan a `mover_a`."""
     l = _lista(que)
-    exigir(u, l["modulo"])
+    _puede_cambiar(u, l)
     viejo = db.fila(f"SELECT * FROM {l['tabla']} WHERE id = ?", (id_,))
     if not viejo:
         raise HTTPException(404, "No encontrado")
