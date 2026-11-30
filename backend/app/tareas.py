@@ -12,6 +12,10 @@ lo manda. En los dos casos el enlace es el de reseñas de Google del ajuste
 
 La tarea es del responsable de la obra: un miembro ve las de sus obras; el
 administrador, todas.
+
+Las otras dos clases salen del flujo de los gastos (ver admin.py): validar el
+gasto que apunta un miembro y aprobar la edición que pide de uno suyo. Son
+solo del administrador: van sin responsable (usuario_id vacío).
 """
 
 from datetime import date
@@ -27,6 +31,8 @@ from .auth import exigir, filtro_responsable, sesion_actual
 router = APIRouter(prefix="/api/admin/tareas", tags=["tareas"])
 
 TIPO_VALORACION = "valoracion"
+TIPO_VALIDAR_GASTO = "validar_gasto"
+TIPO_EDITAR_GASTO = "editar_gasto"
 
 # El texto de la petición, el mismo que en el panel (admin.js, textoResena).
 MENSAJE_RESENA = ("Gracias por confiar en mí, ¿me dejarías una valoración en Google? "
@@ -50,8 +56,8 @@ def al_guardar_obra(obra_id: int):
         return
     with db.tx() as con:
         con.execute("UPDATE tareas SET cliente_id = ?, usuario_id = ? "
-                    "WHERE obra_id = ? AND estado = 'pendiente'",
-                    (o["cliente_id"], o["usuario_id"], o["id"]))
+                    "WHERE obra_id = ? AND estado = 'pendiente' AND tipo = ?",
+                    (o["cliente_id"], o["usuario_id"], o["id"], TIPO_VALORACION))
         if (o["estado"] or "").strip().lower() != "terminada":
             return
         con.execute(
@@ -87,10 +93,15 @@ def rellenar_terminadas():
 _SELECT = """
     SELECT t.*, o.titulo AS obra, o.fecha_fin_real,
            TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
-           c.nombre AS cliente_nombre, c.telefono, c.email, c.resena_pedida
+           c.nombre AS cliente_nombre, c.telefono, c.email, c.resena_pedida,
+           g.concepto AS gasto_concepto, g.importe AS gasto_importe, g.iva AS gasto_iva,
+           g.estado AS gasto_estado, g.fecha AS gasto_fecha, g.obra_id AS gasto_obra_id,
+           COALESCE(us.nombre, us.email) AS solicita
     FROM tareas t
     LEFT JOIN obras o ON o.id = t.obra_id
-    LEFT JOIN clientes c ON c.id = t.cliente_id"""
+    LEFT JOIN clientes c ON c.id = t.cliente_id
+    LEFT JOIN costes g ON g.id = t.coste_id
+    LEFT JOIN usuarios us ON us.id = t.solicita_id"""
 
 
 def pendientes(u: dict) -> list[dict]:

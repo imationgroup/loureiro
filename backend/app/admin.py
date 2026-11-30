@@ -13,6 +13,7 @@ ve: el administrador todas, un miembro solo las suyas. Una fila de otra
 persona responde 404 y no 403, para no confirmar siquiera que existe.
 """
 
+import json
 import re
 from datetime import date, datetime, timezone
 from typing import Any
@@ -25,13 +26,15 @@ from .iva import (con_iva, fijar as fijar_iva, fijar_presupuestos, imp, linea,
                   presupuestos_con_iva, venta)
 from .agenda import validar_cita
 from .documentos import totales
-from .listas import completar_cliente, completar_gasto, completar_obra, estado_pendiente
+from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
+                     estado_pendiente)
 from .tiempos import _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
 from .notas import adjuntos_de
-from .tareas import al_guardar_obra, pendientes as tareas_pendientes
+from .tareas import (TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
+                     pendientes as tareas_pendientes)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
                    cerrar_sesion, es_admin, exigir, filtro_responsable, fijar_responsable,
-                   gastos_de_empresa,
+                   exigir_admin, gastos_de_empresa,
                    limpiar_intentos, obras_suyas, clientes_suyos, publico, puede,
                    registrar_intento, sesion_actual,
                    usuario_por_email, verificar_password)
@@ -341,6 +344,10 @@ def listar(recurso: str, u: dict = Depends(sesion_actual)):
     if t.nombre == "tiempos":
         extra = (", (SELECT importe FROM costes WHERE tiempo_id = tiempos.id) AS importe"
                  ", (SELECT pagado FROM costes WHERE tiempo_id = tiempos.id) AS pagado")
+    # Si hay una petición de edición esperando al administrador.
+    if t.nombre == "costes":
+        extra = (", EXISTS (SELECT 1 FROM tareas tr WHERE tr.coste_id = costes.id"
+                 f" AND tr.tipo = '{TIPO_EDITAR_GASTO}' AND tr.estado = 'pendiente') AS edicion_pendiente")
     return db.filas(f"SELECT *{extra} FROM {t.nombre} WHERE {cond} ORDER BY {t.orden}", params)
 
 
@@ -370,8 +377,14 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         d["profesional_id"] = u.get("profesional_id")
         d["aviso_admin"] = 1
         comprobar_obra(u, d.get("obra_id"))
+    validar_gasto = None
     if t.nombre == "costes":
         _gasto_con_obra(u, d)
+        # Lo que apunta un miembro entra a validar: el estado no lo elige él.
+        if not es_admin(u):
+            validar_gasto = estado_con_clave("validacion")
+            if validar_gasto:
+                d["estado"] = validar_gasto["nombre"]
     comprobar_referencias(u, d)
     if t.nombre == "obras":
         _importe_de_obra(d)
@@ -385,6 +398,11 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         nuevo = cur.lastrowid
         if t.nombre == "tiempos":
             gasto_de_parte(con, nuevo)
+        if validar_gasto:
+            con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, coste_id, solicita_id)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (TIPO_VALIDAR_GASTO, f"Aprobar gasto: {d.get('concepto') or ''}".strip(),
+                         d.get("obra_id"), nuevo, u["id"]))
     if t.nombre == "obras":
         _presupuesto_a_la_obra(nuevo, d)
         al_guardar_obra(nuevo)
@@ -397,6 +415,7 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     t = _tabla(recurso)
     exigir(u, t.modulo)
     existente = _fila_visible(t, u, id_)
+    _gasto_intocable(t, u)
     d = t.limpiar(datos)
     if t.responsable:
         fijar_responsable(u, datos, d, creando=False)
@@ -427,6 +446,8 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
             gasto_de_parte(con, id_)
         if t.nombre == "profesionales" and ("tarifa_hora" in d or "autonomo" in d):
             gastos_del_profesional(con, id_)
+        if t.nombre == "costes":
+            _cerrar_validacion(con, id_)
     if t.nombre == "obras":
         _presupuesto_a_la_obra(id_, d)
         al_guardar_obra(id_)
@@ -438,11 +459,143 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
     t = _tabla(recurso)
     exigir(u, t.modulo)
     _fila_visible(t, u, id_)
+    _gasto_intocable(t, u)
     with db.tx() as con:
+        if t.nombre == "costes":
+            con.execute("DELETE FROM tareas WHERE coste_id = ?", (id_,))
         cur = con.execute(f"DELETE FROM {t.nombre} WHERE id = ?", (id_,))
         if cur.rowcount == 0:
             raise HTTPException(404, "No encontrado")
     return {"ok": True}
+
+
+# ═══ Flujo de los gastos ═════════════════════════════════════════════════
+#
+# Un miembro solo da de alta gastos; no los edita ni los borra.
+#   1. Lo que apunta entra en «Pendiente de aprobación» y le sale al
+#      administrador una tarea para validarlo.
+#   2. Al validarlo pasa a «Pendiente de cobro» (y de ahí, a pagado, cuando lo
+#      decida el administrador).
+#   3. Si el miembro necesita cambiar algo, pide la edición: manda los cambios
+#      y el motivo, y al administrador le sale una tarea para aprobarlos. Al
+#      aprobarla se aplican tal cual; si la rechaza (descartar), no cambia nada.
+# Los estados de validación y cobro se reconocen por su clave en gasto_estados,
+# no por el nombre: el administrador los puede renombrar.
+
+# Lo que un miembro no puede proponer cambiar: el estado y el responsable los
+# lleva el administrador.
+_NO_PROPONIBLE = ("estado", "usuario_id")
+
+
+def _gasto_intocable(t: Tabla, u: dict):
+    if t.nombre == "costes" and not es_admin(u):
+        raise HTTPException(403, "Los gastos no se pueden cambiar directamente: "
+                                 "pide la edición y la aprobará el administrador.")
+
+
+def _cerrar_validacion(con, coste_id: int):
+    """Si el gasto ya no está en validación (lo validó o le cambió el estado
+    el administrador), su tarea de validar deja de estar pendiente."""
+    con.execute(
+        """UPDATE tareas SET estado = 'hecha', hecha_el = datetime('now')
+           WHERE coste_id = ? AND tipo = ? AND estado = 'pendiente'
+             AND NOT EXISTS (SELECT 1 FROM costes g JOIN gasto_estados e ON e.nombre = g.estado
+                             WHERE g.id = ? AND e.clave = 'validacion')""",
+        (coste_id, TIPO_VALIDAR_GASTO, coste_id))
+
+
+def _validar_gasto(coste_id: int) -> dict:
+    g = db.fila("SELECT * FROM costes WHERE id = ?", (coste_id,))
+    if not g:
+        raise HTTPException(404, "Ese gasto ya no existe.")
+    cobro = estado_con_clave("cobro")
+    if not cobro:
+        raise HTTPException(409, "Falta el estado «Pendiente de cobro» en Gastos → Estados.")
+    with db.tx() as con:
+        con.execute("UPDATE costes SET estado = ?, pagado = ? WHERE id = ?",
+                    (cobro["nombre"], cobro["pagado"], coste_id))
+        _cerrar_validacion(con, coste_id)
+    return db.fila("SELECT * FROM costes WHERE id = ?", (coste_id,))
+
+
+@router.post("/costes/{id_}/validar")
+def validar_gasto(id_: int, u: dict = Depends(sesion_actual)):
+    """El administrador da por bueno el gasto: pasa a pendiente de cobro."""
+    exigir_admin(u)
+    return _validar_gasto(id_)
+
+
+class PeticionEdicion(BaseModel):
+    cambios: dict[str, Any] = Field(default_factory=dict)
+    motivo: str = Field(default="", max_length=1000)
+
+
+@router.post("/costes/{id_}/solicitar-edicion", status_code=201)
+def solicitar_edicion(id_: int, p: PeticionEdicion, u: dict = Depends(sesion_actual)):
+    """Un miembro propone cambios a un gasto suyo. Se guardan en una tarea del
+    administrador y no se aplican hasta que la aprueba. Una nueva petición del
+    mismo gasto sustituye a la que estuviera esperando."""
+    t = TABLAS["costes"]
+    exigir(u, t.modulo)
+    existente = _fila_visible(t, u, id_)
+    d = t.limpiar(p.cambios)
+    for c in _NO_PROPONIBLE:
+        d.pop(c, None)
+    # Solo lo que cambia de verdad (los importes, con redondeo: el panel
+    # recalcula la base desde el total con IVA).
+    def igual(a, b):
+        if a in (None, "") and b in (None, ""):
+            return True
+        try:
+            return abs(float(a) - float(b)) < 0.005
+        except (TypeError, ValueError):
+            return str(a) == str(b)
+    d = {k: v for k, v in d.items() if not igual(v, existente.get(k))}
+    if not d:
+        raise HTTPException(422, "No has cambiado nada del gasto.")
+    if "concepto" in d and not str(d["concepto"] or "").strip():
+        raise HTTPException(422, "Falta el campo obligatorio: concepto")
+    if "obra_id" in d:
+        _gasto_con_obra(u, d)
+    comprobar_referencias(u, d, existente)
+    completar_gasto(dict(d), existente)   # solo para comprobar la categoría
+    motivo = p.motivo.strip()
+    with db.tx() as con:
+        con.execute("UPDATE tareas SET estado = 'descartada', hecha_el = datetime('now') "
+                    "WHERE coste_id = ? AND tipo = ? AND estado = 'pendiente'",
+                    (id_, TIPO_EDITAR_GASTO))
+        con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, coste_id, solicita_id,
+                                           cambios, motivo)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (TIPO_EDITAR_GASTO,
+                     f"Aprobar edición de gasto: {existente.get('concepto') or ''}".strip(),
+                     existente.get("obra_id"), id_, u["id"],
+                     json.dumps(d, ensure_ascii=False), motivo or None))
+    return {"ok": True}
+
+
+@router.post("/tareas/{id_}/aprobar")
+def aprobar_tarea_gasto(id_: int, u: dict = Depends(sesion_actual)):
+    """Validar el gasto o aplicar la edición pedida, según la tarea."""
+    exigir_admin(u)
+    tarea = db.fila("SELECT * FROM tareas WHERE id = ?", (id_,))
+    if not tarea or tarea["tipo"] not in (TIPO_VALIDAR_GASTO, TIPO_EDITAR_GASTO):
+        raise HTTPException(404, "No encontrado")
+    if tarea["estado"] != "pendiente":
+        raise HTTPException(409, "Esa tarea ya no está pendiente.")
+    if not tarea["coste_id"]:
+        raise HTTPException(404, "Ese gasto ya no existe.")
+    if tarea["tipo"] == TIPO_VALIDAR_GASTO:
+        gasto = _validar_gasto(tarea["coste_id"])
+    else:
+        cambios = json.loads(tarea["cambios"] or "{}")
+        # Se aplica como si lo editara el administrador: pasa por las mismas
+        # comprobaciones que cualquier edición.
+        gasto = actualizar("costes", tarea["coste_id"], cambios, u)
+    with db.tx() as con:
+        con.execute("UPDATE tareas SET estado = 'hecha', hecha_el = datetime('now') WHERE id = ?",
+                    (id_,))
+    return gasto
 
 
 # ═══ Notificaciones (la campanita del panel) ════════════════════════════
@@ -654,12 +807,25 @@ def notificaciones(u: dict = Depends(sesion_actual)):
                 "tipo": "tarea",
                 "id": t["id"],
                 "titulo": f"{t['titulo']}" + (f" · {t['cliente']}" if t["cliente"] else ""),
-                "detalle": f"Obra terminada: {t['obra'] or 'sin obra'}",
+                "detalle": _detalle_tarea(t),
                 "fecha": t["creado"],
                 "vista": "tareas",
             })
 
     return {"total": len(items), "items": items[:20]}
+
+
+def _detalle_tarea(t: dict) -> str:
+    if t["tipo"] in (TIPO_VALIDAR_GASTO, TIPO_EDITAR_GASTO):
+        partes = []
+        if t.get("solicita"):
+            partes.append(f"De {t['solicita']}")
+        partes.append(t.get("obra") or "Gastos de empresa")
+        if t.get("gasto_importe") is not None:
+            total = (t["gasto_importe"] or 0) * (1 + (t.get("gasto_iva") or 0) / 100)
+            partes.append(f"{total:.2f} €".replace(".", ","))
+        return " · ".join(partes)
+    return f"Obra terminada: {t['obra'] or 'sin obra'}"
 
 
 # Días que se espera la respuesta de un presupuesto enviado antes de avisar.
