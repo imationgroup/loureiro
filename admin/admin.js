@@ -1409,8 +1409,9 @@ function celda(col, fila) {
   if (col.tipo === "eur") return v ? eur(v) : "—";
   // Lo que genera un parte (horas × tarifa, sin IVA) y si ya está pagado.
   if (col.tipo === "importeParte") {
+    // El estado del gasto que genera el parte, el mismo que en Gastos.
     return v ? esc(eur(v)) + ' <span class="tag ' + (fila.pagado ? "tag--verde" : "tag--amber") + '">' +
-               (fila.pagado ? "pagado" : "pendiente") + "</span>" : "—";
+               esc(fila.estado_gasto || (fila.pagado ? "pagado" : "Pendiente de cobro")) + "</span>" : "—";
   }
   if (col.tipo === "fecha") return esc(fecha(v));
   if (col.tipo === "estadoGasto") {
