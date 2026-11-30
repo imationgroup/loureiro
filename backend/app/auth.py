@@ -156,10 +156,9 @@ def permisos_de(texto) -> list[str]:
 
 
 # Módulos que tiene todo el mundo aunque no estén marcados en Equipo.
-# Gastos: cualquier miembro imputa gastos a las obras en las que trabaja (las
-# que lleva y aquellas en las que está asignado). Marcar «costes» en Equipo
-# le deja además apuntar gastos de empresa, los que no van a ninguna obra.
-# Lo que ve sigue siendo solo lo suyo: los gastos tienen responsable.
+# Gastos: cualquier miembro apunta gastos, a una de las obras en las que
+# trabaja o sin obra. Lo que ve sigue siendo solo lo suyo: los gastos tienen
+# responsable.
 SIEMPRE = ("costes", "tareas")
 
 # Ver clientes es el permiso «clientes» de Equipo. Sin él, un miembro no ve
@@ -205,11 +204,6 @@ def puede(u: dict, *modulos: str) -> bool:
         return True
     return any((m in u["permisos"] or m in SIEMPRE)
                and (m not in NECESITAN_CLIENTES or ve_clientes(u)) for m in modulos)
-
-
-def gastos_de_empresa(u: dict) -> bool:
-    """¿Puede apuntar gastos que no van a ninguna obra?"""
-    return es_admin(u) or "costes" in u["permisos"]
 
 
 def exigir(u: dict, *modulos: str):
@@ -373,7 +367,6 @@ def publico(u: dict) -> dict:
         "permisos": list(MODULOS) if es_admin(u) else [m for m in MODULOS if puede(u, m)],
         "ve_clientes": ve_clientes(u),
         "profesional_id": u.get("profesional_id"),
-        "gastos_empresa": gastos_de_empresa(u),
         "suplantado_por": u.get("suplantado_por"),
     }
 

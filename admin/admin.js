@@ -750,7 +750,7 @@ var MODULOS = {
   // Por dentro sigue siendo "costes" (tabla, API y permisos de cada miembro);
   // lo que cambia es el nombre que se ve.
   costes: {
-    titulo: "Gastos", sub: "Todo lo que sale de caja, por obra o de la empresa", icono: ico.euro,
+    titulo: "Gastos", sub: "Todo lo que sale de caja, de una obra o sin obra", icono: ico.euro,
     // «nuevo» porque gasto es masculino: el título por defecto es «Nueva …».
     recurso: "costes", uno: "gasto", nuevo: "Nuevo gasto",
     // Un miembro solo da de alta: lo que ya existe lo abre para pedir la
@@ -769,7 +769,7 @@ var MODULOS = {
         } }
     ],
     // Desplegable encima de la tabla para ver los gastos de una sola obra.
-    filtro: { c: "obra_id", de: "obras", todos: "Todas las obras", vacio: "Gastos de empresa",
+    filtro: { c: "obra_id", de: "obras", todos: "Todas las obras", vacio: "Sin obra",
               cliente: "clientes" },
     // Y por estado y por categoría: los de sus listas editables.
     filtroPor: [
@@ -808,7 +808,7 @@ var MODULOS = {
       { c: "fecha", t: "Fecha", tipo: "fecha" },
       { c: "concepto", t: "Concepto" },
       { c: "categoria", t: "Categoría", tipo: "tag" },
-      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", vacio: "Empresa" },
+      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras" },
       { c: "obra_id", t: "Cliente", tipo: "clienteObra" },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", soloAdmin: true },
       { c: "importe", t: "Total (IVA incl.)", tipo: "conIva", num: true },
@@ -827,7 +827,7 @@ var MODULOS = {
         ayuda: "Para encontrar la obra: escribe el cliente y se quedan solo sus obras" },
       // Obligatorio: o una obra o, a propósito, gastos de la empresa (seguros,
       // gestoría, la furgoneta). Sin elegir no se guarda.
-      { c: "obra_id", t: "A qué obra va", tipo: "ref", de: "obras", req: true, sinObra: "Gastos de empresa (no es de una obra)" },
+      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", ayuda: "Si no es de ninguna obra, déjala vacía" },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional",
         soloAdmin: true },   // un miembro solo apunta gastos a su nombre: el servidor pone su ficha
       // El proveedor solo tiene sentido en lo que se compra fuera (no en la
@@ -1699,7 +1699,7 @@ function campoHTML(campo, valor, esNuevo) {
     // Los gastos de empresa solo los apunta quien tiene el módulo Gastos; el
     // resto de miembros, solo a sus obras. Uno que ya es de empresa (se lo pasó
     // el administrador) conserva la opción para poder abrirse y guardarse.
-    var conNinguna = esAdmin() || (YO && YO.gastos_empresa) || (!esNuevo && v === "");
+    var conNinguna = true;
     h += '<select id="c-' + campo.c + '" data-c="' + campo.c + '">' +
          '<option value=""' + (!ninguna && v === "" ? " selected" : "") + ">— elige a qué va —</option>" +
          (conNinguna
@@ -4198,7 +4198,7 @@ function esTareaGasto(t) { return t.tipo === "validar_gasto" || t.tipo === "edit
 // Cómo se lee un valor de un gasto en la tarea de aprobar su edición.
 function valorGasto(c, v, iva) {
   if (v === null || v === undefined || v === "") {
-    return c === "obra_id" ? "Gastos de empresa" : "—";
+    return c === "obra_id" ? "Sin obra" : "—";
   }
   if (c === "importe") return eur(Number(v) * (1 + (Number(iva) || 0) / 100)) + " (IVA incl.)";
   if (c === "iva") return v + " %";
@@ -4374,7 +4374,7 @@ function verTareas() {
                 "<small>" + esc(t.obra || "") + (t.solicita ? " · de " + esc(t.solicita) : "") + "</small>"
               : esTareaGasto(t)
               ? "<small>" + esc("De " + (t.solicita || "un miembro")) + "</small>" +
-                "<small>" + esc(t.obra || "Gastos de empresa") + "</small>"
+                "<small>" + esc(t.obra || "Sin obra") + "</small>"
               : "<small>" + esc(t.cliente || "Sin cliente") + "</small>" +
                 "<small>" + esc(t.obra || "Sin obra") + "</small>") +
             '<span class="vis-item__presu">' + estadoTarea(t) +
@@ -6740,8 +6740,8 @@ function formSeccion(s) {
 
 /* ── Equipo: quién entra al panel y a qué ─────────────────────────────── */
 // Módulos que se pueden dar a un miembro, en el orden del menú.
-var MODULOS_EQUIPO = ["agenda", "solicitudes", "visitas", "obras", "tiempos", "tareas", "notas", "clientes",
-  "profesionales", "presupuestos", "proformas", "facturas", "certificados", "costes",
+var MODULOS_EQUIPO = ["agenda", "solicitudes", "visitas", "obras", "tiempos", "notas", "clientes",
+  "profesionales", "presupuestos", "proformas", "facturas", "certificados",
   "contabilidad", "stock", "proveedores", "estatutos"];
 
 /* ── Configuración ────────────────────────────────────────────────────── */
@@ -6995,11 +6995,10 @@ function formMiembro(p) {
     '<div class="campo" id="m-permisos-caja"><label>Puede entrar en</label>' +
       '<div class="multi" id="m-permisos">' + MODULOS_EQUIPO.map(function (k) {
         return '<label><input type="checkbox" value="' + k + '"' + (p.permisos.indexOf(k) >= 0 ? " checked" : "") + ">" +
-               esc(k === "costes" ? "Gastos de empresa" : MODULOS[k].titulo) + "</label>";
+               esc(MODULOS[k].titulo) + "</label>";
       }).join("") + "</div>" +
       ayuda("El Panel lo tiene siempre, con sus propios números. En cada pestaña verá solo lo que lleva él. " +
-            "Los gastos de sus obras los puede imputar siempre; «Gastos de empresa» le deja además apuntar " +
-            "los que no van a ninguna obra. Sin «Clientes» no ve nada de ningún cliente en ninguna parte, y " +
+            "Gastos y Tareas los tiene siempre. Sin «Clientes» no ve nada de ningún cliente en ninguna parte, y " +
             "Solicitudes, Visitas, Presupuestos, Proformas, Facturas, Certificados, Contabilidad y Tareas " +
             "no se le abren aunque estén marcados.") +
     "</div>" +
