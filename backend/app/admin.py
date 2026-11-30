@@ -338,7 +338,8 @@ def listar(recurso: str, u: dict = Depends(sesion_actual)):
     # Cada parte con lo que genera: su gasto de mano de obra y si está pagado.
     if t.nombre == "tiempos":
         extra = (", (SELECT importe FROM costes WHERE tiempo_id = tiempos.id) AS importe"
-                 ", (SELECT pagado FROM costes WHERE tiempo_id = tiempos.id) AS pagado")
+                 ", (SELECT pagado FROM costes WHERE tiempo_id = tiempos.id) AS pagado"
+                 ", (SELECT estado FROM costes WHERE tiempo_id = tiempos.id) AS estado_gasto")
     # Si hay una petición de edición esperando al administrador.
     if t.nombre == "costes":
         extra = (", EXISTS (SELECT 1 FROM tareas tr WHERE tr.coste_id = costes.id"
