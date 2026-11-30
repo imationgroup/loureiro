@@ -508,7 +508,9 @@ var MODULOS = {
       { c: "estado", t: "Estado", tipo: "select", ops: ESTADOS_CITA, mitad: true },
       { c: "inicio", t: "Empieza", tipo: "fechahora", req: true, mitad: true },
       { c: "fin", t: "Termina", tipo: "fechahora", mitad: true, ayuda: "Se pone sola una hora después. Cámbiala si dura más, aunque sean varios días" },
-      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional" },
+      // Un miembro solo puede ponerse a sí mismo (el servidor lo exige).
+      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional",
+        soloYo: true },
       // Se escribe el cliente y el desplegable de obras se queda con las suyas.
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
@@ -1715,16 +1717,26 @@ function campoHTML(campo, valor, esNuevo) {
     });
     h += "</select>";
   } else if (campo.tipo === "ref") {
-    h += '<select id="c-' + campo.c + '" data-c="' + campo.c + '"><option value="">' +
+    var opciones = cache[campo.de] || [];
+    // «soloYo»: un miembro solo se elige a sí mismo (y conserva el que ya
+    // hubiera puesto el administrador).
+    var soloYo = campo.soloYo && !esAdmin();
+    if (soloYo) {
+      opciones = opciones.filter(function (o) {
+        return String(o.id) === String((YO && YO.profesional_id) || "") || String(o.id) === String(v);
+      });
+    }
+    h += '<select id="c-' + campo.c + '" data-c="' + campo.c + '">' +
+         (soloYo && opciones.length ? "" : '<option value="">' +
          (campo.de === "equipo" ? "— nadie: solo el administrador —"
-          : campo.req ? "— elige " + esc(campo.t.toLowerCase()) + " —" : "— sin asignar —") + "</option>";
+          : campo.req ? "— elige " + esc(campo.t.toLowerCase()) + " —" : "— sin asignar —") + "</option>");
     // Si la ficha apunta a algo que esta persona no ve (el administrador la
     // enlazó con el cliente de un compañero), se conserva: sin esta opción el
     // desplegable saldría en blanco y al guardar se perdería el enlace.
     if (v !== "" && !(cache[campo.de] || []).some(function (o) { return String(o.id) === String(v); })) {
       h += '<option value="' + esc(v) + '" selected>(lo lleva otra persona)</option>';
     }
-    (cache[campo.de] || []).forEach(function (o) {
+    opciones.forEach(function (o) {
       h += '<option value="' + o.id + '"' + (String(o.id) === String(v) ? " selected" : "") + ">" +
            esc(o.titulo || nombreCliente(o)) + "</option>";
     });

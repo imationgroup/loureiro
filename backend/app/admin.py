@@ -370,11 +370,10 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         d.setdefault(col, porDefecto)
     if t.responsable:
         fijar_responsable(u, datos, d, creando=True)
-    # Una cita nueva de un miembro vinculado a un profesional es suya como
-    # profesional si no dice otra cosa: si no, no le saldría en su calendario.
-    if t.nombre == "citas" and not es_admin(u) and u.get("profesional_id") \
-            and not d.get("profesional_id"):
-        d["profesional_id"] = u["profesional_id"]
+    # Una cita nueva de un miembro es suya como profesional: no puede poner
+    # a otro (pedido el 2026-11-30). Sin ficha de profesional, sin profesional.
+    if t.nombre == "citas" and not es_admin(u):
+        d["profesional_id"] = u.get("profesional_id")
     if t.nombre == "tiempos" and not es_admin(u):
         d["profesional_id"] = u.get("profesional_id")
         d["aviso_admin"] = 1
@@ -449,6 +448,11 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
         fijar_responsable(u, datos, d, creando=False)
     if not d:
         raise HTTPException(422, "No hay datos que actualizar")
+    # En una cita, un miembro solo puede ponerse a sí mismo de profesional
+    # (o dejar el que ya tenía, si se lo puso el administrador).
+    if t.nombre == "citas" and not es_admin(u) and "profesional_id" in d \
+            and d["profesional_id"] not in (existente.get("profesional_id"), u.get("profesional_id")):
+        raise HTTPException(403, "En tus citas el profesional solo puedes ser tú.")
     if t.nombre == "tiempos" and not es_admin(u):
         d.pop("profesional_id", None)
         if d.get("obra_id") and d["obra_id"] != existente.get("obra_id"):
