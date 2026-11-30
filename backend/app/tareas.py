@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db
-from .auth import exigir, filtro_responsable, sesion_actual
+from .auth import exigir, filtro_responsable, sesion_actual, sin_clientes, ve_clientes
 
 # Va antes del CRUD genérico: /api/admin/{recurso} se tragaría /tareas.
 router = APIRouter(prefix="/api/admin/tareas", tags=["tareas"])
@@ -33,6 +33,9 @@ router = APIRouter(prefix="/api/admin/tareas", tags=["tareas"])
 TIPO_VALORACION = "valoracion"
 TIPO_VALIDAR_GASTO = "validar_gasto"
 TIPO_EDITAR_GASTO = "editar_gasto"
+# Aviso al responsable de una obra de que alguien le ha puesto una cita en
+# ella (ver admin.crear).
+TIPO_CITA = "cita"
 
 # El texto de la petición, el mismo que en el panel (admin.js, textoResena).
 MENSAJE_RESENA = ("Gracias por confiar en mí, ¿me dejarías una valoración en Google? "
@@ -131,24 +134,34 @@ _SELECT = """
            c.nombre AS cliente_nombre, c.telefono, c.email, c.resena_pedida,
            g.concepto AS gasto_concepto, g.importe AS gasto_importe, g.iva AS gasto_iva,
            g.estado AS gasto_estado, g.fecha AS gasto_fecha, g.obra_id AS gasto_obra_id,
-           COALESCE(us.nombre, us.email) AS solicita
+           COALESCE(us.nombre, us.email) AS solicita,
+           ci.titulo AS cita_titulo, ci.inicio AS cita_inicio, ci.fin AS cita_fin,
+           COALESCE(NULLIF(TRIM(ci.direccion), ''), TRIM(COALESCE(o.direccion, '') || ' ' ||
+                    COALESCE(o.numero, '') || ', ' || COALESCE(o.ciudad, ''))) AS cita_direccion
     FROM tareas t
     LEFT JOIN obras o ON o.id = t.obra_id
     LEFT JOIN clientes c ON c.id = t.cliente_id
     LEFT JOIN costes g ON g.id = t.coste_id
-    LEFT JOIN usuarios us ON us.id = t.solicita_id"""
+    LEFT JOIN usuarios us ON us.id = t.solicita_id
+    LEFT JOIN citas ci ON ci.id = t.cita_id"""
+
+
+def _sin_valoracion(u: dict) -> str:
+    """Pedir la valoración es escribir al cliente: sin el permiso de clientes,
+    esas tareas no salen."""
+    return "1=1" if ve_clientes(u) else f"t.tipo != '{TIPO_VALORACION}'"
 
 
 def pendientes(u: dict) -> list[dict]:
     """Las tareas pendientes que ve este usuario, para la campanita."""
     cond, params = filtro_responsable(u, "t")
-    return db.filas(f"{_SELECT} WHERE t.estado = 'pendiente' AND {cond} "
-                    "ORDER BY t.creado DESC, t.id DESC", params)
+    return sin_clientes(u, db.filas(f"{_SELECT} WHERE t.estado = 'pendiente' AND {cond} AND {_sin_valoracion(u)} "
+                                    "ORDER BY t.creado DESC, t.id DESC", params))
 
 
 def _tarea(id_: int, u: dict) -> dict:
     cond, params = filtro_responsable(u, "t")
-    t = db.fila(f"{_SELECT} WHERE t.id = ? AND {cond}", (id_, *params))
+    t = db.fila(f"{_SELECT} WHERE t.id = ? AND {cond} AND {_sin_valoracion(u)}", (id_, *params))
     if not t:
         raise HTTPException(404, "No encontrado")
     return t
@@ -159,8 +172,8 @@ def listar(u: dict = Depends(sesion_actual)):
     exigir(u, "tareas")
     cond, params = filtro_responsable(u, "t")
     # Primero lo pendiente; dentro, lo último arriba.
-    return db.filas(f"{_SELECT} WHERE {cond} "
-                    "ORDER BY t.estado != 'pendiente', t.creado DESC, t.id DESC", params)
+    return sin_clientes(u, db.filas(f"{_SELECT} WHERE {cond} AND {_sin_valoracion(u)} "
+                                    "ORDER BY t.estado != 'pendiente', t.creado DESC, t.id DESC", params))
 
 
 def _enlace_resenas() -> str:
@@ -218,6 +231,7 @@ class Envio(BaseModel):
 def enviar(id_: int, datos: Envio, u: dict = Depends(sesion_actual)):
     """Manda al cliente la petición de valoración. La tarea sigue pendiente."""
     exigir(u, "tareas")
+    exigir(u, "clientes")
     t = _tarea(id_, u)
     enlace = _enlace_resenas()
     if not enlace:

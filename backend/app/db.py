@@ -837,6 +837,8 @@ MIGRACIONES = [
     # El estado que tenía el gasto antes de pedir la modificación: al aprobarla
     # o rechazarla, vuelve a él.
     ("tareas", "estado_previo", "TEXT"),
+    # La cita de la que avisa una tarea «cita» (ver admin.crear): se va con ella.
+    ("tareas", "cita_id", "INTEGER REFERENCES citas(id) ON DELETE CASCADE"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la

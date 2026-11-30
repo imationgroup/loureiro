@@ -202,6 +202,8 @@ function puedeVer(k) {
   // Gastos lo tiene todo el mundo: cualquier miembro imputa gastos a las obras
   // en las que trabaja. El módulo marcado en Equipo da además los de empresa.
   if (k === "costes") return true;
+  // Tareas también: ahí le llegan, por ejemplo, las citas nuevas en sus obras.
+  if (k === "tareas") return true;
   if (k === "ingresos") return YO.permisos.indexOf("facturas") >= 0 || YO.permisos.indexOf("contabilidad") >= 0;
   return YO.permisos.indexOf(k) >= 0;
 }
@@ -497,6 +499,8 @@ var MODULOS = {
   agenda: {
     titulo: "Agenda", sub: "Citas y visitas con clientes", icono: ico.calendario,
     recurso: "citas", especial: "agenda", uno: "cita", borrarDesdeFicha: true,
+    // Al elegir la obra, la dirección de la cita se rellena con la suya.
+    direccionDeObra: true,
     duracion: { inicio: "inicio", fin: "fin", minutos: 60 },
     campos: [
       { c: "titulo", t: "Qué es", req: true, ayuda: "Por ejemplo: visita para presupuesto de baño" },
@@ -509,7 +513,7 @@ var MODULOS = {
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras" },
-      { c: "direccion", t: "Dirección", ayuda: "Si la dejas vacía se usa la de la obra o, si no hay obra, la del cliente" },
+      { c: "direccion", t: "Dirección", ayuda: "Al elegir la obra se pone la suya. Puedes cambiarla" },
       { c: "cancelada_por", t: "¿Quién la cancela?", tipo: "select",
         ops: QUIEN_CANCELA, soloSi: { campo: "estado", valor: "cancelada" } },
       { c: "motivo_cancelacion", t: "Motivo de la cancelación", tipo: "area",
@@ -2068,6 +2072,20 @@ function abrirFormulario(clave, registro, inicial) {
           puesto[c] = valor;
         });
         if (copiado) avisar("Dirección copiada de la ficha de " + nombreCliente(cli));
+      });
+    }
+    // Al elegir la obra de una cita, su dirección. Solo si el campo está
+    // vacío o lo rellenó la obra elegida antes: lo escrito a mano se respeta.
+    if (m.direccionDeObra && $("#c-obra_id") && $("#c-direccion")) {
+      var dirPuesta = null;
+      $("#c-obra_id").addEventListener("change", function () {
+        var o = (cache.obras || []).filter(function (x) { return String(x.id) === $("#c-obra_id").value; })[0];
+        var campo = $("#c-direccion"), actual = campo.value.trim();
+        if (actual && actual !== dirPuesta) return;
+        var nueva = o ? direccionCompleta(o) : "";
+        campo.value = nueva;
+        dirPuesta = nueva;
+        if (nueva) avisar("Dirección de la obra puesta");
       });
     }
     $$("#f-form [data-duracion]").forEach(function (caja) {
@@ -4166,6 +4184,7 @@ function gastoEnAprobacion(f) {
   });
 }
 function esManoDeObra(nombre) { return String(nombre || "").trim().toLowerCase() === "mano de obra"; }
+function esTareaCita(t) { return t.tipo === "cita"; }
 function esTareaGasto(t) { return t.tipo === "validar_gasto" || t.tipo === "editar_gasto"; }
 
 // Cómo se lee un valor de un gasto en la tarea de aprobar su edición.
@@ -4267,6 +4286,42 @@ function abrirTareaGasto(t) {
     });
 }
 
+// Aviso de una cita nueva en una obra que lleva quien la recibe.
+function abrirTareaCita(t) {
+  var pendiente = t.estado === "pendiente";
+  modal(t.titulo,
+    '<div class="aviso aviso--err" id="tc-err" hidden></div>' +
+    '<p style="color:var(--muted);line-height:1.55">' + esc(t.solicita || "Alguien del equipo") +
+      " ha puesto una cita en tu obra <b>" + esc(t.obra || "") + "</b>.</p>" +
+    (t.cita_titulo
+      ? '<div class="tabla-caja"><table><tbody>' +
+        "<tr><th>Qué es</th><td>" + esc(t.cita_titulo) + "</td></tr>" +
+        "<tr><th>Cuándo</th><td>" + esc(fechaHora(t.cita_inicio)) + "</td></tr>" +
+        (t.cita_direccion && t.cita_direccion.replace(/[ ,]/g, "")
+          ? "<tr><th>Dónde</th><td>" + esc(t.cita_direccion) + "</td></tr>" : "") +
+        "</tbody></table></div>"
+      : "<p style='color:var(--muted)'>La cita ya no existe.</p>") +
+    (pendiente ? "" : '<p style="margin:12px 0 0">' + estadoTarea(t) + "</p>"),
+    (pendiente
+      ? '<button class="btn btn--fant btn--sm" id="tc-descartar" style="margin-right:auto">Descartar</button>' +
+        '<button class="btn btn--fant" id="tc-agenda">Ver en la agenda</button>' +
+        '<button class="btn btn--amber" id="tc-hecha">Entendido</button>'
+      : '<button class="btn btn--fant" id="tc-agenda">Ver en la agenda</button>' +
+        '<button class="btn btn--amber" id="tc-no">Cerrar</button>'));
+  function estado(nuevo, msg) {
+    api("/api/admin/tareas/" + t.id + "/estado", { metodo: "PUT", datos: { estado: nuevo } })
+      .then(function () {
+        cerrarModal(); invalidar(); avisar(msg); actualizarCampana();
+        if (vistaActual === "tareas") verTareas();
+      })
+      .catch(function (e) { var el = $("#tc-err"); el.textContent = e.message; el.hidden = false; });
+  }
+  if ($("#tc-no")) $("#tc-no").addEventListener("click", cerrarModal);
+  $("#tc-agenda").addEventListener("click", function () { cerrarModal(); ir("agenda"); });
+  if ($("#tc-hecha")) $("#tc-hecha").addEventListener("click", function () { estado("hecha", "Tarea hecha"); });
+  if ($("#tc-descartar")) $("#tc-descartar").addEventListener("click", function () { estado("descartada", "Tarea descartada"); });
+}
+
 function estadoTarea(t) {
   if (t.estado === "pendiente") return '<span class="tag tag--amber">Pendiente</span>';
   if (t.estado === "descartada") return '<span class="tag">' + (esTareaGasto(t) ? "Rechazada" : "Descartada") + "</span>";
@@ -4302,9 +4357,12 @@ function verTareas() {
       }
       caja.innerHTML = filas.map(function (t) {
         return '<button type="button" class="vis-item" data-tarea="' + t.id + '">' +
-          '<span class="vis-item__foto tarea__ico">' + svg(esTareaGasto(t) ? ico.euro : ico.estrella) + "</span>" +
+          '<span class="vis-item__foto tarea__ico">' + svg(esTareaGasto(t) ? ico.euro : esTareaCita(t) ? ico.calendario : ico.estrella) + "</span>" +
           '<span class="vis-item__txt"><b>' + esc(t.titulo) + "</b>" +
-            (esTareaGasto(t)
+            (esTareaCita(t)
+              ? "<small>" + esc(fechaHora(t.cita_inicio)) + "</small>" +
+                "<small>" + esc(t.obra || "") + (t.solicita ? " · de " + esc(t.solicita) : "") + "</small>"
+              : esTareaGasto(t)
               ? "<small>" + esc("De " + (t.solicita || "un miembro")) + "</small>" +
                 "<small>" + esc(t.obra || "Gastos de empresa") + "</small>"
               : "<small>" + esc(t.cliente || "Sin cliente") + "</small>" +
@@ -4331,6 +4389,7 @@ function abrirTarea(id) {
     var t = lista.filter(function (x) { return x.id === id; })[0];
     if (!t) return avisar("Esa tarea ya no existe", "err");
     if (esTareaGasto(t)) return abrirTareaGasto(t);
+    if (esTareaCita(t)) return abrirTareaCita(t);
     var email = String(t.email || "").trim();
     var tel = telefonoWhatsApp(t.telefono);
     var sinCliente = "La obra no tiene cliente";

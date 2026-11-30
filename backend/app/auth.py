@@ -160,15 +160,17 @@ def permisos_de(texto) -> list[str]:
 # que lleva y aquellas en las que está asignado). Marcar «costes» en Equipo
 # le deja además apuntar gastos de empresa, los que no van a ninguna obra.
 # Lo que ve sigue siendo solo lo suyo: los gastos tienen responsable.
-SIEMPRE = ("costes",)
+SIEMPRE = ("costes", "tareas")
 
 # Ver clientes es el permiso «clientes» de Equipo. Sin él, un miembro no ve
 # nada de ningún cliente en ninguna parte del panel: ni su nombre, ni su
 # teléfono, ni su correo, ni su ficha (pedido el 2026-11-30). Por eso los
 # módulos que no se entienden sin clientes lo necesitan también: marcados
 # solos en Equipo, no abren.
+# (Tareas no: la tiene todo el mundo, y las de pedir valoración al cliente
+# solo las ve quien ve clientes; ver tareas.py.)
 NECESITAN_CLIENTES = ("solicitudes", "visitas", "presupuestos", "proformas", "facturas",
-                      "certificados", "contabilidad", "tareas")
+                      "certificados", "contabilidad")
 
 
 def ve_clientes(u: dict) -> bool:
@@ -368,7 +370,7 @@ def publico(u: dict) -> dict:
     return {
         "id": u["id"], "email": u["email"], "nombre": u.get("nombre") or u["email"],
         "rol": u["rol"],
-        "permisos": list(MODULOS) if es_admin(u) else [m for m in u["permisos"] if puede(u, m)],
+        "permisos": list(MODULOS) if es_admin(u) else [m for m in MODULOS if puede(u, m)],
         "ve_clientes": ve_clientes(u),
         "profesional_id": u.get("profesional_id"),
         "gastos_empresa": gastos_de_empresa(u),
