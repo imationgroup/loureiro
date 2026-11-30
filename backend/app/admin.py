@@ -31,7 +31,7 @@ from .listas import (completar_cliente, completar_gasto, completar_obra, estado_
 from .tiempos import _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
 from .notas import adjuntos_de
 from .tiques import adjuntos_de as tiques_de
-from .tareas import (TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
+from .tareas import (TIPO_CITA, TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
                      pendientes as tareas_pendientes, poner_en_modificacion,
                      salir_de_modificacion)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
@@ -407,6 +407,15 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         nuevo = cur.lastrowid
         if t.nombre == "tiempos":
             gasto_de_parte(con, nuevo)
+        # Una cita nueva en una obra avisa a quien la lleva con una tarea,
+        # salvo que la ponga él mismo.
+        if t.nombre == "citas" and d.get("obra_id"):
+            resp = con.execute("SELECT usuario_id FROM obras WHERE id = ?", (d["obra_id"],)).fetchone()
+            if resp and resp["usuario_id"] and resp["usuario_id"] != u["id"]:
+                con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, cita_id, solicita_id, usuario_id)
+                               VALUES (?, ?, ?, ?, ?, ?)""",
+                            (TIPO_CITA, f"Cita nueva: {d.get('titulo') or ''}".strip(),
+                             d["obra_id"], nuevo, u["id"], resp["usuario_id"]))
         # Un proveedor que da de alta un miembro queda entre los suyos: si no,
         # no lo vería después de crearlo.
         if t.nombre == "proveedores" and not es_admin(u):
@@ -475,6 +484,8 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
     _fila_visible(t, u, id_)
     _gasto_intocable(t, u)
     with db.tx() as con:
+        if t.nombre == "citas":
+            con.execute("DELETE FROM tareas WHERE cita_id = ?", (id_,))
         if t.nombre == "costes":
             con.execute("DELETE FROM tareas WHERE coste_id = ?", (id_,))
             # El tique va con el gasto (por si la base no aplica las claves foráneas).
@@ -865,6 +876,9 @@ def notificaciones(u: dict = Depends(sesion_actual)):
 
 
 def _detalle_tarea(t: dict) -> str:
+    if t["tipo"] == TIPO_CITA:
+        cuando = (t.get("cita_inicio") or "").replace("T", " a las ")
+        return " · ".join(x for x in (cuando, t.get("obra"), f"De {t['solicita']}" if t.get("solicita") else "") if x)
     if t["tipo"] in (TIPO_VALIDAR_GASTO, TIPO_EDITAR_GASTO):
         partes = []
         if t.get("solicita"):
