@@ -30,6 +30,7 @@ from .listas import (completar_cliente, completar_gasto, completar_obra, estado_
                      estado_pendiente)
 from .tiempos import _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
 from .notas import adjuntos_de
+from .tiques import adjuntos_de as tiques_de
 from .tareas import (TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
                      pendientes as tareas_pendientes)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
@@ -348,7 +349,9 @@ def listar(recurso: str, u: dict = Depends(sesion_actual)):
     if t.nombre == "costes":
         extra = (", EXISTS (SELECT 1 FROM tareas tr WHERE tr.coste_id = costes.id"
                  f" AND tr.tipo = '{TIPO_EDITAR_GASTO}' AND tr.estado = 'pendiente') AS edicion_pendiente")
-    return db.filas(f"SELECT *{extra} FROM {t.nombre} WHERE {cond} ORDER BY {t.orden}", params)
+    filas = db.filas(f"SELECT *{extra} FROM {t.nombre} WHERE {cond} ORDER BY {t.orden}", params)
+    # Cada gasto con su tique (ids de fotos y archivos), para el formulario.
+    return tiques_de(filas) if t.nombre == "costes" else filas
 
 
 @router_crud.post("/{recurso}", status_code=201)
@@ -382,6 +385,7 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         _gasto_con_obra(u, d)
         # Lo que apunta un miembro entra a validar: el estado no lo elige él.
         if not es_admin(u):
+            _sin_mano_de_obra(d)
             validar_gasto = estado_con_clave("validacion")
             if validar_gasto:
                 d["estado"] = validar_gasto["nombre"]
@@ -463,6 +467,11 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
     with db.tx() as con:
         if t.nombre == "costes":
             con.execute("DELETE FROM tareas WHERE coste_id = ?", (id_,))
+            # El tique va con el gasto (por si la base no aplica las claves foráneas).
+            con.execute("DELETE FROM gasto_archivo_trozos WHERE archivo_id IN "
+                        "(SELECT id FROM gasto_archivos WHERE coste_id = ?)", (id_,))
+            con.execute("DELETE FROM gasto_archivos WHERE coste_id = ?", (id_,))
+            con.execute("DELETE FROM gasto_fotos WHERE coste_id = ?", (id_,))
         cur = con.execute(f"DELETE FROM {t.nombre} WHERE id = ?", (id_,))
         if cur.rowcount == 0:
             raise HTTPException(404, "No encontrado")
@@ -485,6 +494,23 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
 # Lo que un miembro no puede proponer cambiar: el estado y el responsable los
 # lleva el administrador.
 _NO_PROPONIBLE = ("estado", "usuario_id")
+
+
+def _es_mano_de_obra(categoria) -> bool:
+    return str(categoria or "").strip().lower() == "mano de obra"
+
+
+def _sin_mano_de_obra(d: dict):
+    """Un miembro no imputa mano de obra a mano: sale del parte de horas
+    (tiempos.gasto_de_parte). Si no dice categoría, la primera que no lo sea."""
+    if not d.get("categoria"):
+        fila = db.fila("SELECT nombre FROM gasto_categorias WHERE lower(trim(nombre)) != 'mano de obra' "
+                       "ORDER BY orden, id LIMIT 1")
+        if fila:
+            d["categoria"] = fila["nombre"]
+        return
+    if _es_mano_de_obra(d["categoria"]):
+        raise HTTPException(422, "La mano de obra no se apunta como gasto: se imputa con el parte de horas.")
 
 
 def _gasto_intocable(t: Tabla, u: dict):
@@ -557,6 +583,8 @@ def solicitar_edicion(id_: int, p: PeticionEdicion, u: dict = Depends(sesion_act
         raise HTTPException(422, "Falta el campo obligatorio: concepto")
     if "obra_id" in d:
         _gasto_con_obra(u, d)
+    if "categoria" in d and not es_admin(u):
+        _sin_mano_de_obra(d)
     comprobar_referencias(u, d, existente)
     completar_gasto(dict(d), existente)   # solo para comprobar la categoría
     motivo = p.motivo.strip()

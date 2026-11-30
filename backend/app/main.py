@@ -32,6 +32,7 @@ from . import auth, db, documentos, empresa
 from .admin import router as router_admin, router_crud as router_admin_crud
 from .equipo import router as router_equipo
 from .estatutos import router as router_estatutos
+from .tiques import router as router_tiques
 from .firma import router as router_firma, publico as router_firma_publico
 from .documentos import router as router_documentos
 from .agenda import router as router_agenda, publico as router_agenda_publico
@@ -153,6 +154,7 @@ app.include_router(router_cie)
 app.include_router(router_test_seguridad)
 app.include_router(router_recomendaciones)
 app.include_router(router_tareas)
+app.include_router(router_tiques)
 app.include_router(router_documentacion)
 app.include_router(router_admin_crud)
 

@@ -735,6 +735,8 @@ var MODULOS = {
     // edición, que aprueba el administrador (ver «Flujo de los gastos» en
     // admin.py). Tampoco borra.
     soloAlta: true,
+    // El tique: foto con el móvil, imagen o el PDF de la factura.
+    fotos: true, tituloFotos: "Tique", tituloArchivos: "Tique en PDF u otro archivo",
     acciones: [
       { ico: "ok", titulo: "Aprobar: pasa a pendiente de cobro",
         oculta: function (f) { return !esAdmin() || !gastoEnAprobacion(f); },
@@ -788,11 +790,14 @@ var MODULOS = {
       { c: "obra_id", t: "Cliente", tipo: "clienteObra" },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales" },
       { c: "importe", t: "Total (IVA incl.)", tipo: "conIva", num: true },
+      { c: "fotos", t: "Tique", tipo: "tique" },
       { c: "estado", t: "Estado", tipo: "estadoGasto" }
     ],
     campos: [
       { c: "concepto", t: "Concepto", req: true },
-      { c: "categoria", t: "Categoría", tipo: "lista", de: "listas/gasto-categorias", mitad: true },
+      // La mano de obra no se apunta aquí: sale del parte de horas.
+      { c: "categoria", t: "Categoría", tipo: "lista", de: "listas/gasto-categorias", mitad: true,
+        soloAdminSi: function (x) { return esManoDeObra(x.nombre); } },
       { c: "fecha", t: "Fecha", tipo: "fecha", mitad: true, pordefecto: "hoy" },
       { c: "importe", t: "Importe con IVA incluido (€)", tipo: "numero", mitad: true, req: true },
       { c: "iva", t: "IVA", tipo: "select", ops: IVAS, mitad: true, pordefecto: 21 },
@@ -1384,6 +1389,11 @@ function celda(col, fila) {
       (fila.edicion_pendiente ? ' <span class="tag" title="Hay una edición esperando al administrador">edición pedida</span>' : "");
   }
   if (col.tipo === "conIva") return fila[col.c] ? eur(conIva(fila)) : "—";
+  if (col.tipo === "tique") {
+    var nt = (fila.fotos || []).length + (fila.archivos || []).length;
+    return nt ? '<span title="' + nt + " adjunto" + (nt === 1 ? "" : "s") + '">' + svg(ico.clip) + " " + nt + "</span>"
+              : '<span style="color:var(--muted-2)">—</span>';
+  }
   if (col.tipo === "clienteObra") return esc(clienteDeObra(v)) || "—";
   if (col.tipo === "duracion") {
     return "<b>" + esc(duracion(v)) + "</b>";
@@ -1605,12 +1615,19 @@ function campoHTML(campo, valor, esNuevo) {
     // Desplegable con una lista que se edita en el panel (categorías y estados
     // de los gastos). Se guarda el nombre. Vacío: el primero, o el primer
     // estado pendiente. Un valor que ya no está en la lista se conserva.
-    var items = cache[campo.de] || [];
+    // Opciones que un miembro no puede elegir (la mano de obra en los gastos:
+    // sale del parte de horas). Si ya la lleva, se conserva para no cambiarla.
+    var items = (cache[campo.de] || []).filter(function (x) {
+      return !campo.soloAdminSi || esAdmin() || !campo.soloAdminSi(x) || x.nombre === v;
+    });
     // Hay listas donde no contestar es una respuesta: cómo nos conoció un
     // cliente no siempre se sabe, y poner el primero por defecto sería
     // inventárselo justo en el dato del que luego sale el informe.
     if (v === "" && !campo.vacio) {
-      var pend = items.filter(function (x) { return !x.pagado; })[0];
+      // Un gasto nuevo del administrador empieza pendiente de cobro (los de
+      // los miembros los pone en aprobación el servidor).
+      var pend = items.filter(function (x) { return x.clave === "cobro"; })[0] ||
+                 items.filter(function (x) { return !x.pagado; })[0];
       v = ((campo.de === "listas/gasto-estados" && pend) || items[0] || {}).nombre || "";
     }
     h += '<select id="c-' + campo.c + '" data-c="' + campo.c + '">' +
@@ -1750,19 +1767,26 @@ function abrirFormulario(clave, registro, inicial) {
       cuerpo += '<div class="campo"><label for="f-motivo">Motivo del cambio</label>' +
         '<textarea id="f-motivo" maxlength="1000" placeholder="Qué está mal y por qué"></textarea></div>';
     }
+    // Un miembro solo cambia el tique de un gasto suyo mientras está pendiente
+    // de aprobación; después lo ve, pero no lo toca (lo mismo dice el servidor).
+    var adjuntosFijos = pideEdicion && !gastoEnAprobacion(registro);
     if (m.fotos) {
-      cuerpo += '<div class="vis-cab"><span class="vis-cab__t">Imágenes</span><span class="vis-cab__btns">' +
+      cuerpo += '<div class="vis-cab"><span class="vis-cab__t">' + esc(m.tituloFotos || "Imágenes") + "</span>" +
+        (adjuntosFijos ? "" : '<span class="vis-cab__btns">' +
         '<label class="btn btn--amber btn--sm">' + svg(ico.camara) + "Hacer foto" +
           '<input type="file" accept="image/*" capture="environment" class="f-imagen" hidden></label>' +
         '<label class="btn btn--fant btn--sm">' + svg(ico.mas) + "Subir imagen" +
-          '<input type="file" accept="image/*" multiple class="f-imagen" hidden></label></span></div>' +
+          '<input type="file" accept="image/*" multiple class="f-imagen" hidden></label></span>') + "</div>" +
         '<div class="fotos" id="f-fotos"></div>' +
-        '<div class="vis-cab" style="margin-top:16px"><span class="vis-cab__t">Archivos</span><span class="vis-cab__btns">' +
+        '<div class="vis-cab" style="margin-top:16px"><span class="vis-cab__t">' + esc(m.tituloArchivos || "Archivos") + "</span>" +
+        (adjuntosFijos ? "" : '<span class="vis-cab__btns">' +
         '<label class="btn btn--fant btn--sm">' + svg(ico.clip) + "Adjuntar archivo" +
           '<input type="file" multiple class="f-archivo" hidden accept="' +
-          EXT_ARCHIVO.map(function (e) { return "." + e; }).join(",") + '"></label></span></div>' +
+          EXT_ARCHIVO.map(function (e) { return "." + e; }).join(",") + '"></label></span>') + "</div>" +
         '<div class="adjuntos" id="f-archivos"></div>' +
-        '<small style="color:var(--muted-2);font-size:.79rem">PDF, Word, Excel, PowerPoint, OpenDocument, TXT o CSV, hasta 20 MB cada uno.</small>';
+        (adjuntosFijos
+          ? '<small style="color:var(--muted-2);font-size:.79rem">El gasto ya está aprobado: el tique solo lo cambia el administrador.</small>'
+          : '<small style="color:var(--muted-2);font-size:.79rem">PDF, Word, Excel, PowerPoint, OpenDocument, TXT o CSV, hasta 20 MB cada uno.</small>');
     }
 
     modal(pideEdicion ? "Pedir edición del " + m.uno : m.uno ? (editando ? "Editar " + m.uno : m.nuevo || "Nueva " + m.uno)
@@ -1775,12 +1799,12 @@ function abrirFormulario(clave, registro, inicial) {
 
     var galeria = m.fotos ? galeriaFotos({
       caja: "#f-fotos", entradas: "#modal .f-imagen", guardar: "#f-guardar",
-      existentes: registro && registro.fotos,
+      existentes: registro && registro.fotos, fijas: adjuntosFijos,
       padre: function () { return m.recurso + "/" + (registro && registro.id); }
     }) : null;
     var adjuntos = m.fotos ? listaArchivos({
       caja: "#f-archivos", entradas: "#modal .f-archivo", guardar: "#f-guardar",
-      existentes: registro && registro.archivos,
+      existentes: registro && registro.archivos, fijas: adjuntosFijos,
       padre: function () { return m.recurso + "/" + (registro && registro.id); }
     }) : null;
 
@@ -2078,11 +2102,23 @@ function abrirFormulario(clave, registro, inicial) {
 
       var btn = $("#f-guardar"); btn.disabled = true; btn.textContent = "Guardando…";
       if (pideEdicion) {
-        api("/api/admin/" + m.recurso + "/" + registro.id + "/solicitar-edicion",
-            { metodo: "POST", datos: { cambios: datos, motivo: $("#f-motivo").value.trim() } })
+        // Mientras está en aprobación el tique se puede completar: se sube
+        // antes, y si eso era todo lo que cambiaba, no hace falta pedir nada.
+        var tiqueNuevo = (galeria ? galeria.pendientes() : 0) + (adjuntos ? adjuntos.pendientes() : 0);
+        Promise.resolve(galeria ? galeria.subir() : null)
+          .then(function () { return adjuntos ? adjuntos.subir() : null; })
           .then(function () {
+            return api("/api/admin/" + m.recurso + "/" + registro.id + "/solicitar-edicion",
+                       { metodo: "POST", datos: { cambios: datos, motivo: $("#f-motivo").value.trim() } })
+              .then(function () { return "Edición pedida. La aplicará el administrador si la aprueba"; })
+              .catch(function (err) {
+                if (tiqueNuevo && /No has cambiado nada/.test(err.message)) return "Tique guardado";
+                throw err;
+              });
+          })
+          .then(function (msg) {
             invalidar(); cerrarModal();
-            avisar("Edición pedida. La aplicará el administrador si la aprueba");
+            avisar(msg);
             ir(VOLVER || clave);
           })
           .catch(function (err) {
@@ -3380,7 +3416,8 @@ function galeriaFotos(o) {
     caja.innerHTML = existentes.map(function (f) {
       return '<div class="foto"><button type="button" class="foto__ver" data-ver="' + f + '" title="Ver en grande">' +
         '<img alt="" data-foto="' + o.padre() + "/" + f + '/m"></button>' +
-        '<button type="button" class="foto__x" data-quitar="' + f + '" title="Borrar la imagen">&times;</button></div>';
+        (o.fijas ? "" : '<button type="button" class="foto__x" data-quitar="' + f + '" title="Borrar la imagen">&times;</button>') +
+        "</div>";
     }).join("") + nuevas.map(function (f, i) {
       return '<div class="foto foto--nueva"><img alt="" src="' + f.miniatura + '">' +
         '<span class="foto__marca">Sin subir</span>' +
@@ -3476,7 +3513,8 @@ function listaArchivos(o) {
     caja.innerHTML = existentes.map(function (a) {
       return '<div class="adjunto"><button type="button" class="adjunto__nombre" data-bajar="' + a.id + '" title="Descargar">' +
         svg(ico.clip) + "<span>" + esc(a.nombre) + "</span><small>" + tamanoLegible(a.tamano) + "</small></button>" +
-        '<button type="button" class="adjunto__x" data-quitar="' + a.id + '" title="Borrar el archivo">&times;</button></div>';
+        (o.fijas ? "" : '<button type="button" class="adjunto__x" data-quitar="' + a.id + '" title="Borrar el archivo">&times;</button>') +
+        "</div>";
     }).join("") + nuevos.map(function (f, i) {
       return '<div class="adjunto adjunto--nuevo"><span class="adjunto__nombre">' + svg(ico.clip) +
         "<span>" + esc(f.name) + "</span><small>" + tamanoLegible(f.size) + " · sin subir</small></span>" +
@@ -4082,6 +4120,7 @@ function gastoEnAprobacion(f) {
     return e.clave === "validacion" && e.nombre === f.estado;
   });
 }
+function esManoDeObra(nombre) { return String(nombre || "").trim().toLowerCase() === "mano de obra"; }
 function esTareaGasto(t) { return t.tipo === "validar_gasto" || t.tipo === "editar_gasto"; }
 
 // Cómo se lee un valor de un gasto en la tarea de aprobar su edición.
@@ -4123,7 +4162,18 @@ function abrirTareaGasto(t) {
           "<tr><th>Total</th><td>" + esc(valorGasto("importe", g.importe, g.iva)) + "</td></tr>" +
           "<tr><th>Categoría</th><td>" + esc(g.categoria || "—") + "</td></tr>" +
           "<tr><th>Estado</th><td>" + esc(g.estado || "—") + "</td></tr>" +
-          "</tbody></table></div>";
+          "</tbody></table></div>" +
+          ((g.fotos || []).length || (g.archivos || []).length
+            ? '<h3 style="margin:16px 0 8px">Tique</h3><div class="fotos" id="tg-fotos">' +
+              (g.fotos || []).map(function (f) {
+                return '<div class="foto"><button type="button" class="foto__ver" data-ver="' + f + '" title="Ver en grande">' +
+                  '<img alt="" data-foto="costes/' + g.id + "/" + f + '/m"></button></div>';
+              }).join("") + "</div>" +
+              '<div class="adjuntos">' + (g.archivos || []).map(function (a) {
+                return '<div class="adjunto"><button type="button" class="adjunto__nombre" data-bajar="' + a.id + '" title="Descargar">' +
+                  svg(ico.clip) + "<span>" + esc(a.nombre) + "</span><small>" + tamanoLegible(a.tamano) + "</small></button></div>";
+              }).join("") + "</div>"
+            : '<p style="color:var(--muted-2);font-size:.88rem;margin-top:10px">Sin tique adjunto.</p>');
         if (edicion) {
           var iva = cambios.iva !== undefined ? cambios.iva : g.iva;
           cuerpo += '<h3 style="margin:16px 0 8px">Cambios que pide</h3>' +
@@ -4143,6 +4193,16 @@ function abrirTareaGasto(t) {
             '<button class="btn btn--amber" id="tg-si">' + (edicion ? "Aprobar edición" : "Aprobar gasto") + "</button>"
           : '<button class="btn btn--fant" id="tg-no">Cerrar</button>'), true);
       $("#tg-no").addEventListener("click", cerrarModal);
+      if (g) {
+        if ($("#tg-fotos")) pintarFotos($("#tg-fotos"));
+        $$("#modal [data-ver]").forEach(function (b) {
+          b.addEventListener("click", function () { verFotoGrande("costes/" + g.id, b.dataset.ver); });
+        });
+        $$("#modal [data-bajar]").forEach(function (b) {
+          var a = (g.archivos || []).filter(function (x) { return String(x.id) === b.dataset.bajar; })[0];
+          b.addEventListener("click", function () { descargarAdjunto("costes/" + g.id + "/archivos/" + a.id, a.nombre); });
+        });
+      }
       function listo(msg) {
         cerrarModal(); invalidar(); avisar(msg); actualizarCampana();
         if (vistaActual === "tareas") verTareas();

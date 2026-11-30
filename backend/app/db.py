@@ -572,6 +572,34 @@ CREATE TABLE IF NOT EXISTS nota_archivo_trozos (
   PRIMARY KEY (archivo_id, indice)
 );
 
+-- El tique de un gasto (ver tiques.py): fotos y archivos, igual que los de
+-- las notas.
+CREATE TABLE IF NOT EXISTS gasto_fotos (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  coste_id    INTEGER NOT NULL REFERENCES costes(id) ON DELETE CASCADE,
+  tipo        TEXT NOT NULL,
+  datos       BLOB NOT NULL,
+  miniatura   BLOB,
+  creado      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS gasto_archivos (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  coste_id  INTEGER NOT NULL REFERENCES costes(id) ON DELETE CASCADE,
+  nombre    TEXT NOT NULL,
+  tipo      TEXT NOT NULL,
+  tamano    INTEGER NOT NULL,
+  completo  INTEGER NOT NULL DEFAULT 0,
+  creado    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS gasto_archivo_trozos (
+  archivo_id INTEGER NOT NULL REFERENCES gasto_archivos(id) ON DELETE CASCADE,
+  indice     INTEGER NOT NULL,
+  datos      BLOB NOT NULL,
+  PRIMARY KEY (archivo_id, indice)
+);
+
 -- ── Tareas ───────────────────────────────────────────────────────────
 -- Lo que queda por hacer al acabar una obra: hoy, pedir la valoración al
 -- cliente (ver tareas.py). Una por obra y tipo.
@@ -661,6 +689,8 @@ CREATE INDEX IF NOT EXISTS idx_firmas_presupuesto ON firmas(presupuesto_id);
 CREATE INDEX IF NOT EXISTS idx_visita_fotos       ON visita_fotos(visita_id);
 CREATE INDEX IF NOT EXISTS idx_notas_obra         ON notas(obra_id);
 CREATE INDEX IF NOT EXISTS idx_nota_fotos         ON nota_fotos(nota_id);
+CREATE INDEX IF NOT EXISTS idx_gasto_fotos        ON gasto_fotos(coste_id);
+CREATE INDEX IF NOT EXISTS idx_gasto_archivos     ON gasto_archivos(coste_id);
 CREATE INDEX IF NOT EXISTS idx_nota_archivos      ON nota_archivos(nota_id);
 CREATE INDEX IF NOT EXISTS idx_tiempos_obra       ON tiempos(obra_id);
 CREATE INDEX IF NOT EXISTS idx_cie_circuitos     ON certificado_circuitos(certificado_id);
