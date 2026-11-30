@@ -429,7 +429,7 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         al_guardar_obra(nuevo)
     if responsable_cita:
         avisar_cita(nuevo, responsable_cita, u["id"])
-    return db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (nuevo,))
+    return sin_clientes(u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (nuevo,)))
 
 
 @router_crud.put("/{recurso}/{id_}")
@@ -440,6 +440,10 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     existente = _fila_visible(t, u, id_)
     _gasto_intocable(t, u)
     d = t.limpiar(datos)
+    # Quien no ve clientes no puede cambiar el de una fila: tampoco quitarlo
+    # sin querer al guardar un formulario donde ese campo no le sale.
+    if not ve_clientes(u):
+        d.pop("cliente_id", None)
     if t.responsable:
         fijar_responsable(u, datos, d, creando=False)
     if not d:
@@ -470,7 +474,7 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     if t.nombre == "obras":
         _presupuesto_a_la_obra(id_, d)
         al_guardar_obra(id_)
-    return db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (id_,))
+    return sin_clientes(u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (id_,)))
 
 
 @router_crud.delete("/{recurso}/{id_}")
