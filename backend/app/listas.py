@@ -34,6 +34,9 @@ LISTAS = {
     "obra-estados": {"tabla": "obra_estados", "uso": "obras", "columna": "estado",
                      "una": "el estado", "modulo": "obras", "marca": "activa",
                      "solo_admin": True},
+    "cita-estados": {"tabla": "cita_estados", "uso": "citas", "columna": "estado",
+                     "una": "el estado", "modulo": "agenda", "solo_admin": True,
+                     "papel": "uno de los estados con los que funciona la agenda"},
     "cliente-origenes": {"tabla": "cliente_origenes", "uso": "clientes", "columna": "origen",
                          "una": "el origen", "modulo": "clientes",
                          # el mismo canal se apunta también en la solicitud
@@ -103,6 +106,24 @@ def completar_gasto(d: dict, existente: dict | None):
     if str(categoria or "").strip().lower() not in CATEGORIAS_CON_PROVEEDOR \
             and (d.get("proveedor_id") or (existente or {}).get("proveedor_id")):
         d["proveedor_id"] = None
+
+
+def clave_estado_cita(nombre) -> str | None:
+    """El papel del estado de una cita («pendiente», «hecha», «cancelada») o
+    None si es uno que ha creado el administrador."""
+    return db.escalar("SELECT clave FROM cita_estados WHERE nombre = ? COLLATE NOCASE",
+                      (nombre or "",), None)
+
+
+def completar_estado_cita(d: dict, existente: dict | None):
+    """El estado de una cita tiene que ser uno de la lista. Una nueva sin
+    estado empieza en el de papel «pendiente» (o el primero)."""
+    if existente is None and not d.get("estado"):
+        d["estado"] = (db.escalar("SELECT nombre FROM cita_estados WHERE clave = 'pendiente' "
+                                  "ORDER BY orden, id LIMIT 1", (), None)
+                       or _primero("cita_estados"))
+    if "estado" in d:
+        d["estado"] = _existente("cita_estados", d["estado"], "estado de cita")["nombre"]
 
 
 def completar_obra(d: dict, existente: dict | None):
@@ -186,7 +207,7 @@ def editar(que: str, id_: int, e: Elemento, u: dict = Depends(sesion_actual)):
         raise HTTPException(404, "No encontrado")
     nombre = _nombre(e)
     _repetido(l["tabla"], nombre, id_)
-    if viejo.get("clave") and e.marca:
+    if viejo.get("clave") and e.marca and l.get("marca") == "pagado":
         raise HTTPException(409, f"«{viejo['nombre']}» es un paso del flujo de los gastos: "
                                  "no puede contar como pagado.")
     with db.tx() as con:
@@ -211,7 +232,8 @@ def borrar(que: str, id_: int, mover_a: str | None = None, u: dict = Depends(ses
     if not viejo:
         raise HTTPException(404, "No encontrado")
     if viejo.get("clave"):
-        raise HTTPException(409, f"«{viejo['nombre']}» es un paso del flujo de los gastos: "
+        papel = l.get("papel", "un paso del flujo de los gastos")
+        raise HTTPException(409, f"«{viejo['nombre']}» es {papel}: "
                                  "se puede renombrar, pero no borrar.")
     if db.escalar(f"SELECT COUNT(*) FROM {l['tabla']}") <= 1:
         raise HTTPException(409, f"No se puede borrar: tiene que quedar al menos {l['una']}.")
