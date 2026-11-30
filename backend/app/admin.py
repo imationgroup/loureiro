@@ -36,7 +36,7 @@ from .tareas import (TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
                      salir_de_modificacion)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
                    cerrar_sesion, es_admin, exigir, filtro_responsable, fijar_responsable,
-                   exigir_admin, gastos_de_empresa, sin_clientes, ve_clientes,
+                   exigir_admin, gastos_de_empresa, proveedores_suyos, sin_clientes, ve_clientes,
                    limpiar_intentos, obras_suyas, clientes_suyos, publico, puede,
                    registrar_intento, sesion_actual,
                    usuario_por_email, verificar_password)
@@ -311,6 +311,8 @@ def _visibles(t: Tabla, u: dict) -> tuple[str, tuple]:
     profesional ve también las citas donde figura como profesional, aunque
     las haya creado otra persona. Es su agenda.
     """
+    if t.nombre == "proveedores":
+        return proveedores_suyos(u)
     if not t.responsable:
         return "1=1", ()
     if t.nombre == "citas" and not es_admin(u) and u.get("profesional_id"):
@@ -405,6 +407,11 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         nuevo = cur.lastrowid
         if t.nombre == "tiempos":
             gasto_de_parte(con, nuevo)
+        # Un proveedor que da de alta un miembro queda entre los suyos: si no,
+        # no lo vería después de crearlo.
+        if t.nombre == "proveedores" and not es_admin(u):
+            con.execute("INSERT OR IGNORE INTO usuario_proveedores (usuario_id, proveedor_id) VALUES (?, ?)",
+                        (u["id"], nuevo))
         if validar_gasto:
             con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, coste_id, solicita_id)
                            VALUES (?, ?, ?, ?, ?)""",
