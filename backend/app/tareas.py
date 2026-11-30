@@ -36,6 +36,9 @@ TIPO_EDITAR_GASTO = "editar_gasto"
 # Aviso al responsable de una obra de que alguien le ha puesto una cita en
 # ella (ver admin.crear).
 TIPO_CITA = "cita"
+# Y de que se la han borrado. La cita ya no existe: lo que hay que enseñar
+# va guardado en `cambios` (JSON con qué, cuándo y dónde).
+TIPO_CITA_BORRADA = "cita_borrada"
 
 # El texto de la petición, el mismo que en el panel (admin.js, textoResena).
 MENSAJE_RESENA = ("Gracias por confiar en mí, ¿me dejarías una valoración en Google? "

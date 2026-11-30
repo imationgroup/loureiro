@@ -24,14 +24,14 @@ from pydantic import BaseModel, Field
 from . import db
 from .iva import (con_iva, fijar as fijar_iva, fijar_presupuestos, imp, linea,
                   presupuestos_con_iva, venta)
-from .agenda import avisar_cita, validar_cita
+from .agenda import avisar_cita, avisar_cita_borrada, cita_formateada, validar_cita
 from .documentos import totales
 from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
 from .tiempos import _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
 from .notas import adjuntos_de
 from .tiques import adjuntos_de as tiques_de
-from .tareas import (TIPO_CITA, TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
+from .tareas import (TIPO_CITA, TIPO_CITA_BORRADA, TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
                      pendientes as tareas_pendientes, poner_en_modificacion,
                      salir_de_modificacion)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
@@ -485,11 +485,26 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
 def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
     t = _tabla(recurso)
     exigir(u, t.modulo)
-    _fila_visible(t, u, id_)
+    fila = _fila_visible(t, u, id_)
     _gasto_intocable(t, u)
+    # Una cita con obra que se borra avisa a quien lleva la obra (tarea y
+    # correo), también si la borra él mismo. Lo que se cuenta se guarda antes.
+    aviso_borrada = None
+    if t.nombre == "citas" and fila.get("obra_id"):
+        resp = db.escalar("SELECT usuario_id FROM obras WHERE id = ?", (fila["obra_id"],), None)
+        if resp:
+            aviso_borrada = (cita_formateada(id_), resp)
     with db.tx() as con:
         if t.nombre == "citas":
             con.execute("DELETE FROM tareas WHERE cita_id = ?", (id_,))
+            if aviso_borrada and aviso_borrada[0]:
+                c = aviso_borrada[0][False]
+                con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, solicita_id, usuario_id, cambios)
+                               VALUES (?, ?, ?, ?, ?, ?)""",
+                            (TIPO_CITA_BORRADA, f"Cita borrada: {c['titulo'] or ''}".strip(),
+                             fila["obra_id"], u["id"], aviso_borrada[1],
+                             json.dumps({"titulo": c["titulo"], "inicio": c["inicio"],
+                                         "direccion": c["direccion_efectiva"]}, ensure_ascii=False)))
         if t.nombre == "costes":
             con.execute("DELETE FROM tareas WHERE coste_id = ?", (id_,))
             # El tique va con el gasto (por si la base no aplica las claves foráneas).
@@ -500,6 +515,8 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
         cur = con.execute(f"DELETE FROM {t.nombre} WHERE id = ?", (id_,))
         if cur.rowcount == 0:
             raise HTTPException(404, "No encontrado")
+    if aviso_borrada:
+        avisar_cita_borrada(aviso_borrada[0], aviso_borrada[1], u["id"])
     return {"ok": True}
 
 
@@ -880,6 +897,13 @@ def notificaciones(u: dict = Depends(sesion_actual)):
 
 
 def _detalle_tarea(t: dict) -> str:
+    if t["tipo"] == TIPO_CITA_BORRADA:
+        try:
+            datos = json.loads(t.get("cambios") or "{}")
+        except ValueError:
+            datos = {}
+        cuando = (datos.get("inicio") or "").replace("T", " a las ")
+        return " · ".join(x for x in (cuando, t.get("obra"), f"Borrada por {t['solicita']}" if t.get("solicita") else "") if x)
     if t["tipo"] == TIPO_CITA:
         cuando = (t.get("cita_inicio") or "").replace("T", " a las ")
         return " · ".join(x for x in (cuando, t.get("obra"), f"De {t['solicita']}" if t.get("solicita") else "") if x)

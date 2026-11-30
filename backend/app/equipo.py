@@ -57,12 +57,20 @@ def yo(u: dict = Depends(sesion_actual)):
 
 def _correo(para: str, asunto: str, saludo: str, parrafos: list[str],
             boton: str, enlace: str, pie: str,
-            adjuntos: list[tuple[str, bytes]] | None = None) -> bool:
+            adjuntos: list[tuple[str, bytes]] | None = None,
+            otro_boton: tuple[str, str] | None = None) -> bool:
     # Import tardío: main.py importa este módulo para registrar sus rutas, y
     # importarlo arriba sería una importación circular.
     from .main import send_email
 
-    texto = saludo + "\n\n" + "\n\n".join(parrafos) + f"\n\n{boton}:\n{enlace}\n\n{pie}\n\nLoureiro Soluciones\n"
+    texto = saludo + "\n\n" + "\n\n".join(parrafos)
+    if otro_boton:
+        texto += f"\n\n{otro_boton[0]}:\n{otro_boton[1]}"
+    texto += f"\n\n{boton}:\n{enlace}\n\n{pie}\n\nLoureiro Soluciones\n"
+    # Un segundo botón (p. ej. «Cómo llegar» en Google Maps), antes del principal.
+    segundo = (f'<a href="{escape(otro_boton[1])}" style="display:inline-block;background:#FFFFFF;color:#1E2533;'
+               f'font-weight:bold;font-size:15px;text-decoration:none;padding:12px 22px;border-radius:999px;'
+               f'border:1px solid #C9CDD6;margin:0 8px 8px 0">{escape(otro_boton[0])}</a>') if otro_boton else ""
     html = f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{escape(asunto)}</title></head><body style="margin:0;padding:0;background:#F4F5F7">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5F7;padding:24px 12px"><tr><td align="center">
@@ -71,7 +79,7 @@ def _correo(para: str, asunto: str, saludo: str, parrafos: list[str],
   <tr><td style="padding:28px">
     <p style="margin:0 0 14px;font-size:20px;font-weight:bold;color:#1E2533">{escape(saludo)}</p>
     {"".join(f'<p style="margin:0 0 14px;font-size:15px;line-height:1.6">{escape(p)}</p>' for p in parrafos)}
-    <p style="margin:24px 0"><a href="{escape(enlace)}" style="display:inline-block;background:#F2A81C;color:#2C3444;font-weight:bold;font-size:15px;text-decoration:none;padding:13px 24px;border-radius:999px">{escape(boton)}</a></p>
+    <p style="margin:24px 0">{segundo}<a href="{escape(enlace)}" style="display:inline-block;background:#F2A81C;color:#2C3444;font-weight:bold;font-size:15px;text-decoration:none;padding:13px 24px;border-radius:999px">{escape(boton)}</a></p>
     <p style="margin:0;font-size:13px;line-height:1.6;color:#6B7180">{escape(pie)}</p>
   </td></tr>
 </table></td></tr></table></body></html>"""
