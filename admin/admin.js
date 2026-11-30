@@ -594,8 +594,8 @@ var MODULOS = {
       filas.forEach(function (f) {
         var seg = Number(f.segundos) || 0;
         total += seg;
-        importe += Number(f.importe) || 0;
-        if (f.importe && !f.pagado) pendiente += Number(f.importe) || 0;
+        importe += importeParte(f);
+        if (f.importe && !f.pagado) pendiente += importeParte(f);
         if (f.obra_id) obras[f.obra_id] = 1;
         var k = nombreDe("profesionales", f.profesional_id) || "sin asignar";
         por[k] = (por[k] || 0) + seg;
@@ -603,12 +603,12 @@ var MODULOS = {
       var h = '<div class="metricas">' +
         metrica(duracion(total), "Total · " + filas.length + " parte" + (filas.length === 1 ? "" : "s"),
                 "metrica--azul") +
-        metrica(eur(importe), (esAdmin() ? "Mano de obra" : "Ganado") + " · sin IVA", "metrica--verde");
+        metrica(eur(importe), (esAdmin() ? "Mano de obra" : "Ganado") + " · IVA incl.", "metrica--verde");
       if (esAdmin()) {
         Object.keys(por).sort(function (a, b) { return por[b] - por[a]; }).slice(0, 4)
           .forEach(function (k) { h += metrica(duracion(por[k]), k, ""); });
       } else {
-        h += metrica(eur(pendiente), "Pendiente de cobrar · sin IVA", "") +
+        h += metrica(eur(pendiente), "Pendiente de cobro · IVA incl.", "") +
              metrica(Object.keys(obras).length, "Obras", "");
       }
       return h + "</div>";
@@ -620,7 +620,7 @@ var MODULOS = {
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales" },
       { c: "concepto", t: "Qué se hizo" },
       { c: "segundos", t: "Tiempo", tipo: "duracion", num: true },
-      { c: "importe", t: "Importe", tipo: "importeParte", num: true }
+      { c: "importe", t: "Importe (IVA incl.)", tipo: "importeParte", num: true }
     ],
     campos: [
       // Primero el cliente y, con él elegido, sus obras: así no hay que
@@ -1397,6 +1397,9 @@ function textoBusqueda(m, f) {
 
 // Importe con IVA de un apunte que guarda la base.
 function conIva(f) { return (Number(f.importe) || 0) * (1 + (Number(f.iva) || 0) / 100); }
+// Lo que genera un parte, con el IVA de su gasto (21 % si el profesional es
+// autónomo y factura; 0 si es de la plantilla).
+function importeParte(f) { return (Number(f.importe) || 0) * (1 + (Number(f.iva_gasto) || 0) / 100); }
 
 // Cliente de la obra de una fila, para los gastos, que cuelgan de la obra.
 function clienteDeObra(obraId) {
@@ -1407,10 +1410,10 @@ function clienteDeObra(obraId) {
 function celda(col, fila) {
   var v = fila[col.c];
   if (col.tipo === "eur") return v ? eur(v) : "—";
-  // Lo que genera un parte (horas × tarifa, sin IVA) y si ya está pagado.
+  // Lo que genera un parte (horas × tarifa, con su IVA) y en qué estado está.
   if (col.tipo === "importeParte") {
     // El estado del gasto que genera el parte, el mismo que en Gastos.
-    return v ? esc(eur(v)) + ' <span class="tag ' + (fila.pagado ? "tag--verde" : "tag--amber") + '">' +
+    return v ? esc(eur(importeParte(fila))) + ' <span class="tag ' + (fila.pagado ? "tag--verde" : "tag--amber") + '">' +
                esc(fila.estado_gasto || (fila.pagado ? "pagado" : "Pendiente de cobro")) + "</span>" : "—";
   }
   if (col.tipo === "fecha") return esc(fecha(v));
