@@ -248,6 +248,16 @@ def obras_suyas(u: dict, alias: str = "") -> tuple[str, tuple]:
             (u["id"], u["profesional_id"]))
 
 
+def proveedores_suyos(u: dict, alias: str = "") -> tuple[str, tuple]:
+    """Los proveedores que ve: el administrador, todos; un miembro, los que el
+    administrador le ha dado en Equipo (ninguno si no le ha dado ninguno)."""
+    if es_admin(u):
+        return "1=1", ()
+    pre = f"{alias}." if alias else ""
+    return (f"{pre}id IN (SELECT proveedor_id FROM usuario_proveedores WHERE usuario_id = ?)",
+            (u["id"],))
+
+
 def clientes_suyos(u: dict, alias: str = "") -> tuple[str, tuple]:
     """Los clientes que ve: el administrador, todos; un miembro con el
     permiso de clientes, los que lleva y los de las obras en las que trabaja;
@@ -265,7 +275,8 @@ def clientes_suyos(u: dict, alias: str = "") -> tuple[str, tuple]:
 REFERENCIAS = (("cliente_id", "clientes", "ese cliente"),
                ("obra_id", "obras", "esa obra"),
                ("presupuesto_id", "presupuestos", "ese presupuesto"),
-               ("visita_id", "visitas", "esa visita"))
+               ("visita_id", "visitas", "esa visita"),
+               ("proveedor_id", "proveedores", "ese proveedor"))
 
 
 def comprobar_referencias(u: dict, datos: dict, existente: dict | None = None):
@@ -286,10 +297,14 @@ def comprobar_referencias(u: dict, datos: dict, existente: dict | None = None):
             cond, params = obras_suyas(u)
         elif tabla == "clientes":
             cond, params = clientes_suyos(u)
+        elif tabla == "proveedores":
+            cond, params = proveedores_suyos(u)
         else:
             cond, params = "usuario_id = ?", (u["id"],)
         if not db.escalar(f"SELECT COUNT(*) FROM {tabla} WHERE id = ? AND {cond}",
                           (valor, *params)):
+            if tabla == "proveedores":
+                raise HTTPException(422, "No puedes usar ese proveedor: no lo tienes asignado.")
             raise HTTPException(422, f"No puedes usar {que}: lo lleva otra persona del equipo.")
 
 

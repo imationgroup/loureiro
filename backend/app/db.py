@@ -572,6 +572,14 @@ CREATE TABLE IF NOT EXISTS nota_archivo_trozos (
   PRIMARY KEY (archivo_id, indice)
 );
 
+-- Qué proveedores ve cada miembro (Equipo → Proveedores que ve). El
+-- administrador los ve todos; un miembro, solo los de esta tabla.
+CREATE TABLE IF NOT EXISTS usuario_proveedores (
+  usuario_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  proveedor_id INTEGER NOT NULL REFERENCES proveedores(id) ON DELETE CASCADE,
+  PRIMARY KEY (usuario_id, proveedor_id)
+);
+
 -- El tique de un gasto (ver tiques.py): fotos y archivos, igual que los de
 -- las notas.
 CREATE TABLE IF NOT EXISTS gasto_fotos (

@@ -6753,7 +6753,7 @@ function verMiembros() {
     '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nuevo miembro</button>";
   $("#btn-nuevo").addEventListener("click", function () { formMiembro(null); });
 
-  Promise.all([api("/api/admin/equipo"), cargarRef("profesionales")]).then(function (res) {
+  Promise.all([api("/api/admin/equipo"), cargarRef("profesionales"), cargarRef("proveedores")]).then(function (res) {
     var gente = res[0];
     var h = '<div class="tabla-caja"><div class="tabla-scroll"><table><thead><tr>' +
       "<th>Persona</th><th>Rol</th><th>Estado</th><th>Profesional</th><th>Puede entrar en</th>" +
@@ -6898,7 +6898,8 @@ function resultadoInvitacion(p, r, uso) {
 
 function formMiembro(p) {
   var editando = !!p, esYo = editando && p.id === YO.id;
-  p = p || { nombre: "", email: "", rol: "miembro", permisos: [], profesional_id: null, activo: true };
+  p = p || { nombre: "", email: "", rol: "miembro", permisos: [], profesional_id: null, activo: true, proveedores: [] };
+  var susProv = (p.proveedores || []).map(String);
   var pros = cache.profesionales || [];
   var ayuda = function (t) { return '<small style="color:var(--muted-2);font-size:.79rem">' + t + "</small>"; };
   var cuerpo = '<div class="aviso aviso--err" id="m-err" hidden></div>' +
@@ -6933,6 +6934,17 @@ function formMiembro(p) {
             "Solicitudes, Visitas, Presupuestos, Proformas, Facturas, Certificados, Contabilidad y Tareas " +
             "no se le abren aunque estén marcados.") +
     "</div>" +
+    // Qué proveedores ve: en Proveedores, en el desplegable de los gastos y
+    // en el almacén. Sin marcar ninguno, no ve ninguno.
+    '<div class="campo" id="m-prov-caja"><label>Proveedores que ve</label>' +
+      ((cache.proveedores || []).length
+        ? '<div class="multi" id="m-proveedores">' + cache.proveedores.map(function (x) {
+            return '<label><input type="checkbox" value="' + x.id + '"' +
+                   (susProv.indexOf(String(x.id)) >= 0 ? " checked" : "") + ">" + esc(x.nombre) + "</label>";
+          }).join("") + "</div>"
+        : '<p style="color:var(--muted-2);font-size:.85rem;margin:0">Todavía no hay proveedores.</p>') +
+      ayuda("Solo ve y puede elegir los marcados. Si no marcas ninguno, no ve ninguno.") +
+    "</div>" +
     '<p id="m-admin-nota" style="color:var(--muted);font-size:.88rem;margin:4px 0 12px" hidden>' +
       "El administrador entra en todo y lo ve todo, también Equipo.</p>" +
     (editando && !esYo
@@ -6949,6 +6961,7 @@ function formMiembro(p) {
     var admin = $("#m-rol").value === "admin";
     // style y no hidden: .campo lleva display:grid y taparía el atributo.
     $("#m-permisos-caja").style.display = admin ? "none" : "";
+    $("#m-prov-caja").style.display = admin ? "none" : "";
     $("#m-admin-nota").hidden = !admin;
   }
   pintarRol();
@@ -6962,6 +6975,7 @@ function formMiembro(p) {
       rol: $("#m-rol").value,
       profesional_id: $("#m-pro").value ? Number($("#m-pro").value) : null,
       permisos: $$("#m-permisos input:checked").map(function (i) { return i.value; }),
+      proveedores: $$("#m-proveedores input:checked").map(function (i) { return Number(i.value); }),
       activo: $("#m-activo") ? $("#m-activo").value === "1" : true
     };
     if (!datos.nombre || !datos.email) { err.textContent = "Falta el nombre o el correo."; err.hidden = false; return; }

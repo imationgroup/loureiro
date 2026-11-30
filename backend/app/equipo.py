@@ -103,6 +103,8 @@ class Miembro(BaseModel):
     permisos: list[str] = []
     profesional_id: int | None = None
     activo: bool = True
+    # Los proveedores que ve. None: no se tocan (el panel siempre los manda).
+    proveedores: list[int] | None = None
 
 
 def _estado(u: dict) -> str:
@@ -119,6 +121,9 @@ def _ficha(fila: dict) -> dict:
         "rol": u["rol"], "activo": u["activo"], "estado": _estado(u),
         "permisos": u["permisos"], "profesional_id": u.get("profesional_id"),
         "profesional": fila.get("profesional"),
+        "proveedores": [r["proveedor_id"] for r in db.filas(
+            "SELECT proveedor_id FROM usuario_proveedores WHERE usuario_id = ? ORDER BY proveedor_id",
+            (u["id"],))],
         "ultimo_acceso": u.get("ultimo_acceso"), "creado": u.get("creado"),
     }
 
@@ -151,6 +156,22 @@ def _comprobar(m: Miembro, id_: int | None = None) -> tuple[str, list[str]]:
     return email, permisos
 
 
+def _guardar_proveedores(con, usuario_id: int, m: Miembro):
+    """Deja al miembro con justo esos proveedores. Al administrador no le hace
+    falta ninguno: los ve todos."""
+    if m.proveedores is None:
+        return
+    ids = sorted({int(x) for x in m.proveedores}) if m.rol != "admin" else []
+    if ids:
+        marcas = ",".join("?" * len(ids))
+        existen = {r[0] for r in con.execute(f"SELECT id FROM proveedores WHERE id IN ({marcas})", ids)}
+        if len(existen) != len(ids):
+            raise HTTPException(422, "Alguno de esos proveedores no existe.")
+    con.execute("DELETE FROM usuario_proveedores WHERE usuario_id = ?", (usuario_id,))
+    con.executemany("INSERT INTO usuario_proveedores (usuario_id, proveedor_id) VALUES (?, ?)",
+                    [(usuario_id, x) for x in ids])
+
+
 @router.get("/equipo")
 def listar(u: dict = Depends(sesion_actual)):
     exigir_admin(u)
@@ -168,6 +189,7 @@ def crear(m: Miembro, u: dict = Depends(sesion_actual)):
             """INSERT INTO usuarios (email, nombre, rol, permisos, profesional_id, activo)
                VALUES (?,?,?,?,?,1)""",
             (email, m.nombre.strip(), m.rol, ",".join(permisos), m.profesional_id)).lastrowid
+        _guardar_proveedores(con, nuevo, m)
     ficha = _ficha(db.fila(_SQL_EQUIPO + " WHERE u.id = ?", (nuevo,)))
     return {"miembro": ficha, **_invitar(usuario_por_id(nuevo))}
 
@@ -189,6 +211,7 @@ def actualizar(id_: int, m: Miembro, u: dict = Depends(sesion_actual)):
                        profesional_id = ?, activo = ? WHERE id = ?""",
                     (email, m.nombre.strip(), m.rol, ",".join(permisos), m.profesional_id,
                      1 if m.activo else 0, id_))
+        _guardar_proveedores(con, id_, m)
     # Una baja o un cambio de correo cierran las sesiones abiertas. Los
     # permisos no hace falta: se leen de nuevo en cada petición.
     if not m.activo or email != antes["email"]:
