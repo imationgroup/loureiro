@@ -810,7 +810,7 @@ var MODULOS = {
       { c: "categoria", t: "Categoría", tipo: "tag" },
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", vacio: "Empresa" },
       { c: "obra_id", t: "Cliente", tipo: "clienteObra" },
-      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales" },
+      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", soloAdmin: true },
       { c: "importe", t: "Total (IVA incl.)", tipo: "conIva", num: true },
       { c: "fotos", t: "Tique", tipo: "tique" },
       { c: "estado", t: "Estado", tipo: "estadoGasto" }
@@ -828,7 +828,8 @@ var MODULOS = {
       // Obligatorio: o una obra o, a propósito, gastos de la empresa (seguros,
       // gestoría, la furgoneta). Sin elegir no se guarda.
       { c: "obra_id", t: "A qué obra va", tipo: "ref", de: "obras", req: true, sinObra: "Gastos de empresa (no es de una obra)" },
-      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional" },
+      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional",
+        soloAdmin: true },   // un miembro solo apunta gastos a su nombre: el servidor pone su ficha
       // El proveedor solo tiene sentido en lo que se compra fuera (no en la
       // mano de obra). El servidor lo vacía en el resto (listas.py).
       { c: "proveedor_id", t: "Proveedor", tipo: "ref", de: "proveedores", mitad: true,
