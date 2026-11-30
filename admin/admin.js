@@ -379,7 +379,6 @@ var CATEGORIAS_PRO = ["Electricista", "Albañil", "Fontanero", "Pintor", "Carpin
 
 var ESTADOS_SOL  = ["pendiente", "atendida", "descartada"];
 var TIPOS_CITA   = ["visita", "presupuesto", "obra", "revisión", "otro"];
-var ESTADOS_CITA = ["pendiente", "hecha", "cancelada"];
 var QUIEN_CANCELA = ["cliente", "profesional", "empresa"];
 var IVAS = [{ v: 21, t: "21 %" }, { v: 10, t: "10 %" }, { v: 0, t: "0 %" }];
 // Desplegable de IVA para las líneas de los documentos. Un tipo antiguo que no
@@ -505,7 +504,7 @@ var MODULOS = {
     campos: [
       { c: "titulo", t: "Qué es", req: true, ayuda: "Por ejemplo: visita para presupuesto de baño" },
       { c: "tipo", t: "Tipo", tipo: "select", ops: TIPOS_CITA, mitad: true },
-      { c: "estado", t: "Estado", tipo: "select", ops: ESTADOS_CITA, mitad: true },
+      { c: "estado", t: "Estado", tipo: "lista", de: "listas/cita-estados", mitad: true },
       { c: "inicio", t: "Empieza", tipo: "fechahora", req: true, mitad: true },
       { c: "fin", t: "Termina", tipo: "fechahora", mitad: true },
       // Un miembro solo puede ponerse a sí mismo (el servidor lo exige).
@@ -517,9 +516,9 @@ var MODULOS = {
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras" },
       { c: "direccion", t: "Dirección", ayuda: "Al elegir la obra se pone la suya. Puedes cambiarla" },
       { c: "cancelada_por", t: "¿Quién la cancela?", tipo: "select",
-        ops: QUIEN_CANCELA, soloSi: { campo: "estado", valor: "cancelada" } },
+        ops: QUIEN_CANCELA, soloSi: { campo: "estado", clave: "cancelada", de: "listas/cita-estados" } },
       { c: "motivo_cancelacion", t: "Motivo de la cancelación", tipo: "area",
-        soloSi: { campo: "estado", valor: "cancelada" },
+        soloSi: { campo: "estado", clave: "cancelada", de: "listas/cita-estados" },
         ayuda: "Para acordarse dentro de tres meses de por qué se cayó" },
       { c: "notas", t: "Notas", tipo: "area" }
     ]
@@ -932,6 +931,8 @@ MODULOS.gastos_categorias = { titulo: "Categorías de gasto", menu: "Categorías
   icono: ico.etiqueta, especial: "listaEditable", lista: "gasto-categorias", permiso: "admin" };
 MODULOS.gastos_estados = { titulo: "Estados de gasto", menu: "Estados", sub: "Pendiente, pagado… los que uséis",
   icono: ico.ok, especial: "listaEditable", lista: "gasto-estados", permiso: "admin" };
+MODULOS.agenda_estados = { titulo: "Estados de cita", menu: "Estados", sub: "Pendiente, hecha… los que uséis",
+  icono: ico.ok, especial: "listaEditable", lista: "cita-estados", permiso: "admin" };
 MODULOS.obras_estados = { titulo: "Estados de obra", menu: "Estados", sub: "Presupuesto, en curso… los que uséis",
   icono: ico.ok, especial: "listaEditable", lista: "obra-estados", permiso: "admin" };
 // Submenús de Clientes: de dónde vienen y la lista de canales.
@@ -974,7 +975,7 @@ MODULOS.guia = { titulo: "Documentación", sub: "", icono: ico.manual, especial:
 });
 
 var ORDEN_MENU = [
-  { sep: null, items: ["dashboard", "tareas", "agenda", "solicitudes", "visitas"] },
+  { sep: null, items: ["dashboard", "tareas", { k: "agenda", hijos: ["agenda_estados"] }, "solicitudes", "visitas"] },
   { sep: "Gestión", items: [{ k: "obras", hijos: ["obras_estados"] }, "tiempos", "notas",
                             { k: "clientes", hijos: ["clientes_origen", "clientes_origenes"] },
                             "profesionales"] },
@@ -1554,6 +1555,17 @@ function cerrarModal() {
   document.removeEventListener("keydown", escCierra);
 }
 
+// Los valores con los que se enseña un campo «soloSi». Con `clave`, los
+// nombres de la lista que tienen ese papel (el estado «cancelada» de las
+// citas, se llame como se llame).
+function valoresSoloSi(s) {
+  if (s.clave) {
+    return (cache[s.de] || []).filter(function (x) { return x.clave === s.clave; })
+      .map(function (x) { return x.nombre; });
+  }
+  return [].concat(s.valores || s.valor);
+}
+
 function campoHTML(campo, valor, esNuevo) {
   var v = valor === null || valor === undefined ? "" : valor;
   if (campo.tipo === "fechahora" && v) v = String(v).slice(0, 16);
@@ -1569,7 +1581,7 @@ function campoHTML(campo, valor, esNuevo) {
   }
   var h = '<div class="campo"' +
           (campo.soloSi ? ' data-solosi="' + esc(campo.soloSi.campo) + "=" +
-                          esc([].concat(campo.soloSi.valores || campo.soloSi.valor).join("|")) + '"' : "") +
+                          esc(valoresSoloSi(campo.soloSi).join("|")) + '"' : "") +
           '><label for="c-' + campo.c + '">' + esc(campo.t) + (campo.req ? " *" : "") + "</label>";
   if (campo.tipo === "area") {
     h += '<textarea id="c-' + campo.c + '" data-c="' + campo.c + '">' + esc(v) + "</textarea>";
@@ -2904,6 +2916,12 @@ var LISTAS_EDIT = {
     cosas: "usos",
     ayuda: "Son las opciones del desplegable «¿Cómo nos conociste?» de la web y de la ficha del cliente. " +
            "Si cambias un nombre, cambia en los clientes y solicitudes que lo llevan." },
+  "cita-estados": { una: "estado", nueva: "Nuevo estado", ruta: "listas/cita-estados", cosas: "citas",
+    ver: { vista: "agenda", param: "estado", titulo: "Ver las citas en este estado" },
+    ayuda: "Si cambias el nombre de un estado, cambia también en todas las citas que lo llevan. " +
+           "Pendiente, hecha y cancelada se pueden renombrar pero no borrar: con ellos la agenda sabe " +
+           "qué citas tachar, cuáles marcar con ✓ y cuáles no mandar a Google Calendar. " +
+           "Las citas nuevas empiezan en el de pendiente." },
   "obra-estados": { una: "estado", nueva: "Nuevo estado", ruta: "listas/obra-estados", cosas: "obras",
     ver: { vista: "obras", param: "estado", titulo: "Ver las obras en este estado" },
     marca: { c: "activa", si: "Obra activa", no: "No activa", pregunta: "Una obra en este estado cuenta como" },
@@ -6239,16 +6257,16 @@ function textoCita(c, varios) {
                      : horaDe(c.inicio) + "–" + horaDe(c.fin_efectivo);
   return nombreTipo(c.tipo) + ": " + c.titulo + " · " + rango +
     (c.cliente ? " · " + c.cliente : "") + (c.profesional ? " (" + c.profesional + ")" : "") +
-    (c.estado !== "pendiente" ? " · " + c.estado : "") +
-    (c.estado === "cancelada" && c.cancelada_por ? " (la cancela el " + c.cancelada_por + ")" : "") +
+    (c.estado_clave !== "pendiente" ? " · " + c.estado : "") +
+    (c.estado_clave === "cancelada" && c.cancelada_por ? " (la cancela el " + c.cancelada_por + ")" : "") +
     (c.motivo_cancelacion ? ": " + c.motivo_cancelacion : "") +
     (c.solapa ? ". ¡Este profesional tiene otra cita a la vez!" : "");
 }
 function clasesCita(c) {
-  return claseTipo(c.tipo) + " ag-est--" + esc(c.estado) + (c.solapa ? " ag-cita--solapa" : "");
+  return claseTipo(c.tipo) + " ag-est--" + esc(c.estado_clave || "otro") + (c.solapa ? " ag-cita--solapa" : "");
 }
 function etiquetaCita(c) {
-  return (c.estado === "hecha" ? "✓ " : "") + "<b>" + esc(horaDe(c.inicio)) + "</b> " + esc(c.titulo);
+  return (c.estado_clave === "hecha" ? "✓ " : "") + "<b>" + esc(horaDe(c.inicio)) + "</b> " + esc(c.titulo);
 }
 
 /* Cita de un solo día: una ficha dentro de la celda. */
@@ -6360,12 +6378,13 @@ function pintarLista(primero, citas) {
     var varios = diasDeCita(c).length > 1;
     var horas = varios ? fechaHora(c.inicio) + " → " + fechaHora(c.fin_efectivo)
                        : horaDe(c.inicio) + "–" + horaDe(c.fin_efectivo);
-    var detalle = c.estado === "cancelada"
+    var detalle = c.estado_clave === "cancelada"
       ? "Cancelada" + (c.cancelada_por ? " por el " + c.cancelada_por : "") +
         (c.motivo_cancelacion ? ": " + c.motivo_cancelacion : "")
       : [nombreTipo(c.tipo), c.cliente, c.profesional, c.direccion_efectiva].filter(Boolean).join(" · ");
-    var clase = c.estado === "hecha" ? " tag--verde" : c.estado === "cancelada" ? " tag--rojo" : " tag--amber";
-    h += '<button type="button" class="ag-item ' + claseTipo(c.tipo) + ' ag-item--' + esc(c.estado) +
+    var clase = c.estado_clave === "hecha" ? " tag--verde" : c.estado_clave === "cancelada" ? " tag--rojo"
+              : c.estado_clave === "pendiente" ? " tag--amber" : "";
+    h += '<button type="button" class="ag-item ' + claseTipo(c.tipo) + ' ag-item--' + esc(c.estado_clave || "otro") +
       '" data-cita="' + c.id + '">' +
       '<span class="ag-hora' + (varios ? " ag-hora--varios" : "") + '">' + esc(horas) + "</span>" +
       '<span class="ag-txt"><b>' + esc(c.titulo) + "</b>" +
@@ -6396,11 +6415,17 @@ function verAgenda() {
   var hasta = new Date(ultimo);
   hasta.setDate(ultimo.getDate() + (6 - ((ultimo.getDay() + 6) % 7)));
 
+  // El estado puede venir en la URL (el enlace de Agenda > Estados).
+  var hv = vistaDeHash();
+  if (hv.k === "agenda") AG.estado = hv.p.estado || "";
   Promise.all([api("/api/admin/agenda?desde=" + isoDia(desde) + "&hasta=" + isoDia(hasta)),
-               cargarRef("profesionales")])
+               cargarRef("profesionales"), cargarRef("listas/cita-estados")])
     .then(function (res) {
       AG.citas = res[0];
-      var citas = AG.citas.filter(function (c) { return !AG.pro || String(c.profesional_id) === AG.pro; });
+      var citas = AG.citas.filter(function (c) {
+        return (!AG.pro || String(c.profesional_id) === AG.pro) &&
+               (!AG.estado || String(c.estado).toLowerCase() === AG.estado.toLowerCase());
+      });
       var h = '<div class="ag-barra"><div class="ag-nav">' +
         '<button class="btn btn--fant btn--sm" id="ag-prev" aria-label="Mes anterior">‹</button>' +
         '<button class="btn btn--fant btn--sm" id="ag-hoy">Hoy</button>' +
@@ -6411,6 +6436,12 @@ function verAgenda() {
         (cache.profesionales || []).map(function (p) {
           return '<option value="' + p.id + '"' + (String(p.id) === AG.pro ? " selected" : "") + ">" +
                  esc(p.nombre) + "</option>";
+        }).join("") + "</select>" +
+        '<select id="ag-est" aria-label="Estado"><option value="">Todos los estados</option>' +
+        (cache["listas/cita-estados"] || []).map(function (e) {
+          return '<option value="' + esc(e.nombre) + '"' +
+                 (AG.estado && e.nombre.toLowerCase() === AG.estado.toLowerCase() ? " selected" : "") + ">" +
+                 esc(e.nombre) + "</option>";
         }).join("") + "</select>" +
         '<div class="ag-vistas">' +
         '<button type="button" data-agvista="mes"' + (AG.vista === "mes" ? ' class="is-on"' : "") + ">Mes</button>" +
@@ -6429,6 +6460,11 @@ function verAgenda() {
       });
       $("#ag-hoy").addEventListener("click", function () { AG.mes = null; verAgenda(); });
       $("#ag-pro").addEventListener("change", function () { AG.pro = this.value; verAgenda(); });
+      $("#ag-est").addEventListener("change", function () {
+        AG.estado = this.value;
+        history.replaceState(null, "", "#agenda" + (AG.estado ? "?estado=" + encodeURIComponent(AG.estado) : ""));
+        verAgenda();
+      });
       $$("[data-agvista]", v).forEach(function (b) {
         b.addEventListener("click", function () { AG.vista = b.dataset.agvista; verAgenda(); });
       });

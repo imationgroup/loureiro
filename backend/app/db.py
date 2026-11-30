@@ -368,6 +368,17 @@ CREATE TABLE IF NOT EXISTS gasto_estados (
   orden   INTEGER NOT NULL DEFAULT 0
 );
 
+-- Estados de las citas, editables (Agenda > Estados). `clave` marca los que
+-- tienen un papel en la agenda: «pendiente», «hecha» (se pinta con ✓) y
+-- «cancelada» (se tacha, pide quién cancela y no va a Google Calendar).
+-- Esos se pueden renombrar, pero no borrar.
+CREATE TABLE IF NOT EXISTS cita_estados (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre  TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  orden   INTEGER NOT NULL DEFAULT 0,
+  clave   TEXT
+);
+
 -- Estados de las obras, también editables (Obras > Estados). `activa` dice si
 -- una obra en ese estado cuenta como activa en el panel.
 CREATE TABLE IF NOT EXISTS obra_estados (
@@ -850,6 +861,7 @@ CATEGORIAS_GASTO = ["material", "mano de obra", "subcontrata", "desplazamiento",
 CATEGORIAS_QUITADAS = ["maquinaria", "residuos"]
 ESTADOS_GASTO = [("Pendiente de aprobación", 0, "validacion"), ("Modificación solicitada", 0, "modificacion"),
                  ("Pendiente de cobro", 0, "cobro"), ("pagado", 1, None)]
+ESTADOS_CITA = [("pendiente", "pendiente"), ("hecha", "hecha"), ("cancelada", "cancelada")]
 ESTADOS_OBRA = [("presupuesto", 0), ("en curso", 1), ("pausada", 1), ("terminada", 0),
                 ("cancelada", 0)]
 # Los canales de siempre. El primero es el que sale en el formulario de la web
@@ -1031,6 +1043,13 @@ def migrar():
     _estado_modificacion(con)
     _quitar_categorias(con)
     _tareas_de_citas_recientes(con)
+    if not con.execute("SELECT COUNT(*) FROM cita_estados").fetchone()[0]:
+        for i, (nombre, clave) in enumerate(ESTADOS_CITA, 1):
+            con.execute("INSERT INTO cita_estados (nombre, orden, clave) VALUES (?,?,?)",
+                        (nombre, i, clave))
+    con.execute("""INSERT OR IGNORE INTO cita_estados (nombre, orden)
+                   SELECT DISTINCT estado, 100 FROM citas
+                   WHERE estado IS NOT NULL AND trim(estado) != ''""")
     if not con.execute("SELECT COUNT(*) FROM obra_estados").fetchone()[0]:
         for i, (nombre, activa) in enumerate(ESTADOS_OBRA, 1):
             con.execute("INSERT INTO obra_estados (nombre, activa, orden) VALUES (?,?,?)",

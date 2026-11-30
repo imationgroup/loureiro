@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from . import db
 from .auth import es_admin, exigir, puede, sesion_actual, sin_clientes, ve_clientes
+from .listas import clave_estado_cita, completar_estado_cita
 
 router = APIRouter(prefix="/api/admin", tags=["agenda"])
 publico = APIRouter(prefix="/api", tags=["agenda"])
@@ -36,7 +37,6 @@ API_PUBLICA = (os.getenv("API_PUBLICA") or "https://api.loureirosoluciones.es").
 PANEL_URL = "https://loureirosoluciones.es/admin/#agenda"
 
 TIPOS = ("visita", "presupuesto", "obra", "revisión", "otro")
-ESTADOS = ("pendiente", "hecha", "cancelada")
 # Una cita se puede caer en cualquier momento, y casi siempre importa saber de
 # quién salió: el cliente que no puede, el profesional que se retrasa en otra
 # obra o la empresa que reorganiza el día.
@@ -66,10 +66,11 @@ def validar_cita(nuevo: dict, existente: dict | None = None) -> None:
         raise HTTPException(422, "La cita tiene que terminar después de empezar.")
     if c.get("tipo") and c["tipo"] not in TIPOS:
         raise HTTPException(422, "Tipo de cita desconocido.")
-    if c.get("estado") and c["estado"] not in ESTADOS:
-        raise HTTPException(422, "Estado de cita desconocido.")
+    # El estado, de la lista editable (Agenda > Estados).
+    completar_estado_cita(nuevo, existente)
+    c = {**(existente or {}), **nuevo}
 
-    if c.get("estado") == "cancelada":
+    if clave_estado_cita(c.get("estado")) == "cancelada":
         if (c.get("cancelada_por") or "") not in CANCELA:
             raise HTTPException(422, "Di quién cancela la cita: el cliente, el profesional o la empresa.")
     elif existente and (existente.get("cancelada_por") or existente.get("motivo_cancelacion")):
@@ -110,13 +111,14 @@ _SQL = """
            TRIM(COALESCE(cl.nombre, '') || ' ' || COALESCE(cl.apellidos, '')) AS cliente, cl.telefono AS cliente_tel,
            TRIM(COALESCE(cl.direccion, '') || ' ' || COALESCE(cl.numero, '')) AS cl_dir,
            cl.cp AS cl_cp, cl.ciudad AS cl_ciudad, cl.provincia AS cl_prov,
-           o.titulo AS obra,
+           o.titulo AS obra, ce.clave AS estado_clave,
            TRIM(COALESCE(o.direccion, '') || ' ' || COALESCE(o.numero, '')) AS ob_dir,
            o.cp AS ob_cp, o.ciudad AS ob_ciudad, o.provincia AS ob_prov
     FROM citas c
     LEFT JOIN profesionales p ON p.id = c.profesional_id
     LEFT JOIN clientes cl ON cl.id = c.cliente_id
     LEFT JOIN obras o ON o.id = c.obra_id
+    LEFT JOIN cita_estados ce ON ce.nombre = c.estado COLLATE NOCASE
     WHERE substr(c.inicio, 1, 10) <= ?
       AND substr(COALESCE(NULLIF(c.fin, ''), c.inicio), 1, 10) >= date(?, '-1 day')
       AND {filtro}
@@ -156,6 +158,7 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
             continue
         salida.append({
             "id": c["id"], "titulo": c["titulo"], "tipo": c["tipo"], "estado": c["estado"],
+            "estado_clave": c["estado_clave"],
             "inicio": c["inicio"][:16], "fin": (c["fin"] or "")[:16] or None,
             "fin_efectivo": fin.strftime(FORMATO),
             "profesional_id": c["profesional_id"], "profesional": c["profesional"],
@@ -172,7 +175,7 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
         })
     # Dos citas a la vez del mismo profesional: se marcan las dos. Las
     # canceladas no cuentan, porque ya no ocupan ese hueco.
-    activas = [c for c in salida if c["estado"] != "cancelada" and c["profesional_id"]]
+    activas = [c for c in salida if c["estado_clave"] != "cancelada" and c["profesional_id"]]
     for i, a in enumerate(activas):
         for b in activas[i + 1:]:
             if (a["profesional_id"] == b["profesional_id"]
@@ -297,7 +300,7 @@ def _ics(citas: list[dict], nombre: str = "Loureiro · Agenda") -> str:
     for c in citas:
         # Las canceladas no van: al volver a leer el enlace, Google borra de
         # su lado las citas que ya no aparecen.
-        if c["estado"] == "cancelada":
+        if c["estado_clave"] == "cancelada":
             continue
         ini = datetime.strptime(c["inicio"], FORMATO)
         fin = datetime.strptime(c["fin_efectivo"], FORMATO)
@@ -306,7 +309,7 @@ def _ics(citas: list[dict], nombre: str = "Loureiro · Agenda") -> str:
             resumen += f" · {c['cliente']}"
         if c["profesional"]:
             resumen += f" ({c['profesional']})"
-        if c["estado"] == "hecha":
+        if c["estado_clave"] == "hecha":
             resumen = "✓ " + resumen
         desc = [f"Tipo: {c['tipo']}"]
         if c["cliente"]:
