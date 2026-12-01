@@ -46,6 +46,7 @@ from .documentacion import router as router_documentacion
 from .test_seguridad import router as router_test_seguridad
 from .recomendaciones import router as router_recomendaciones
 from .tareas import rellenar_terminadas, router as router_tareas
+from . import recordatorios
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("loureiro-contact")
@@ -133,12 +134,14 @@ def _arranque():
     auth.sembrar_admin()
     rellenar_terminadas()
     log.info("base de datos lista en %s", db.RUTA_DB)
+    recordatorios.arrancar()
 
 
 # El router del CRUD genérico va DESPUÉS: su /{recurso} es un comodín que
 # se tragaría rutas concretas como /api/admin/dashboard.
 app.include_router(router_admin)
 app.include_router(router_equipo)
+app.include_router(recordatorios.router)
 app.include_router(router_estatutos)
 app.include_router(router_firma)
 app.include_router(router_firma_publico)

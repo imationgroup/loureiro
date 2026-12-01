@@ -699,6 +699,27 @@ CREATE INDEX IF NOT EXISTS idx_flineas ON factura_lineas(factura_id);
 CREATE INDEX IF NOT EXISTS idx_prlineas ON proforma_lineas(proforma_id);
 CREATE INDEX IF NOT EXISTS idx_citas_inicio ON citas(inicio);
 
+-- ── Recordatorios de las citas (ver recordatorios.py) ────────────────
+-- Los dispositivos (móvil, ordenador) que reciben avisos por Web Push.
+CREATE TABLE IF NOT EXISTS push_suscripciones (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  endpoint    TEXT NOT NULL UNIQUE,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  agente      TEXT,
+  creado      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- Los avisos ya enviados, con la hora de inicio que tenía la cita: si se
+-- mueve, el aviso vuelve a sonar para la hora nueva.
+CREATE TABLE IF NOT EXISTS cita_avisos_enviados (
+  cita_id  INTEGER NOT NULL REFERENCES citas(id) ON DELETE CASCADE,
+  minutos  INTEGER NOT NULL,
+  inicio   TEXT NOT NULL,
+  enviado  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (cita_id, minutos, inicio)
+);
+
 CREATE INDEX IF NOT EXISTS idx_costes_obra       ON costes(obra_id);
 CREATE INDEX IF NOT EXISTS idx_ingresos_obra     ON ingresos(obra_id);
 CREATE INDEX IF NOT EXISTS idx_obraprof_obra     ON obra_profesionales(obra_id);
@@ -850,6 +871,8 @@ MIGRACIONES = [
     ("tareas", "estado_previo", "TEXT"),
     # La cita de la que avisa una tarea «cita» (ver admin.crear): se va con ella.
     ("tareas", "cita_id", "INTEGER REFERENCES citas(id) ON DELETE CASCADE"),
+    # Recordatorios: minutos de antelación separados por comas ("1440,30").
+    ("citas", "avisos", "TEXT"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la

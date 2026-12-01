@@ -217,7 +217,7 @@ TABLAS = {
     "citas": Tabla("citas",
         ["titulo", "tipo", "inicio", "fin", "profesional_id", "cliente_id",
          "obra_id", "direccion", "estado", "notas",
-         "cancelada_por", "motivo_cancelacion"],
+         "cancelada_por", "motivo_cancelacion", "avisos"],
         orden="inicio DESC", obligatorios=("titulo", "inicio"),
         validar=validar_cita,
         modulo="agenda", responsable=True),

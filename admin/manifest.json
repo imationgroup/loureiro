@@ -1,0 +1,17 @@
+{
+  "name": "Loureiro · Panel de gestión",
+  "short_name": "Loureiro",
+  "description": "Panel de gestión de Loureiro Soluciones.",
+  "lang": "es",
+  "id": "/admin/",
+  "start_url": "/admin/#agenda",
+  "scope": "/admin/",
+  "display": "standalone",
+  "background_color": "#1E2533",
+  "theme_color": "#1E2533",
+  "icons": [
+    { "src": "/admin/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/admin/icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
