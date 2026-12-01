@@ -2276,7 +2276,12 @@ function abrirFormulario(clave, registro, inicial) {
           return Promise.resolve(galeria ? galeria.subir() : null)
             .then(function () { return adjuntos ? adjuntos.subir() : null; });
         })
-        .then(function () { invalidar(); cerrarModal(); ir(VOLVER || clave); })
+        .then(function () {
+          invalidar(); cerrarModal(); ir(VOLVER || clave);
+          // Una cita con avisos en un móvil que aún no los tiene activados:
+          // se ofrece activarlos ahí mismo (si no, solo llegaría el correo).
+          if (clave === "agenda" && datos.avisos) ofrecerAvisosMovil();
+        })
         .catch(function (err) {
           var e = $("#f-err");
           var faltan = (galeria && galeria.pendientes()) || (adjuntos && adjuntos.pendientes());
@@ -6645,6 +6650,19 @@ function resincronizarPush() {
   registroSW().then(function (reg) { return reg.pushManager.getSubscription(); })
     .then(function (sub) { if (sub) return guardarSuscripcion(sub); })
     .catch(function () {});
+}
+
+var avisosOfrecidos = false;
+function ofrecerAvisosMovil() {
+  if (avisosOfrecidos || (YO && YO.suplantado_por)) return;
+  // En un iPhone fuera de la pantalla de inicio también: la ventana explica cómo.
+  if (!pushDisponible()) { if (esIOS() && !esApp()) { avisosOfrecidos = true; verAvisosMovil(); } return; }
+  if (Notification.permission === "denied") return;
+  registroSW().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+    if (sub && Notification.permission === "granted") return;
+    avisosOfrecidos = true;
+    verAvisosMovil();
+  }).catch(function () {});
 }
 
 function verAvisosMovil() {
