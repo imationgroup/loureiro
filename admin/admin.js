@@ -66,6 +66,7 @@ var ico = {
   whatsapp:'<path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z"/>',
   nota:'<path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6"/><path d="M8 8h8M8 12h5"/>',
   reloj:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  campana:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   play:'<path d="M8 5l11 7-11 7z"/>',
   pausa:'<path d="M9 5h3v14H9zM15 5h3v14h-3z"/>',
   grafico:'<path d="M4 20V11M10 20V4M16 20v-6M3 20h18"/>',
@@ -520,6 +521,10 @@ var MODULOS = {
       { c: "motivo_cancelacion", t: "Motivo de la cancelación", tipo: "area",
         soloSi: { campo: "estado", clave: "cancelada", de: "listas/cita-estados" },
         ayuda: "Para acordarse dentro de tres meses de por qué se cayó" },
+      // Recordatorios: un correo y, en los móviles con los avisos activados,
+      // una notificación (ver «Avisos en el móvil» y recordatorios.py).
+      { c: "avisos", t: "Avisar antes", tipo: "avisos",
+        ayuda: "Llega un correo y una notificación a los móviles con «Avisos en el móvil» activado" },
       { c: "notas", t: "Notas", tipo: "area" }
     ]
   },
@@ -1753,6 +1758,13 @@ function campoHTML(campo, valor, esNuevo) {
            esc(o.titulo || nombreCliente(o)) + "</option>";
     });
     h += "</select>";
+  } else if (campo.tipo === "avisos") {
+    // Cada fila, «número + minutos/horas/días antes». Lo que se guarda son los
+    // minutos separados por comas, en un campo oculto que las filas rellenan.
+    h += '<div class="avisos" data-avisos="' + campo.c + '">' +
+         String(v || "").split(",").filter(function (x) { return x.trim(); }).map(filaAviso).join("") +
+         '<button type="button" class="btn btn--fant btn--sm avisos__mas">' + svg(ico.mas) + "Añadir aviso</button></div>" +
+         '<input type="hidden" id="c-' + campo.c + '" data-c="' + campo.c + '" value="' + esc(v) + '">';
   } else {
     var tipo = campo.tipo === "numero" ? "number" : campo.tipo === "fecha" ? "date"
              : campo.tipo === "fechahora" ? "datetime-local"
@@ -1764,6 +1776,33 @@ function campoHTML(campo, valor, esNuevo) {
   }
   if (campo.ayuda) h += '<small style="color:var(--muted-2);font-size:.79rem">' + esc(campo.ayuda) + "</small>";
   return h + "</div>";
+}
+
+var UNIDADES_AVISO = [{ t: "minutos", uno: "minuto", m: 1 }, { t: "horas", uno: "hora", m: 60 },
+                      { t: "días", uno: "día", m: 1440 }];
+function filaAviso(minutos) {
+  minutos = Number(minutos) || 0;
+  var u = minutos && minutos % 1440 === 0 ? 1440 : minutos && minutos % 60 === 0 ? 60 : 1;
+  var n = minutos ? minutos / u : "";
+  return '<div class="avisos__fila">' +
+    '<input type="number" min="1" step="1" inputmode="numeric" aria-label="Cuánto antes" value="' + n + '">' +
+    '<select aria-label="Unidad">' + UNIDADES_AVISO.map(function (x) {
+      return '<option value="' + x.m + '"' + (x.m === u ? " selected" : "") + ">" +
+             (n === 1 ? x.uno : x.t) + "</option>";
+    }).join("") + "</select><span>antes</span>" +
+    '<button type="button" class="avisos__quitar" aria-label="Quitar este aviso">×</button></div>';
+}
+// «1 día y 30 minutos antes», para el resumen de la cita.
+function textoAvisos(avisos) {
+  var partes = String(avisos || "").split(",").filter(function (x) { return x.trim(); }).map(function (x) {
+    var n = Number(x), u = n % 1440 === 0 ? 1440 : n % 60 === 0 ? 60 : 1, k = n / u;
+    var nom = u === 1440 ? (k === 1 ? "día" : "días") : u === 60 ? (k === 1 ? "hora" : "horas")
+            : (k === 1 ? "minuto" : "minutos");
+    return k + " " + nom;
+  });
+  if (!partes.length) return "";
+  return (partes.length > 1 ? partes.slice(0, -1).join(", ") + " y " + partes[partes.length - 1]
+                            : partes[0]) + " antes";
 }
 
 function abrirFormulario(clave, registro, inicial) {
@@ -2123,6 +2162,33 @@ function abrirFormulario(clave, registro, inicial) {
       }
       horas.addEventListener("input", sincronizar);
       minutos.addEventListener("input", sincronizar);
+    });
+    $$("#f-form [data-avisos]").forEach(function (caja) {
+      var oculto = $("#c-" + caja.dataset.avisos);
+      function sincronizar() {
+        oculto.value = $$(".avisos__fila", caja).map(function (f) {
+          var n = Number(f.querySelector("input").value), sel = f.querySelector("select");
+          // «1 día», «2 días»: la unidad concuerda con el número.
+          $$("option", sel).forEach(function (o, i) {
+            o.textContent = n === 1 ? UNIDADES_AVISO[i].uno : UNIDADES_AVISO[i].t;
+          });
+          return n > 0 ? Math.round(n * Number(sel.value)) : 0;
+        }).filter(Boolean).join(",");
+      }
+      caja.addEventListener("input", sincronizar);
+      caja.addEventListener("change", sincronizar);
+      caja.addEventListener("click", function (e) {
+        var quitar = e.target.closest(".avisos__quitar"), mas = e.target.closest(".avisos__mas");
+        if (quitar) {
+          quitar.closest(".avisos__fila").remove();
+        } else if (mas) {
+          if ($$(".avisos__fila", caja).length >= 5) { avisar("Como mucho 5 avisos por cita", "err"); return; }
+          mas.insertAdjacentHTML("beforebegin", filaAviso(60));
+          var filas = $$(".avisos__fila", caja);
+          filas[filas.length - 1].querySelector("input").focus();
+        } else return;
+        sincronizar();
+      });
     });
     $("#f-guardar").addEventListener("click", function () {
       var datos = {}, falta = null;
@@ -6260,6 +6326,7 @@ function textoCita(c, varios) {
     (c.estado_clave !== "pendiente" ? " · " + c.estado : "") +
     (c.estado_clave === "cancelada" && c.cancelada_por ? " (la cancela el " + c.cancelada_por + ")" : "") +
     (c.motivo_cancelacion ? ": " + c.motivo_cancelacion : "") +
+    (c.avisos ? " · Aviso " + textoAvisos(c.avisos) : "") +
     (c.solapa ? ". ¡Este profesional tiene otra cita a la vez!" : "");
 }
 function clasesCita(c) {
@@ -6401,10 +6468,12 @@ function verAgenda() {
   if (!AG.vista) AG.vista = window.innerWidth < 760 ? "lista" : "mes";
 
   $("#vista-acciones").innerHTML =
+    '<button class="btn btn--fant" id="ag-avisos">' + svg(ico.campana) + "Avisos en el móvil</button>" +
     '<button class="btn btn--fant" id="ag-sync">' + svg(ico.sincro) + "Google Calendar</button>" +
     '<button class="btn btn--amber" id="ag-nueva">' + svg(ico.mas) + "Nueva cita</button>";
   $("#ag-nueva").addEventListener("click", function () { nuevaCita(isoDia(new Date())); });
   $("#ag-sync").addEventListener("click", verSuscripcion);
+  $("#ag-avisos").addEventListener("click", verAvisosMovil);
 
   // La rejilla va de lunes a domingo: empieza el lunes de la semana del día 1
   // y acaba el domingo de la semana del último día del mes.
@@ -6533,6 +6602,141 @@ function verSuscripcion() {
       }).catch(function (e) { avisar(e.message, "err"); });
     });
   }).catch(function (e) { avisar(e.message, "err"); });
+}
+
+/* ── Avisos en el móvil (Web Push) ───────────────────────────────────── */
+/* Cada dispositivo se activa una vez: pide permiso, se suscribe con la clave
+   pública del servidor y deja la suscripción a nombre de quien ha entrado.
+   En iPhone solo funciona con el panel añadido a la pantalla de inicio. */
+function pushDisponible() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+function esIOS() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+function esApp() {
+  return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+         navigator.standalone === true;
+}
+function claveBytes(b64) {
+  var s = (b64 + "===".slice((b64.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  var bin = atob(s), out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function registroSW() {
+  // updateViaCache "none": nginx sirve los .js con caché de 30 días, y el
+  // service worker tiene que poder actualizarse sin esperar a que caduque.
+  return navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/", updateViaCache: "none" })
+    .then(function () { return navigator.serviceWorker.ready; });
+}
+function guardarSuscripcion(sub) {
+  var j = sub.toJSON();
+  return api("/api/admin/push/suscripcion", { metodo: "POST",
+    datos: { endpoint: j.endpoint, keys: j.keys, agente: navigator.userAgent.slice(0, 300) } });
+}
+// Al entrar: si este dispositivo ya tenía los avisos, se vuelve a dejar la
+// suscripción a nombre de quien ha entrado (pudo ser otro en este móvil).
+function resincronizarPush() {
+  // Viendo el panel como otra persona no: el móvil es del administrador.
+  if (!pushDisponible() || !puedeVer("agenda") || (YO && YO.suplantado_por) ||
+      Notification.permission !== "granted") return;
+  registroSW().then(function (reg) { return reg.pushManager.getSubscription(); })
+    .then(function (sub) { if (sub) return guardarSuscripcion(sub); })
+    .catch(function () {});
+}
+
+function verAvisosMovil() {
+  var cerrar = '<button class="btn btn--amber" id="pu-cerrar">Hecho</button>';
+  function pintar(cuerpo, botones) {
+    modal("Avisos en el móvil", cuerpo, botones || cerrar);
+    var b = $("#pu-cerrar");
+    if (b) b.addEventListener("click", cerrarModal);
+  }
+  var intro = '<p style="color:var(--muted);line-height:1.55">Con los avisos activados, este dispositivo ' +
+    "muestra una notificación cuando llega la hora de un aviso de una cita (el campo <b>Avisar antes</b>). " +
+    "El correo llega siempre, actives esto o no.</p>";
+
+  if (YO && YO.suplantado_por) {
+    pintar(intro + '<div class="aviso aviso--aviso">Estás viendo el panel como otra persona. ' +
+      "Los avisos se activan desde su propio móvil, con su usuario.</div>");
+    return;
+  }
+  if (!pushDisponible()) {
+    if (esIOS() && !esApp()) {
+      pintar(intro + '<ol class="ag-pasos">' +
+        "<li>Abre el panel en <b>Safari</b>.</li>" +
+        "<li>Pulsa el botón <b>Compartir</b> (el cuadrado con la flecha) y elige <b>Añadir a pantalla de inicio</b>.</li>" +
+        "<li>Abre el panel desde ese icono nuevo, entra con tu usuario y vuelve aquí, a <b>Agenda › Avisos en el móvil</b>.</li>" +
+        "</ol>" +
+        '<p style="color:var(--muted-2);font-size:.84rem;line-height:1.55">En iPhone, Apple solo deja ' +
+        "mandar notificaciones a las webs añadidas a la pantalla de inicio (iOS 16.4 o posterior).</p>");
+    } else {
+      pintar(intro + '<div class="aviso aviso--aviso">Este navegador no admite notificaciones. ' +
+        "Prueba con Chrome en Android o, en iPhone, con el panel añadido a la pantalla de inicio.</div>");
+    }
+    return;
+  }
+
+  Promise.all([api("/api/admin/push/clave"),
+               registroSW().then(function (reg) { return reg.pushManager.getSubscription(); })])
+    .then(function (res) {
+      var clave = res[0].clave, sub = res[1];
+      var bloqueado = Notification.permission === "denied";
+      var activo = !!sub && Notification.permission === "granted";
+      var estado = activo
+        ? '<div class="aviso aviso--ok">Los avisos están <b>activados en este dispositivo</b>.</div>'
+        : bloqueado
+          ? '<div class="aviso aviso--err">Las notificaciones están <b>bloqueadas</b> para el panel en este ' +
+            "dispositivo. Actívalas en los ajustes del navegador (o del iPhone: Ajustes › Notificaciones › Loureiro) " +
+            "y vuelve a abrir esta ventana.</div>"
+          : '<div class="aviso aviso--aviso">Los avisos <b>no están activados</b> en este dispositivo.</div>';
+      var otros = res[0].dispositivos - (activo ? 1 : 0);
+      pintar(intro + estado +
+        (otros > 0 ? '<p style="color:var(--muted-2);font-size:.84rem">Tienes los avisos activados en ' +
+          otros + " dispositivo" + (otros === 1 ? "" : "s") + " más.</p>" : ""),
+        (activo
+          ? '<button class="btn btn--fant" id="pu-quitar" style="margin-right:auto">Desactivar</button>' +
+            '<button class="btn btn--fant" id="pu-prueba">Enviar una prueba</button>'
+          : bloqueado ? "" : '<button class="btn btn--fant" id="pu-activar">' + svg(ico.campana) + "Activar avisos</button>") +
+        cerrar);
+
+      var bAct = $("#pu-activar"), bPrueba = $("#pu-prueba"), bQuitar = $("#pu-quitar");
+      function prueba() {
+        return api("/api/admin/push/prueba", { metodo: "POST" })
+          .then(function () { avisar("Notificación de prueba enviada"); });
+      }
+      if (bAct) bAct.addEventListener("click", function () {
+        bAct.disabled = true;
+        Notification.requestPermission().then(function (permiso) {
+          if (permiso !== "granted") throw new Error("No has dado permiso para las notificaciones");
+          return navigator.serviceWorker.ready;
+        }).then(function (reg) {
+          var opciones = { userVisibleOnly: true, applicationServerKey: claveBytes(clave) };
+          return reg.pushManager.subscribe(opciones).catch(function () {
+            // Una suscripción vieja con otra clave: se quita y se hace de nuevo.
+            return reg.pushManager.getSubscription().then(function (vieja) {
+              return (vieja ? vieja.unsubscribe() : Promise.resolve()).then(function () {
+                return reg.pushManager.subscribe(opciones);
+              });
+            });
+          });
+        }).then(guardarSuscripcion).then(prueba).then(verAvisosMovil)
+          .catch(function (e) { bAct.disabled = false; avisar(e.message || "No se pudieron activar", "err"); });
+      });
+      if (bPrueba) bPrueba.addEventListener("click", function () {
+        prueba().catch(function (e) { avisar(e.message, "err"); });
+      });
+      if (bQuitar) bQuitar.addEventListener("click", function () {
+        var endpoint = sub.endpoint;
+        sub.unsubscribe().then(function () {
+          return api("/api/admin/push/baja", { metodo: "POST", datos: { endpoint: endpoint } });
+        }).then(function () { avisar("Avisos desactivados en este dispositivo"); verAvisosMovil(); })
+          .catch(function (e) { avisar(e.message, "err"); });
+      });
+    })
+    .catch(function (e) { avisar(e.message, "err"); });
 }
 
 /* ── Estatutos: cómo funciona la empresa ──────────────────────────────── */
@@ -7256,6 +7460,7 @@ function arrancar(desdeLogin) {
   // La campanita se refresca al cambiar de vista (lo hace ir()), cada minuto
   // y al volver a la pestaña.
   if (!relojCampana) relojCampana = setInterval(actualizarCampana, 60000);
+  resincronizarPush();
 }
 
 // Franja fija arriba mientras se ve el panel como otra persona: que no se

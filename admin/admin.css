@@ -344,6 +344,16 @@ a{color:var(--amber);text-underline-offset:3px}
 .duracion input{width:5.5rem;text-align:right}
 .duracion span{color:var(--muted);font-size:.85rem}
 
+/* Avisos de una cita: una fila por aviso (número, unidad, «antes», quitar). */
+.avisos{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.avisos__fila{display:flex;gap:8px;align-items:center}
+.avisos__fila input{width:5rem;text-align:right}
+.avisos__fila select{width:auto}
+.avisos__fila span{color:var(--muted);font-size:.85rem}
+.avisos__quitar{background:none;border:0;color:var(--muted);font-size:1.3rem;line-height:1;
+  cursor:pointer;padding:4px 8px;border-radius:6px}
+.avisos__quitar:hover{color:var(--text,#fff);background:var(--line-2)}
+
 /* ── Tablas ──────────────────────────────────────────────────────────── */
 .tabla-caja{background:var(--ink-2);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
 .tabla-scroll{overflow-x:auto}

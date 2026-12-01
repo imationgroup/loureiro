@@ -66,6 +66,9 @@ def validar_cita(nuevo: dict, existente: dict | None = None) -> None:
         raise HTTPException(422, "La cita tiene que terminar después de empezar.")
     if c.get("tipo") and c["tipo"] not in TIPOS:
         raise HTTPException(422, "Tipo de cita desconocido.")
+    if "avisos" in nuevo:
+        from .recordatorios import normalizar_avisos
+        nuevo["avisos"] = normalizar_avisos(nuevo["avisos"])
     # El estado, de la lista editable (Agenda > Estados).
     completar_estado_cita(nuevo, existente)
     c = {**(existente or {}), **nuevo}
@@ -168,7 +171,7 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
             "obra_id": c["obra_id"], "obra": c["obra"],
             "direccion": c["direccion"], "direccion_efectiva": _direccion(c, con_cliente if con_cliente is not None
                                                 else (u is None or ve_clientes(u))),
-            "notas": c["notas"], "solapa": False,
+            "notas": c["notas"], "solapa": False, "avisos": c.get("avisos"),
             "cancelada_por": c.get("cancelada_por"),
             "motivo_cancelacion": c.get("motivo_cancelacion"),
             "_ini": ini, "_fin": fin,
