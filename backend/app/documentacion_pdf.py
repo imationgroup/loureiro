@@ -208,8 +208,10 @@ def generar(doc: dict) -> bytes:
         for bloque in seccion["bloques"]:
             hist += _bloque(bloque, est)
 
-    hist.append(PageBreak())
-    hist.append(Paragraph("Fuentes", est["h2"]))
+    # Las guías de taller no citan fuentes: sin ellas, ni página ni título.
+    if doc.get("fuentes"):
+        hist.append(PageBreak())
+        hist.append(Paragraph("Fuentes", est["h2"]))
     for f in doc.get("fuentes", []):
         hist.append(Paragraph("<b>" + _texto(f["titulo"]) + "</b>", est["ficha"]))
         hist.append(Paragraph(_texto(f["detalle"]), est["base"]))
