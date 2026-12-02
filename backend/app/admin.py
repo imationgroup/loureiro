@@ -29,7 +29,7 @@ from .agenda import (avisar_cita, avisar_cita_borrada, cita_formateada, destinat
 from .documentos import totales
 from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
-from .tiempos import _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
+from .tiempos import MANO_DE_OBRA, _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
 from .notas import adjuntos_de
 from .fichas import agenda_de_cliente
 from .tiques import adjuntos_de as tiques_de
@@ -1474,16 +1474,17 @@ def _panel_miembro(u: dict, periodo: str, fmt: str, meses: list[str], ve_solicit
     """El panel de un miembro del equipo: lo suyo, no lo de la empresa.
 
     Sus obras activas (las que lleva y en las que está asignado), lo que ha
-    ganado en el periodo y lo que la empresa le debe. Lo ganado son los gastos
-    a su nombre de profesional: la mano de obra de sus partes y lo que se le
-    apunte aparte. Sin márgenes ni facturación de clientes.
+    ganado en el periodo y lo que la empresa le debe. Lo ganado es solo la mano
+    de obra a su nombre (sus partes y la que se le apunte aparte); los demás
+    gastos que pagó él cuentan en lo que se le debe, no en lo ganado. Sin
+    márgenes ni facturación de clientes.
     """
     prof = u.get("profesional_id")
     fo, po = obras_suyas(u, "o")
     i = imp()
     ganado = {r["mes"]: r["importe"] for r in db.filas(f"""
         SELECT strftime('%Y-%m', fecha) AS mes, SUM({i}) AS importe FROM costes
-        WHERE profesional_id = ? AND strftime('%Y-%m', fecha) BETWEEN ? AND ?
+        WHERE profesional_id = ? AND {MANO_DE_OBRA} AND strftime('%Y-%m', fecha) BETWEEN ? AND ?
         GROUP BY mes""", (prof, meses[0], meses[-1]))} if prof else {}
     return {
         "miembro": True,
@@ -1491,7 +1492,7 @@ def _panel_miembro(u: dict, periodo: str, fmt: str, meses: list[str], ve_solicit
         "periodo": {
             "clave": periodo,
             "ganado": db.escalar(f"""SELECT SUM({i}) FROM costes
-                                     WHERE profesional_id = ? AND strftime('{fmt}', fecha) = ?""",
+                                     WHERE profesional_id = ? AND {MANO_DE_OBRA} AND strftime('{fmt}', fecha) = ?""",
                                  (prof, periodo)) if prof else 0,
             "segundos": db.escalar(f"""SELECT SUM(segundos) FROM tiempos
                                        WHERE profesional_id = ? AND strftime('{fmt}', fecha) = ?""",
@@ -1518,7 +1519,7 @@ def _panel_miembro(u: dict, periodo: str, fmt: str, meses: list[str], ve_solicit
                    COALESCE((SELECT SUM(segundos) FROM tiempos t
                              WHERE t.obra_id = o.id AND t.profesional_id = ?), 0) AS segundos,
                    COALESCE((SELECT SUM({i}) FROM costes
-                             WHERE obra_id = o.id AND profesional_id = ?), 0) AS ganado,
+                             WHERE obra_id = o.id AND profesional_id = ? AND {MANO_DE_OBRA}), 0) AS ganado,
                    COALESCE((SELECT SUM(ROUND(importe * (1 + iva / 100.0) + 1e-9, 2)) FROM costes
                              WHERE obra_id = o.id AND profesional_id = ? AND pagado = 1), 0) AS cobrado,
                    COALESCE((SELECT SUM(ROUND(importe * (1 + iva / 100.0) + 1e-9, 2)) FROM costes

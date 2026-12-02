@@ -22,6 +22,7 @@ from . import db
 from .auth import es_admin, exigir, filtro_responsable, obras_suyas, puede, sesion_actual, ve_clientes
 from .documentos import totales
 from .iva import imp, venta
+from .tiempos import MANO_DE_OBRA
 
 router = APIRouter(prefix="/api/admin", tags=["panel"])
 
@@ -228,7 +229,7 @@ def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
         GROUP BY mes""", (id_, *po, meses[0], meses[-1]))}
     ganado_mes = {r["mes"]: r["importe"] for r in db.filas(f"""
         SELECT strftime('%Y-%m', fecha) AS mes, SUM({i}) AS importe FROM costes
-        WHERE profesional_id = ? AND strftime('%Y-%m', fecha) BETWEEN ? AND ?
+        WHERE profesional_id = ? AND {MANO_DE_OBRA} AND strftime('%Y-%m', fecha) BETWEEN ? AND ?
         GROUP BY mes""", (id_, meses[0], meses[-1]))} if propio else {}
     res["evolucion"] = [{"mes": m, "segundos": horas_mes.get(m, 0),
                          "ganado": ganado_mes.get(m, 0) if propio else None} for m in meses]
@@ -249,9 +250,9 @@ def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
     if propio:
         res["dinero"] = {
             "ganado_anio": round(db.escalar(f"""SELECT SUM({i}) FROM costes
-                                                WHERE profesional_id = ? AND fecha >= ?""",
+                                                WHERE profesional_id = ? AND {MANO_DE_OBRA} AND fecha >= ?""",
                                             (id_, f"{hoy.year}-01-01")) or 0, 2),
-            "ganado_total": round(db.escalar(f"SELECT SUM({i}) FROM costes WHERE profesional_id = ?",
+            "ganado_total": round(db.escalar(f"SELECT SUM({i}) FROM costes WHERE profesional_id = ? AND {MANO_DE_OBRA}",
                                              (id_,)) or 0, 2),
             "pagado": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE profesional_id = ? AND pagado = 1",
                                        (id_,)) or 0, 2),
@@ -266,7 +267,8 @@ def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
                COALESCE((SELECT activa FROM obra_estados WHERE nombre = o.estado COLLATE NOCASE), 0) AS activa,
                (SELECT rol FROM obra_profesionales WHERE obra_id = o.id AND profesional_id = ?) AS rol,
                COALESCE((SELECT SUM(segundos) FROM tiempos WHERE obra_id = o.id AND profesional_id = ?), 0) AS segundos,
-               COALESCE((SELECT SUM({i}) FROM costes WHERE obra_id = o.id AND profesional_id = ?), 0) AS importe,
+               COALESCE((SELECT SUM({i}) FROM costes
+                         WHERE obra_id = o.id AND profesional_id = ? AND {MANO_DE_OBRA}), 0) AS importe,
                COALESCE((SELECT SUM({CON_IVA}) FROM costes
                          WHERE obra_id = o.id AND profesional_id = ? AND pagado = 0), 0) AS pendiente,
                (SELECT MAX(fecha) FROM tiempos WHERE obra_id = o.id AND profesional_id = ?) AS ultimo
