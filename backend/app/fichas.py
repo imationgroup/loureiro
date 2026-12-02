@@ -1,0 +1,332 @@
+"""Fichas de resumen de una obra y de un profesional.
+
+Al pinchar una obra o un profesional en el panel se abre una pantalla como el
+Panel, pero de esa obra o esa persona: cómo va el dinero, las horas, los
+plazos, quién trabaja, lo próximo en la agenda y lo último que ha pasado.
+(La del cliente está en admin.py, `ficha_cliente`.)
+
+Todo sale en una petición y con las mismas reglas que el resto del panel:
+cada apartado solo si quien mira tiene ese módulo, y un miembro solo ve lo
+suyo. Los importes van como en Obras: sin IVA o con IVA según la
+configuración (`imp`, `venta`); lo que se debe cobrar o pagar, con IVA, que
+es el dinero que de verdad entra o sale.
+"""
+
+from datetime import date, datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from . import db
+from .auth import es_admin, exigir, filtro_responsable, obras_suyas, puede, sesion_actual, ve_clientes
+from .documentos import totales
+from .iva import imp, venta
+
+router = APIRouter(prefix="/api/admin", tags=["panel"])
+
+MADRID = ZoneInfo("Europe/Madrid")
+# Lo que se debe, con IVA y redondeado a céntimos por apunte, como en el Panel.
+CON_IVA = "ROUND(importe * (1 + iva / 100.0) + 1e-9, 2)"
+
+
+def _clave(alias: str = "x") -> str:
+    """Los estados de las citas se pueden renombrar: se mira su papel."""
+    return (f"COALESCE((SELECT clave FROM cita_estados WHERE nombre = {alias}.estado COLLATE NOCASE), "
+            f"lower({alias}.estado))")
+
+
+VIVA = f"{_clave()} NOT IN ('cancelada', 'hecha')"
+NO_CANCELADA = f"{_clave()} IS NOT 'cancelada'"
+
+
+def _ahora() -> str:
+    """Las citas se guardan en hora de Ourense y sin zona: se compara igual."""
+    return datetime.now(MADRID).strftime("%Y-%m-%dT%H:%M")
+
+
+# ═══ Obra ═══════════════════════════════════════════════════════════════
+
+@router.get("/obras/{id_}/resumen")
+def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
+    exigir(u, "obras")
+    f, p = filtro_responsable(u, "o")
+    o = db.fila(f"""
+        SELECT o.*, {venta('o')} AS venta,
+               TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
+               c.telefono AS cliente_telefono, c.email AS cliente_email
+        FROM obras o LEFT JOIN clientes c ON c.id = o.cliente_id
+        WHERE o.id = ? AND {f}""", (id_, *p))
+    if not o:
+        raise HTTPException(404, "Esa obra no existe o no la llevas tú.")
+    if not ve_clientes(u):
+        for k in ("cliente_id", "cliente", "cliente_telefono", "cliente_email"):
+            o[k] = None
+    o["activa"] = bool(db.escalar("SELECT activa FROM obra_estados WHERE nombre = ? COLLATE NOCASE",
+                                  (o["estado"],)))
+    i = imp()
+    res: dict[str, Any] = {"obra": o}
+
+    # ── Dinero ──
+    gastos = db.escalar(f"SELECT SUM({i}) FROM costes WHERE obra_id = ?", (id_,)) or 0
+    res["dinero"] = {
+        "venta": round(o["venta"] or 0, 2),
+        "gastos": round(gastos, 2),
+        "facturado": round(db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE obra_id = ?", (id_,)) or 0, 2),
+        "por_pagar": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE obra_id = ? AND pagado = 0",
+                                      (id_,)) or 0, 2),
+    }
+    res["gastos_categoria"] = db.filas(f"""
+        SELECT COALESCE(NULLIF(TRIM(categoria), ''), 'otros') AS categoria, SUM({i}) AS importe,
+               COUNT(*) AS n
+        FROM costes WHERE obra_id = ? GROUP BY 1 ORDER BY importe DESC""", (id_,))
+
+    # Facturas y presupuesto: solo con esos módulos. Lo cobrado y lo pendiente,
+    # con IVA, de las facturas que no están anuladas.
+    res["facturas"] = None
+    if puede(u, "facturas"):
+        fac = db.filas("""SELECT id, numero, fecha, vencimiento, estado FROM facturas
+                          WHERE obra_id = ? ORDER BY fecha DESC, id DESC""", (id_,))
+        for x in fac:
+            x.update(totales(db.filas("SELECT * FROM factura_lineas WHERE factura_id = ?", (x["id"],))))
+        vivas = [x for x in fac if x["estado"] != "anulada"]
+        hoy = date.today().isoformat()
+        res["facturas"] = fac
+        res["dinero"].update({
+            "cobrado": round(sum(x["total"] for x in vivas if x["estado"] == "cobrada"), 2),
+            "por_cobrar": round(sum(x["total"] for x in vivas if x["estado"] != "cobrada"), 2),
+            "vencido": round(sum(x["total"] for x in vivas if x["estado"] != "cobrada"
+                                 and x["vencimiento"] and x["vencimiento"] < hoy), 2),
+        })
+    res["presupuestos"] = None
+    if puede(u, "presupuestos"):
+        pre = db.filas("""SELECT id, numero, fecha, estado, firmado_el FROM presupuestos
+                          WHERE obra_id = ? OR id = ? ORDER BY fecha DESC, id DESC""",
+                       (id_, o.get("presupuesto_id") or 0))
+        for x in pre:
+            x.update(totales(db.filas("SELECT * FROM presupuesto_lineas WHERE presupuesto_id = ?",
+                                      (x["id"],))))
+        res["presupuestos"] = pre
+
+    # ── Horas y equipo ──
+    # Los asignados y cualquiera que haya echado horas o tenga gastos aquí,
+    # aunque ya no esté asignado.
+    por_pro = {r["profesional_id"]: r for r in db.filas(f"""
+        SELECT pr.id AS profesional_id, pr.nombre, pr.categoria, pr.telefono, pr.tarifa_hora,
+               op.rol, op.id IS NOT NULL AS asignado,
+               COALESCE((SELECT SUM(segundos) FROM tiempos WHERE obra_id = ? AND profesional_id = pr.id), 0) AS segundos,
+               COALESCE((SELECT SUM({i}) FROM costes WHERE obra_id = ? AND profesional_id = pr.id), 0) AS importe,
+               (SELECT MAX(fecha) FROM tiempos WHERE obra_id = ? AND profesional_id = pr.id) AS ultimo
+        FROM profesionales pr
+        LEFT JOIN obra_profesionales op ON op.profesional_id = pr.id AND op.obra_id = ?
+        WHERE op.id IS NOT NULL
+           OR pr.id IN (SELECT profesional_id FROM tiempos WHERE obra_id = ?)
+           OR pr.id IN (SELECT profesional_id FROM costes WHERE obra_id = ?)
+        ORDER BY segundos DESC, pr.nombre COLLATE NOCASE""", (id_,) * 6)}
+    res["equipo"] = list(por_pro.values())
+    res["horas"] = {
+        "segundos": db.escalar("SELECT SUM(segundos) FROM tiempos WHERE obra_id = ?", (id_,)) or 0,
+        "partes": db.escalar("SELECT COUNT(*) FROM tiempos WHERE obra_id = ?", (id_,)) or 0,
+        "dias": db.escalar("SELECT COUNT(DISTINCT fecha) FROM tiempos WHERE obra_id = ?", (id_,)) or 0,
+    }
+
+    # ── Agenda ──
+    ahora = _ahora()
+    res["citas"] = None
+    if puede(u, "agenda"):
+        campos = """x.id, x.titulo, x.tipo, x.inicio, x.fin, x.estado, pr.nombre AS profesional"""
+        res["citas"] = {
+            "proximas": db.filas(f"""
+                SELECT {campos} FROM citas x LEFT JOIN profesionales pr ON pr.id = x.profesional_id
+                WHERE x.obra_id = ? AND x.inicio >= ? AND {VIVA}
+                ORDER BY x.inicio LIMIT 5""", (id_, ahora[:10])),
+            "ultima": db.fila(f"""
+                SELECT {campos} FROM citas x LEFT JOIN profesionales pr ON pr.id = x.profesional_id
+                WHERE x.obra_id = ? AND x.inicio < ? AND {NO_CANCELADA}
+                ORDER BY x.inicio DESC LIMIT 1""", (id_, ahora[:10])),
+        }
+
+    # ── Tareas y notas ──
+    res["tareas"] = db.filas("""SELECT id, tipo, titulo, creado FROM tareas
+                                WHERE obra_id = ? AND estado = 'pendiente' ORDER BY id DESC""", (id_,))
+    res["notas"] = None
+    if puede(u, "notas"):
+        fn, pn = filtro_responsable(u, "x")
+        res["notas"] = db.filas(f"""
+            SELECT x.id, x.titulo, x.contenido, COALESCE(x.actualizado, x.creado) AS cuando,
+                   (SELECT COUNT(*) FROM nota_fotos WHERE nota_id = x.id) AS n_fotos
+            FROM notas x WHERE x.obra_id = ? AND {fn}
+            ORDER BY COALESCE(x.actualizado, x.creado) DESC, x.id DESC""", (id_, *pn))
+
+    # ── Lo último que ha pasado ──
+    act = []
+    for r in db.filas(f"""SELECT c.fecha, c.concepto, c.categoria, {i} AS importe, pr.nombre AS profesional,
+                                 c.tiempo_id
+                          FROM costes c LEFT JOIN profesionales pr ON pr.id = c.profesional_id
+                          WHERE c.obra_id = ? ORDER BY c.fecha DESC, c.id DESC LIMIT 8""", (id_,)):
+        if r["tiempo_id"]:
+            continue  # el parte ya sale abajo, con sus horas
+        act.append({"tipo": "gasto", "fecha": r["fecha"], "texto": r["concepto"],
+                    "detalle": r["categoria"], "importe": r["importe"]})
+    for r in db.filas("""SELECT t.fecha, t.concepto, t.segundos, pr.nombre AS profesional
+                         FROM tiempos t LEFT JOIN profesionales pr ON pr.id = t.profesional_id
+                         WHERE t.obra_id = ? ORDER BY t.fecha DESC, t.id DESC LIMIT 8""", (id_,)):
+        act.append({"tipo": "parte", "fecha": r["fecha"], "texto": r["concepto"] or "Parte de horas",
+                    "detalle": r["profesional"], "segundos": r["segundos"]})
+    for x in res["facturas"] or []:
+        act.append({"tipo": "factura", "fecha": x["fecha"], "texto": "Factura " + (x["numero"] or ""),
+                    "detalle": x["estado"], "importe": x["total"]})
+    for x in res["notas"] or []:
+        act.append({"tipo": "nota", "fecha": str(x["cuando"])[:10], "texto": x["titulo"] or "Nota",
+                    "detalle": None})
+    act.sort(key=lambda a: str(a["fecha"] or ""), reverse=True)
+    res["actividad"] = act[:10]
+    if res["notas"] is not None:
+        res["notas"] = res["notas"][:4]
+    return res
+
+
+# ═══ Profesional ════════════════════════════════════════════════════════
+
+def _meses(n: int, hoy: date) -> list[str]:
+    anio, mes, meses = hoy.year, hoy.month, []
+    for _ in range(n):
+        meses.insert(0, f"{anio}-{mes:02d}")
+        mes -= 1
+        if mes == 0:
+            anio, mes = anio - 1, 12
+    return meses
+
+
+@router.get("/profesionales/{id_}/resumen")
+def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
+    """Lo que hace un profesional: sus obras, sus horas, lo que ha ganado y lo
+    que se le debe, y lo próximo que tiene en la agenda.
+
+    El dinero (lo ganado, lo pagado y lo pendiente) solo lo ven el
+    administrador y el propio profesional. Un miembro que mira la ficha de
+    otro ve las horas y las obras de las obras con las que trabaja él.
+    """
+    exigir(u, "profesionales")
+    pr = db.fila("SELECT * FROM profesionales WHERE id = ?", (id_,))
+    if not pr:
+        raise HTTPException(404, "Ese profesional no existe.")
+    propio = es_admin(u) or u.get("profesional_id") == id_
+    # Sus propias horas son suyas en cualquier obra (como en su Panel); las de
+    # otro, solo en las obras con las que trabaja quien mira.
+    fo, po = ("1=1", ()) if propio else obras_suyas(u, "o")
+    i = imp()
+    hoy = date.today()
+    meses = _meses(12, hoy)
+    res: dict[str, Any] = {"profesional": pr, "dinero_visible": propio}
+
+    # Horas de las obras que puede ver quien mira.
+    t_obra = f"(t.obra_id IS NULL OR t.obra_id IN (SELECT o.id FROM obras o WHERE {fo}))"
+    horas_mes = {r["mes"]: r["segundos"] for r in db.filas(f"""
+        SELECT strftime('%Y-%m', t.fecha) AS mes, SUM(t.segundos) AS segundos FROM tiempos t
+        WHERE t.profesional_id = ? AND {t_obra} AND strftime('%Y-%m', t.fecha) BETWEEN ? AND ?
+        GROUP BY mes""", (id_, *po, meses[0], meses[-1]))}
+    ganado_mes = {r["mes"]: r["importe"] for r in db.filas(f"""
+        SELECT strftime('%Y-%m', fecha) AS mes, SUM({i}) AS importe FROM costes
+        WHERE profesional_id = ? AND strftime('%Y-%m', fecha) BETWEEN ? AND ?
+        GROUP BY mes""", (id_, meses[0], meses[-1]))} if propio else {}
+    res["evolucion"] = [{"mes": m, "segundos": horas_mes.get(m, 0),
+                         "ganado": ganado_mes.get(m, 0) if propio else None} for m in meses]
+
+    def horas(desde: str) -> int:
+        return db.escalar(f"""SELECT SUM(t.segundos) FROM tiempos t
+                              WHERE t.profesional_id = ? AND {t_obra} AND t.fecha >= ?""",
+                          (id_, *po, desde)) or 0
+
+    res["horas"] = {
+        "mes": horas(hoy.strftime("%Y-%m-01")),
+        "anio": horas(f"{hoy.year}-01-01"),
+        "total": horas("0000"),
+        "ultimo": db.escalar(f"SELECT MAX(t.fecha) FROM tiempos t WHERE t.profesional_id = ? AND {t_obra}",
+                             (id_, *po), None),
+    }
+    res["dinero"] = None
+    if propio:
+        res["dinero"] = {
+            "ganado_anio": round(db.escalar(f"""SELECT SUM({i}) FROM costes
+                                                WHERE profesional_id = ? AND fecha >= ?""",
+                                            (id_, f"{hoy.year}-01-01")) or 0, 2),
+            "ganado_total": round(db.escalar(f"SELECT SUM({i}) FROM costes WHERE profesional_id = ?",
+                                             (id_,)) or 0, 2),
+            "pagado": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE profesional_id = ? AND pagado = 1",
+                                       (id_,)) or 0, 2),
+            "pendiente": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE profesional_id = ? AND pagado = 0",
+                                          (id_,)) or 0, 2),
+        }
+
+    # Sus obras: asignado, con horas o con gastos a su nombre. Las activas primero.
+    obras = db.filas(f"""
+        SELECT o.id, o.titulo, o.codigo, o.estado, o.ciudad, o.fecha_inicio, o.fecha_fin_prevista,
+               o.fecha_fin_real, TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
+               COALESCE((SELECT activa FROM obra_estados WHERE nombre = o.estado COLLATE NOCASE), 0) AS activa,
+               (SELECT rol FROM obra_profesionales WHERE obra_id = o.id AND profesional_id = ?) AS rol,
+               COALESCE((SELECT SUM(segundos) FROM tiempos WHERE obra_id = o.id AND profesional_id = ?), 0) AS segundos,
+               COALESCE((SELECT SUM({i}) FROM costes WHERE obra_id = o.id AND profesional_id = ?), 0) AS importe,
+               COALESCE((SELECT SUM({CON_IVA}) FROM costes
+                         WHERE obra_id = o.id AND profesional_id = ? AND pagado = 0), 0) AS pendiente,
+               (SELECT MAX(fecha) FROM tiempos WHERE obra_id = o.id AND profesional_id = ?) AS ultimo
+        FROM obras o LEFT JOIN clientes c ON c.id = o.cliente_id
+        WHERE (o.id IN (SELECT obra_id FROM obra_profesionales WHERE profesional_id = ?)
+            OR o.id IN (SELECT obra_id FROM tiempos WHERE profesional_id = ?)
+            OR o.id IN (SELECT obra_id FROM costes WHERE profesional_id = ?))
+          AND {fo}
+        ORDER BY activa DESC, COALESCE(ultimo, o.fecha_inicio, o.creado) DESC""",
+                     (id_,) * 8 + po)
+    for o in obras:
+        o["activa"] = bool(o["activa"])
+        if not propio:
+            o["importe"] = o["pendiente"] = None
+        if not ve_clientes(u):
+            o["cliente"] = None
+    res["obras"] = obras
+
+    # Agenda: lo próximo y lo hecho este mes. Un miembro, las citas que ve.
+    res["citas"] = None
+    if puede(u, "agenda"):
+        fc, pc = ("1=1", ()) if propio else ("x.usuario_id = ?", (u["id"],))
+        res["citas"] = {
+            "proximas": db.filas(f"""
+                SELECT x.id, x.titulo, x.tipo, x.inicio, x.fin, x.estado, o.titulo AS obra
+                FROM citas x LEFT JOIN obras o ON o.id = x.obra_id
+                WHERE x.profesional_id = ? AND x.inicio >= ? AND {VIVA} AND {fc}
+                ORDER BY x.inicio LIMIT 6""", (id_, _ahora()[:10], *pc)),
+            "mes": db.escalar(f"""SELECT COUNT(*) FROM citas x
+                                  WHERE x.profesional_id = ? AND {NO_CANCELADA}
+                                    AND substr(x.inicio, 1, 7) = ? AND {fc}""",
+                              (id_, hoy.strftime("%Y-%m"), *pc)) or 0,
+        }
+
+    res["partes"] = db.filas(f"""
+        SELECT t.id, t.fecha, t.concepto, t.segundos, o.titulo AS obra
+        FROM tiempos t LEFT JOIN obras o ON o.id = t.obra_id
+        WHERE t.profesional_id = ? AND {t_obra}
+        ORDER BY t.fecha DESC, t.id DESC LIMIT 8""", (id_, *po))
+    return res
+
+
+# ═══ Cliente: lo que se añade a su ficha ════════════════════════════════
+
+def agenda_de_cliente(u: dict, cliente_id: int) -> dict | None:
+    """Próximas citas del cliente y la última que hubo, para su ficha."""
+    if not puede(u, "agenda"):
+        return None
+    f, p = filtro_responsable(u, "x")
+    if not es_admin(u) and u.get("profesional_id"):
+        f, p = "(x.usuario_id = ? OR x.profesional_id = ?)", (u["id"], u["profesional_id"])
+    hoy = _ahora()[:10]
+    campos = "x.id, x.titulo, x.tipo, x.inicio, x.estado, o.titulo AS obra, pr.nombre AS profesional"
+    desde = """FROM citas x LEFT JOIN obras o ON o.id = x.obra_id
+               LEFT JOIN profesionales pr ON pr.id = x.profesional_id"""
+    return {
+        "proximas": db.filas(f"""SELECT {campos} {desde}
+            WHERE x.cliente_id = ? AND x.inicio >= ? AND {VIVA} AND {f}
+            ORDER BY x.inicio LIMIT 5""", (cliente_id, hoy, *p)),
+        "ultima": db.fila(f"""SELECT {campos} {desde}
+            WHERE x.cliente_id = ? AND x.inicio < ? AND {NO_CANCELADA} AND {f}
+            ORDER BY x.inicio DESC LIMIT 1""", (cliente_id, hoy, *p)),
+    }

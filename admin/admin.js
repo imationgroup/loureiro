@@ -652,7 +652,7 @@ var MODULOS = {
 
   clientes: {
     titulo: "Clientes", sub: "Quién te contrata", icono: ico.gente, recurso: "clientes",
-    filtroPropio: "clientes",
+    filtroPropio: "clientes", ficha: "ficha_cliente",
     // Botón para ir a casa del cliente. Solo sale si hay calle: con solo la
     // ciudad o la provincia, el navegador llevaría al centro del pueblo.
     acciones: [
@@ -693,7 +693,8 @@ var MODULOS = {
 
   profesionales: {
     titulo: "Profesionales", sub: "Tu cuadrilla, por oficio y zona", icono: ico.casco,
-    recurso: "profesionales",
+    recurso: "profesionales", ficha: "ficha_profesional",
+    acciones: [{ ico: "ojo", titulo: "Resumen del profesional", fn: function (f) { abrirFichaProfesional(f.id); } }],
     columnas: [
       { c: "nombre", t: "Nombre" },
       { c: "categoria", t: "Oficios", tipo: "tags" },
@@ -961,6 +962,10 @@ MODULOS.recomendaciones = { titulo: "Hojas de recomendaciones", menu: "Recomenda
 // La ficha de un cliente: no sale en el menú, se entra desde Clientes.
 MODULOS.ficha_cliente = { titulo: "Ficha de cliente", sub: "", icono: ico.gente, especial: "fichaCliente",
   permiso: "clientes" };
+// Igual, las de una obra y un profesional: se entra pinchando en su lista.
+MODULOS.ficha_obra = { titulo: "Obra", sub: "", icono: ico.obra, especial: "fichaObra", permiso: "obras" };
+MODULOS.ficha_profesional = { titulo: "Profesional", sub: "", icono: ico.casco, especial: "fichaProfesional",
+  permiso: "profesionales" };
 MODULOS.estatutos = { titulo: "Estatutos", sub: "Cómo funciona la empresa", icono: ico.normas, especial: "estatutos" };
 MODULOS.documentacion = { titulo: "Documentación", sub: "Informes y guías de trabajo, con el reglamento citado",
   icono: ico.manual, especial: "documentacion" };
@@ -1160,6 +1165,8 @@ function ir(k) {
   if (m.especial === "tareas") return verTareas();
   if (m.especial === "notas") return verNotas();
   if (m.especial === "fichaCliente") return verFichaCliente();
+  if (m.especial === "fichaObra") return verFichaObra();
+  if (m.especial === "fichaProfesional") return verFichaProfesional();
   if (m.especial === "listaEditable") return verListaEditable(k);
   if (m.especial === "origenes") return verOrigenes();
   if (m.especial === "documento") return verDocumentos(k);
@@ -1189,6 +1196,14 @@ function vistaDeHash() {
 function aplicarFiltroUrl(h) {
   var p = h.p;
   if (!h.filtrada) return;
+  // Las fichas solo llevan el id de lo que enseñan.
+  if (/^ficha_/.test(h.k)) {
+    if (Number(p.id)) {
+      FICHA[h.k] = Number(p.id);
+      if (h.k === "ficha_cliente") FICHA_ID = Number(p.id);
+    }
+    return;
+  }
   if (h.k === "notas") NOTAS_OBRA = p.obra || "";
   else {
     FILTRO[h.k] = { cliente: "", obra: "", por: "", estado: "" };
@@ -1224,6 +1239,8 @@ document.addEventListener("input", function (e) {
 window.addEventListener("hashchange", function () {
   var h = vistaDeHash();
   if (!MODULOS[h.k] || !puedeVer(h.k)) return;
+  // La ficha que ya se está viendo, con su mismo id: no hay nada que repintar.
+  if (h.k === vistaActual && /^ficha_/.test(h.k) && Number(h.p.id) === FICHA[h.k]) return;
   if (h.k !== vistaActual || h.filtrada) {
     aplicarFiltroUrl(h);
     ir(h.k);
@@ -1493,7 +1510,11 @@ function pintarFilas(clave, filas) {
   h += '<th class="num">Acciones</th></tr></thead><tbody>';
   filas.forEach(function (f) {
     h += "<tr>";
-    cols.forEach(function (c) { h += "<td" + (c.num ? ' class="num"' : "") + ">" + celda(c, f) + "</td>"; });
+    cols.forEach(function (c, i) {
+      // La primera columna (el nombre) lleva a la ficha, si el módulo la tiene.
+      var v = celda(c, f);
+      h += "<td" + (c.num ? ' class="num"' : "") + ">" + (i === 0 && m.ficha ? enlaceFicha(m.ficha, f.id, v) : v) + "</td>";
+    });
     h += '<td class="acciones">' +
          accionesDe(m).map(function (a, i) {
            return a.oculta && a.oculta(f) ? ""
@@ -1506,6 +1527,7 @@ function pintarFilas(clave, filas) {
          "</td></tr>";
   });
   caja.innerHTML = h + "</tbody></table>";
+  activarEnlacesFicha(caja);
 
   $$("[data-editar]", caja).forEach(function (b) {
     b.addEventListener("click", function () {
@@ -2531,7 +2553,7 @@ function verDashboard() {
     h += '<div class="tarjeta"><h3>Últimas obras <span>margen ' + etiquetaIva() + "</span></h3>" + (d.obras_recientes.length
       ? '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' + d.obras_recientes.map(function (o) {
           var m2 = (o.importe_venta || 0) - (o.costes || 0);
-          return "<tr><td><b>" + esc(o.titulo) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
+          return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
                  lugarObra(o) + "</div></td>" +
                  '<td><span class="tag">' + esc(o.estado) + "</span></td>" +
                  '<td class="num" style="color:' + (m2 >= 0 ? "var(--verde)" : "var(--rojo)") + '">' + eur(m2) + "</td></tr>";
@@ -2558,6 +2580,7 @@ function verDashboard() {
     }
 
     $("#vista").innerHTML = h;
+    activarEnlacesFicha($("#vista"));
   }).catch(error);
 }
 
@@ -2733,7 +2756,7 @@ function verObras() {
       function fila(o) {
         var margen = (o.importe_venta || 0) - (o.costes || 0);
         var pct = o.importe_venta ? Math.round(margen / o.importe_venta * 100) : null;
-        return "<tr><td><b>" + esc(o.titulo) + "</b>" +
+        return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" +
              (o.codigo ? '<div style="font-size:.78rem;color:var(--muted-2)">' + esc(o.codigo) + "</div>" : "") +
              "</td>" + (veClientes() ? "<td>" + (esc(o.cliente) || "—") + "</td>" : "") +
              (esAdmin() ? "<td>" + (esc(nombreDe("equipo", o.usuario_id)) || "—") + "</td>" : "") +
@@ -2761,7 +2784,8 @@ function verObras() {
              '</td><td class="num">' + enlaceObra("facturas", o.id, eur(o.facturado), "Ver las facturas de esta obra") + "</td>" +
              '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"><b>' + eur(margen) + "</b>" +
              (pct !== null ? '<div style="font-size:.76rem;color:var(--muted)">' + pct + "%</div>" : "") + "</td>" +
-             '<td class="acciones"><button data-editar="' + o.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
+             '<td class="acciones"><button data-ver="' + o.id + '" title="Resumen de la obra">' + svg(ico.ojo) + "</button>" +
+             '<button data-editar="' + o.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
              '<button class="borrar" data-borrar="' + o.id + '" title="Borrar">' + svg(ico.papelera) + "</button></td></tr>";
       }
 
@@ -2812,6 +2836,10 @@ function verObras() {
         $$("[data-equipo]", caja).forEach(function (b) {
           b.addEventListener("click", function () { verEquipo(b.dataset.equipo); });
         });
+        $$("[data-ver]", caja).forEach(function (b) {
+          b.addEventListener("click", function () { abrirFichaObra(b.dataset.ver); });
+        });
+        activarEnlacesFicha(caja);
         $$("[data-notas]", caja).forEach(function (b) {
           b.addEventListener("click", function () { notasDeObra(b.dataset.notas); });
         });
@@ -2857,7 +2885,7 @@ function verEquipo(obraId) {
         '<button class="btn btn--fant" id="eq-cerrar">Cerrar</button>' +
         (libres.length ? '<button class="btn btn--amber" id="eq-add">Asignar</button>' : ""));
 
-      $("#eq-cerrar").addEventListener("click", function () { cerrarModal(); ir("obras"); });
+      $("#eq-cerrar").addEventListener("click", function () { cerrarModal(); ir(VOLVER || "obras"); });
       $$("[data-quitar]").forEach(function (b) {
         b.addEventListener("click", function () {
           api("/api/admin/obras/" + obraId + "/profesionales/" + b.dataset.quitar, { metodo: "DELETE" })
@@ -3181,7 +3209,7 @@ var FICHA_ID = null;
 try { FICHA_ID = Number(sessionStorage.getItem("loureiro_ficha")) || null; } catch (e) {}
 
 function abrirFicha(id) {
-  FICHA_ID = Number(id);
+  FICHA_ID = FICHA.ficha_cliente = Number(id);
   try { sessionStorage.setItem("loureiro_ficha", String(FICHA_ID)); } catch (e) {}
   ir("ficha_cliente");
 }
@@ -3215,11 +3243,14 @@ function direccionCompleta(c) {
 }
 
 function verFichaCliente() {
+  FICHA_ID = idFicha("ficha_cliente") || FICHA_ID;
   if (!FICHA_ID) return ir("clientes");
+  FICHA.ficha_cliente = FICHA_ID;
   Promise.all([api("/api/admin/clientes/" + FICHA_ID + "/ficha"), cargarRef("clientes"), cargarRef("obras"),
                puedeVer("obras") ? cargarRef("listas/obra-estados") : null, esAdmin() ? cargarRef("equipo") : null])
     .then(function (res) {
       var d = res[0], c = d.cliente;
+      actualizarUrl({ id: c.id });
       $("#vista-titulo").textContent = nombreCliente(c);
       $("#vista-sub").textContent = ["Ficha de cliente", c.nif, c.ciudad].filter(Boolean).join(" · ");
 
@@ -3236,12 +3267,40 @@ function verFichaCliente() {
       $("#vista-acciones").innerHTML = '<div class="fc-acciones">' + acc + "</div>";
 
       var h = "";
-      // Números.
       var obras = d.obras || [], presus = d.presupuestos || [];
       var presupuestado = presus.filter(function (p) { return p.estado !== "cancelado"; })
         .reduce(function (a, p) { return a + (p.total || 0); }, 0);
+      var estados = res[3] || [];
+      var esActiva = function (o) { return estados.some(function (e) { return e.activa && e.nombre === o.estado; }); };
+      var activas = obras.filter(esActiva);
+
+      // Avisos: lo que hay que mirar con este cliente.
+      var al = [], hoy = isoDia(new Date());
+      if (d.cuentas && d.cuentas.pendiente > 0) {
+        var vencidas = (d.facturas || []).filter(function (x) { return x.estado === "emitida" && x.vencimiento && x.vencimiento < hoy; });
+        al.push({ c: vencidas.length ? "rojo" : "amber", i: "recibo", t: "Debe <b>" + eur(d.cuentas.pendiente) + "</b>" +
+                  (vencidas.length ? " · " + plural(vencidas.length, "factura vencida", "facturas vencidas") : "") });
+      }
+      var enviados = presus.filter(function (p) { return p.estado === "enviado" && !p.firmado_el; });
+      if (enviados.length) {
+        al.push({ c: "amber", i: "doc", t: plural(enviados.length, "presupuesto", "presupuestos") + " sin respuesta: <b>" +
+                  eur(enviados.reduce(function (a, p) { return a + (p.total || 0); }, 0)) + "</b>" });
+      }
+      if (activas.length) al.push({ c: "azul", i: "obra", t: plural(activas.length, "obra en marcha", "obras en marcha") });
+      if (d.citas && d.citas.proximas.length) {
+        var pc = d.citas.proximas[0];
+        al.push({ c: "azul", i: "calendario", t: "Próxima cita: <b>" + esc(fecha(pc.inicio)) + " " + esc(horaDe(pc.inicio)) + "</b> · " + esc(pc.titulo) });
+      }
+      var terminadas = obras.filter(function (o) { return o.fecha_fin_real || /termin/i.test(o.estado || ""); });
+      if (terminadas.length && !c.resena_pedida && telefonoWhatsApp(c.telefono)) {
+        al.push({ c: "amber", i: "estrella", t: "Tiene obras terminadas y no se le ha pedido reseña" });
+      }
+      if (!c.telefono && !c.email) al.push({ c: "amber", t: "Sin teléfono ni correo en la ficha" });
+      h += alertasFicha(al, "Al día: no debe nada ni hay nada pendiente");
+
+      // Números.
       h += '<div class="metricas">';
-      if (d.obras) h += metrica(String(obras.length), obras.length === 1 ? "Obra" : "Obras", "");
+      if (d.obras) h += metrica(activas.length + " / " + obras.length, "Obras en marcha / en total", "");
       if (d.presupuestos) h += metrica(eur(presupuestado), "Presupuestado (" + presus.length + ")", "metrica--azul");
       if (d.cuentas) {
         h += metrica(eur(d.cuentas.facturado), "Facturado", "") +
@@ -3272,6 +3331,14 @@ function verFichaCliente() {
             encodeURIComponent(dir + ", España") + '&z=15&output=embed"></iframe>'
           : '<div class="vacia">Sin dirección en la ficha.</div>') +
         "</div></div>";
+
+      // Agenda: lo próximo con este cliente y la última vez que se le vio.
+      if (d.citas) {
+        h += '<div class="tarjeta fc-bloque"><h3>Agenda <span>' + plural(d.citas.proximas.length, "próxima", "próximas") + "</span></h3>" +
+          citasFicha(d.citas.proximas) +
+          (d.citas.ultima ? '<div class="fx-ultima">Última: ' + esc(fecha(d.citas.ultima.inicio)) + " · " + esc(d.citas.ultima.titulo) +
+            (d.citas.ultima.obra ? " · " + esc(d.citas.ultima.obra) : "") + "</div>" : "") + "</div>";
+      }
 
       // Obras.
       if (d.obras) {
@@ -3336,12 +3403,9 @@ function verFichaCliente() {
       if ($("#fc-resena")) $("#fc-resena").addEventListener("click", function () {
         pedirResena(c, function () { ir("ficha_cliente"); });
       });
+      // Una obra abre su resumen (y desde ahí se edita).
       $$("[data-obra]").forEach(function (tr) {
-        tr.addEventListener("click", desdeFicha(function () {
-          api("/api/admin/obras").then(function (todas) {
-            abrirFormulario("obras", todas.filter(function (x) { return String(x.id) === tr.dataset.obra; })[0]);
-          });
-        }));
+        tr.addEventListener("click", function () { abrirFichaObra(tr.dataset.obra); });
       });
       $$("[data-doc]").forEach(function (tr) {
         tr.addEventListener("click", desdeFicha(function () {
@@ -3372,6 +3436,394 @@ function verFichaCliente() {
           filas.join("") + "</tbody></table></div>"
         : '<div class="vacia">Nada todavía.</div>') + "</div>";
   }
+}
+
+/* ── Fichas de obra y de profesional ──────────────────────────────────── */
+// Al pinchar una obra o un profesional se abre su resumen, como el Panel pero
+// de esa obra o esa persona. El id va en la URL (#ficha_obra?id=12): F5,
+// Ctrl+clic y un marcador abren la misma ficha.
+var FICHA = { ficha_obra: null, ficha_profesional: null, ficha_cliente: null };
+
+function abrirFichaObra(id) { FICHA.ficha_obra = Number(id); ir("ficha_obra"); }
+function abrirFichaProfesional(id) { FICHA.ficha_profesional = Number(id); ir("ficha_profesional"); }
+function idFicha(k) {
+  var h = vistaDeHash();
+  return FICHA[k] || (h.k === k ? Number(h.p.id) || null : null);
+}
+
+// Enlace a una ficha: un clic normal cambia de vista aquí mismo; Ctrl+clic o
+// el botón central la abren en otra pestaña, como cualquier enlace.
+function enlaceFicha(vista, id, html) {
+  return '<a class="enlace-ficha" href="#' + vista + "?id=" + id + '" data-ficha="' + vista + ":" + id + '">' + html + "</a>";
+}
+function activarEnlacesFicha(caja) {
+  $$("[data-ficha]", caja || document).forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var p = a.dataset.ficha.split(":");
+      if (p[0] === "ficha_obra") abrirFichaObra(p[1]);
+      else if (p[0] === "ficha_profesional") abrirFichaProfesional(p[1]);
+      else if (p[0] === "ficha_cliente") abrirFicha(p[1]);
+    });
+  });
+}
+
+// Avisos de la cabecera: lo que hay que mirar de un vistazo. Si no hay nada,
+// un «todo en orden» para que no parezca que falta algo.
+function alertasFicha(lista, bien) {
+  if (!lista.length) lista = [{ c: "verde", t: bien || "Todo en orden" }];
+  return '<div class="fx-alertas">' + lista.map(function (a) {
+    return '<span class="fx-alerta fx-alerta--' + a.c + '">' + svg(ico[a.i || (a.c === "verde" ? "ok" : "campana")]) +
+           "<span>" + a.t + "</span></span>";
+  }).join("") + "</div>";
+}
+
+// Una barra de avance con su cifra: «Gastado del presupuesto · 62 %».
+function barraFicha(titulo, valor, total, detalle, clase) {
+  var pct = total > 0 ? valor / total * 100 : 0;
+  var cls = clase || (pct > 100 ? "rojo" : pct >= 85 ? "amber" : "verde");
+  return '<div class="fx-barra"><div class="fx-barra__cab"><span>' + esc(titulo) + "</span><b>" +
+         (total > 0 ? Math.round(pct) + " %" : "—") + "</b></div>" +
+         '<div class="fx-barra__pista"><i class="fx-' + cls + '" style="width:' + Math.min(100, Math.max(pct ? 1.5 : 0, pct)) + '%"></i></div>' +
+         "<small>" + detalle + "</small></div>";
+}
+
+function diasEntre(a, b) {
+  var x = new Date(String(a).slice(0, 10) + "T00:00:00"), y = new Date(String(b).slice(0, 10) + "T00:00:00");
+  return Math.round((y - x) / 86400000);
+}
+function plural(n, uno, varios) { return n + " " + (n === 1 ? uno : varios); }
+
+// Citas en lista corta: el día en una pastilla y el resto al lado.
+function citasFicha(citas, conObra) {
+  if (!citas || !citas.length) return '<div class="vacia">Nada en la agenda.</div>';
+  return '<div class="fx-citas">' + citas.map(function (c) {
+    var dia = String(c.inicio).slice(0, 10).split("-");
+    return '<div class="fx-cita ' + claseTipo(c.tipo) + '"><span class="fx-cita__dia"><b>' + Number(dia[2]) + "</b>" +
+      esc(MESES[Number(dia[1]) - 1].slice(0, 3)) + '</span><span class="fx-cita__txt"><b>' + esc(c.titulo) + "</b><small>" +
+      esc([nombreTipo(c.tipo), horaDe(c.inicio), conObra ? c.obra : c.profesional].filter(Boolean).join(" · ")) +
+      "</small></span></div>";
+  }).join("") + "</div>";
+}
+
+function fichaFallida(volver, texto) {
+  return function (e) {
+    $("#vista-acciones").innerHTML = "";
+    $("#vista").innerHTML = '<div class="tabla-caja"><div class="vacia">' + esc(e.message || texto) +
+      '<div style="margin-top:14px"><button class="btn btn--fant" id="fx-volver">← Volver</button></div></div></div>';
+    $("#fx-volver").addEventListener("click", function () { ir(volver); });
+  };
+}
+
+function dt(t, v) { return v ? "<dt>" + esc(t) + "</dt><dd>" + v + "</dd>" : ""; }
+
+/* Obra */
+function verFichaObra() {
+  var id = idFicha("ficha_obra");
+  if (!id) return ir("obras");
+  FICHA.ficha_obra = id;
+  Promise.all([api("/api/admin/obras/" + id + "/resumen"), cargarRef("listas/obra-estados"),
+               esAdmin() ? cargarRef("equipo") : null])
+    .then(function (res) {
+      var d = res[0], o = d.obra, din = d.dinero, hoy = isoDia(new Date());
+      actualizarUrl({ id: id });
+      $("#vista-titulo").textContent = o.titulo;
+      $("#vista-sub").textContent = ["Obra", o.codigo, veClientes() ? o.cliente : "", o.ciudad].filter(Boolean).join(" · ");
+
+      var acc = '<button class="btn btn--fant" id="fo-volver">← Obras</button>' +
+        '<button class="btn btn--fant" id="fo-editar">' + svg(ico.lapiz) + "Editar</button>" +
+        '<button class="btn btn--fant" id="fo-equipo">' + svg(ico.equipo) + "Profesionales</button>";
+      if (puedeVer("notas")) acc += '<button class="btn btn--fant" id="fo-nota">' + svg(ico.nota) + "Nota</button>";
+      if (puedeVer("tiempos")) acc += '<button class="btn btn--fant" id="fo-parte">' + svg(ico.reloj) + "Parte</button>";
+      acc += '<button class="btn btn--amber" id="fo-gasto">' + svg(ico.euro) + "Gasto</button>";
+      $("#vista-acciones").innerHTML = '<div class="fc-acciones">' + acc + "</div>";
+
+      var margen = din.venta - din.gastos;
+      var pctGasto = din.venta ? Math.round(din.gastos / din.venta * 100) : null;
+      var conFacturas = d.facturas !== null;
+      var asignados = d.equipo.filter(function (e) { return e.asignado; });
+
+      // Avisos.
+      var al = [];
+      if (margen < 0) al.push({ c: "rojo", t: "Pierde dinero: los gastos pasan de lo presupuestado en <b>" + eur(-margen) + "</b>" });
+      else if (o.activa && pctGasto !== null && pctGasto >= 85) al.push({ c: "amber", t: "Gastado el <b>" + pctGasto + " %</b> de lo presupuestado" });
+      if (!din.venta) al.push({ c: "amber", t: "Sin importe presupuestado: no se puede saber el margen" });
+      if (conFacturas && din.vencido > 0) al.push({ c: "rojo", i: "recibo", t: "Facturas vencidas sin cobrar: <b>" + eur(din.vencido) + "</b>" });
+      else if (conFacturas && !o.activa && din.por_cobrar > 0) al.push({ c: "amber", i: "recibo", t: "Queda por cobrar <b>" + eur(din.por_cobrar) + "</b>" });
+      if (o.activa && o.fecha_fin_prevista && !o.fecha_fin_real && o.fecha_fin_prevista < hoy) {
+        al.push({ c: "rojo", i: "reloj", t: "Fin previsto superado hace <b>" + plural(diasEntre(o.fecha_fin_prevista, hoy), "día", "días") + "</b>" });
+      }
+      if (o.activa && !asignados.length) al.push({ c: "amber", i: "equipo", t: "No hay ningún profesional asignado" });
+      if (o.activa && d.citas && !d.citas.proximas.length) al.push({ c: "azul", i: "calendario", t: "Sin citas próximas en la agenda" });
+      d.tareas.forEach(function (t) { al.push({ c: "amber", i: "ok", t: "Tarea pendiente: " + esc(t.titulo) }); });
+      if (din.por_pagar > 0) al.push({ c: "azul", i: "euro", t: "Por pagar de esta obra: <b>" + eur(din.por_pagar) + "</b>" });
+      var h = alertasFicha(al, o.activa ? "La obra va bien: nada pendiente que mirar" : "Nada pendiente en esta obra");
+
+      // Números.
+      h += '<div class="metricas">' +
+        metrica(eur(din.venta), "Presupuestado · " + etiquetaIva(), "metrica--azul") +
+        metrica(eur(din.gastos), "Gastos · " + (pctGasto !== null ? pctGasto + " % de lo presupuestado" : etiquetaIva()), "metrica--rojo") +
+        metrica(eur(margen), "Margen" + (din.venta ? " · " + Math.round(margen / din.venta * 100) + " %" : ""),
+                margen >= 0 ? "metrica--verde" : "metrica--rojo") +
+        (conFacturas ? metrica(eur(din.por_cobrar), "Por cobrar · con IVA", din.vencido > 0 ? "metrica--rojo" : din.por_cobrar > 0 ? "" : "metrica--verde") : "") +
+        metrica(duracion(d.horas.segundos), "Horas · " + plural(d.horas.partes, "parte", "partes") + " en " + plural(d.horas.dias, "día", "días"), "") +
+        "</div>";
+
+      // Dinero.
+      var maxCat = Math.max.apply(null, d.gastos_categoria.map(function (g) { return g.importe || 0; }).concat([1]));
+      var cobrable = (din.cobrado || 0) + (din.por_cobrar || 0);
+      h += '<div class="paneles"><div class="tarjeta"><h3>Dinero <span>' + etiquetaIva() + "</span></h3>" +
+        barraFicha("Gastado de lo presupuestado", din.gastos, din.venta,
+                   eur(din.gastos) + " de " + eur(din.venta) + (margen >= 0 ? " · quedan " + eur(margen) : " · " + eur(-margen) + " de más")) +
+        (conFacturas
+          ? barraFicha("Facturado", din.facturado, din.venta, eur(din.facturado) + " de " + eur(din.venta), "azul") +
+            barraFicha("Cobrado de lo facturado", din.cobrado, cobrable,
+                       eur(din.cobrado) + " de " + eur(cobrable) + " con IVA" + (din.vencido > 0 ? " · <b class='fx-txt-rojo'>" + eur(din.vencido) + " vencido</b>" : ""),
+                       din.vencido > 0 ? "rojo" : "verde")
+          : "") +
+        (d.gastos_categoria.length
+          ? '<div class="fx-sub-tit">Gastos por categoría</div><div class="fx-cats">' + d.gastos_categoria.map(function (g) {
+              var cat = String(g.categoria || "");
+              return '<div class="fx-cat"><span>' + esc(cat.charAt(0).toUpperCase() + cat.slice(1)) + "</span>" +
+                '<div class="fx-cat__pista"><i style="width:' + Math.max(2, (g.importe || 0) / maxCat * 100) + '%"></i></div>' +
+                "<b>" + eur(g.importe) + "</b></div>";
+            }).join("") + "</div>"
+          : '<div class="vacia" style="padding:14px 0 0">Todavía no hay gastos.</div>') +
+        "</div>";
+
+      // Plazo y datos.
+      var plazo = "";
+      if (o.fecha_inicio && (o.fecha_fin_prevista || o.fecha_fin_real)) {
+        var fin = o.fecha_fin_real || o.fecha_fin_prevista;
+        var total = Math.max(1, diasEntre(o.fecha_inicio, o.fecha_fin_prevista || fin));
+        var hecho = o.fecha_fin_real ? diasEntre(o.fecha_inicio, o.fecha_fin_real) : diasEntre(o.fecha_inicio, hoy);
+        var texto;
+        if (o.fecha_fin_real) {
+          var desvio = o.fecha_fin_prevista ? diasEntre(o.fecha_fin_prevista, o.fecha_fin_real) : 0;
+          texto = "Terminada el " + fecha(o.fecha_fin_real) + (o.fecha_fin_prevista
+            ? (desvio > 0 ? " · " + plural(desvio, "día", "días") + " tarde" : desvio < 0 ? " · " + plural(-desvio, "día", "días") + " antes" : " · en plazo")
+            : "");
+        } else if (hecho < 0) texto = "Empieza en " + plural(-hecho, "día", "días");
+        else if (hoy > o.fecha_fin_prevista) texto = plural(diasEntre(o.fecha_fin_prevista, hoy), "día", "días") + " de retraso";
+        else texto = "Día " + hecho + " de " + total + " · quedan " + plural(diasEntre(hoy, o.fecha_fin_prevista), "día", "días");
+        plazo = barraFicha("Plazo", Math.max(0, hecho), total, esc(fecha(o.fecha_inicio)) + " → " + esc(fecha(o.fecha_fin_prevista || fin)) + " · " + esc(texto),
+                           o.fecha_fin_real ? "verde" : hecho > total ? "rojo" : hecho / total >= .85 ? "amber" : "azul");
+      }
+      var pres = (d.presupuestos || []).filter(function (p) { return p.id === o.presupuesto_id; })[0];
+      var dir = direccionCompleta(o);
+      h += '<div class="tarjeta"><h3>Estado <span class="tag ' + claseEstadoObra(o.estado, res[1]) + '">' + esc(o.estado) + "</span></h3>" +
+        plazo + '<dl class="fc-dl" style="margin-top:' + (plazo ? "16px" : "0") + '">' +
+        (veClientes() && o.cliente
+          ? dt("Cliente", (puedeVer("clientes") && o.cliente_id ? enlaceFicha("ficha_cliente", o.cliente_id, esc(o.cliente)) : esc(o.cliente)) +
+               (o.cliente_telefono ? ' · <a href="tel:' + esc(o.cliente_telefono.replace(/\s/g, "")) + '">' + esc(o.cliente_telefono) + "</a>" : ""))
+          : "") +
+        dt("Dirección", dir ? esc(dir) + ' · <a href="#" id="fo-ruta">Cómo llegar</a>' : "") +
+        dt("Presupuesto", pres ? esc(pres.numero || "#" + pres.id) + ' <span class="tag ' + claseEstadoDoc(pres.estado) + '">' +
+           esc(pres.firmado_el ? "firmado" : pres.estado) + "</span>" : "") +
+        dt("Inicio", esc(fecha(o.fecha_inicio))) +
+        dt("Fin previsto", esc(fecha(o.fecha_fin_prevista))) +
+        dt("Fin real", esc(fecha(o.fecha_fin_real))) +
+        (esAdmin() ? dt("Responsable", esc(nombreDe("equipo", o.usuario_id))) : "") +
+        dt("Alta", esc(fecha(o.creado))) +
+        "</dl>" + (o.notas ? '<div class="fc-notas-ficha">' + textoRico(o.notas) + "</div>" : "") + "</div></div>";
+
+      // Equipo y agenda.
+      h += '<div class="paneles fc-bloque"><div class="tarjeta"><h3>Quién trabaja <span>' +
+        plural(asignados.length, "asignado", "asignados") + "</span></h3>" +
+        (d.equipo.length
+          ? '<div class="tabla-scroll"><table class="tabla-corta"><thead><tr><th>Profesional</th><th class="num">Horas</th>' +
+            '<th class="num">Coste</th></tr></thead><tbody>' +
+            d.equipo.map(function (e) {
+              return "<tr><td><b>" + (puedeVer("profesionales") ? enlaceFicha("ficha_profesional", e.profesional_id, esc(e.nombre)) : esc(e.nombre)) +
+                "</b>" + (e.asignado ? "" : ' <span class="tag">no asignado</span>') +
+                '<div class="fc-sub">' + esc([e.rol || e.categoria, e.ultimo ? "último parte " + fecha(e.ultimo) : ""]
+                  .filter(Boolean).join(" · ")) + "</div></td>" +
+                '<td class="num">' + esc(duracion(e.segundos)) + '</td><td class="num">' + eur(e.importe) + "</td></tr>";
+            }).join("") + "</tbody></table></div>"
+          : '<div class="vacia">Nadie todavía. Pulsa «Profesionales» arriba para asignar.</div>') + "</div>";
+      if (d.citas) {
+        h += '<div class="tarjeta"><h3>Agenda <span>' + plural(d.citas.proximas.length, "próxima", "próximas") + "</span></h3>" +
+          citasFicha(d.citas.proximas) +
+          (d.citas.ultima ? '<div class="fx-ultima">Última: ' + esc(fecha(d.citas.ultima.inicio)) + " · " + esc(d.citas.ultima.titulo) + "</div>" : "") +
+          "</div>";
+      }
+      h += "</div>";
+
+      // Actividad y documentos.
+      var icoAct = { gasto: "euro", parte: "reloj", factura: "recibo", nota: "nota" };
+      h += '<div class="paneles fc-bloque"><div class="tarjeta"><h3>Lo último</h3>' +
+        (d.actividad.length
+          ? '<ul class="fx-linea">' + d.actividad.map(function (a) {
+              return '<li class="fx-linea--' + a.tipo + '">' + svg(ico[icoAct[a.tipo]]) + "<div><b>" + esc(a.texto) + "</b><small>" +
+                esc([fecha(a.fecha), a.detalle].filter(Boolean).join(" · ")) + "</small></div><span>" +
+                (a.segundos !== undefined ? esc(duracion(a.segundos)) : a.importe !== undefined ? eur(a.importe) : "") + "</span></li>";
+            }).join("") + "</ul>"
+          : '<div class="vacia">Todavía no ha pasado nada en esta obra.</div>') + "</div>";
+      var docs = [];
+      (d.presupuestos || []).forEach(function (p) { docs.push(["presupuestos", "Presupuesto", p]); });
+      (d.facturas || []).forEach(function (f) { docs.push(["facturas", "Factura", f]); });
+      if (d.presupuestos || d.facturas) {
+        h += '<div class="tarjeta"><h3>Presupuestos y facturas <span>con IVA</span></h3>' +
+          (docs.length
+            ? '<div class="tabla-scroll"><table class="tabla-corta fc-tabla"><tbody>' + docs.map(function (x) {
+                return '<tr data-doc="' + x[0] + ":" + x[2].id + '"><td><b>' + esc(x[1]) + " " + (esc(x[2].numero) || "#" + x[2].id) + "</b>" +
+                  '<div class="fc-sub">' + esc(fecha(x[2].fecha)) + "</div></td>" +
+                  '<td><span class="tag ' + claseEstadoDoc(x[2].estado) + '">' + esc(x[2].estado) + "</span></td>" +
+                  '<td class="num"><b>' + eur(x[2].total) + "</b></td></tr>";
+              }).join("") + "</tbody></table></div>"
+            : '<div class="vacia">Ninguno todavía.</div>') + "</div>";
+      }
+      h += "</div>";
+
+      // Notas.
+      if (d.notas && d.notas.length) {
+        h += '<div class="tarjeta fc-bloque"><h3>Notas <a href="#notas?obra=' + id + '" id="fo-notas" class="fx-mas">Ver todas</a></h3>' +
+          '<div class="notas">' + d.notas.map(function (n) {
+            return '<div class="nota"><span class="nota__cab"><small>' + esc(fecha(n.cuando)) + "</small></span>" +
+              (n.titulo ? "<b>" + esc(n.titulo) + "</b>" : "") + '<span class="nota__txt">' + textoRico(n.contenido) + "</span>" +
+              (n.n_fotos ? '<small class="fc-sub">' + plural(n.n_fotos, "foto", "fotos") + "</small>" : "") + "</div>";
+          }).join("") + "</div></div>";
+      }
+
+      $("#vista").innerHTML = h;
+      activarEnlacesFicha($("#vista"));
+
+      var deFicha = function (fn) { return function () { VOLVER = "ficha_obra"; fn.apply(null, arguments); }; };
+      $("#fo-volver").addEventListener("click", function () { ir("obras"); });
+      $("#fo-editar").addEventListener("click", deFicha(function () {
+        api("/api/admin/obras").then(function (todas) {
+          abrirFormulario("obras", todas.filter(function (x) { return x.id === o.id; })[0]);
+        });
+      }));
+      $("#fo-equipo").addEventListener("click", deFicha(function () { verEquipo(o.id); }));
+      if ($("#fo-nota")) $("#fo-nota").addEventListener("click", deFicha(function () {
+        abrirFormulario("notas", null, { obra_id: o.id });
+      }));
+      if ($("#fo-parte")) $("#fo-parte").addEventListener("click", deFicha(function () {
+        abrirFormulario("tiempos", null, { obra_id: o.id });
+      }));
+      $("#fo-gasto").addEventListener("click", deFicha(function () { abrirFormulario("costes", null, { obra_id: o.id }); }));
+      if ($("#fo-ruta")) $("#fo-ruta").addEventListener("click", function (e) { e.preventDefault(); abrirMaps(o); });
+      if ($("#fo-notas")) $("#fo-notas").addEventListener("click", function (e) {
+        if (e.ctrlKey || e.metaKey || e.button !== 0) return;
+        e.preventDefault(); notasDeObra(o.id);
+      });
+      $$("[data-doc]").forEach(function (tr) {
+        tr.addEventListener("click", deFicha(function () {
+          var p = tr.dataset.doc.split(":");
+          if (puedeVer(p[0])) editarDocumento(p[0], p[1]);
+        }));
+      });
+    }).catch(fichaFallida("obras", "No se pudo abrir la obra."));
+}
+
+/* Profesional */
+function verFichaProfesional() {
+  var id = idFicha("ficha_profesional");
+  if (!id) return ir("profesionales");
+  FICHA.ficha_profesional = id;
+  Promise.all([api("/api/admin/profesionales/" + id + "/resumen"), cargarRef("listas/obra-estados")])
+    .then(function (res) {
+      var d = res[0], p = d.profesional, din = d.dinero, hoy = isoDia(new Date());
+      actualizarUrl({ id: id });
+      $("#vista-titulo").textContent = p.nombre;
+      $("#vista-sub").textContent = [String(p.categoria || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean).join(", "),
+        p.activo ? (p.autonomo ? "Autónomo" : "En plantilla") : "De baja"].filter(Boolean).join(" · ");
+
+      var tel = String(p.telefono || "").replace(/\s/g, ""), wa = telefonoWhatsApp(p.telefono);
+      $("#vista-acciones").innerHTML = '<div class="fc-acciones">' +
+        '<button class="btn btn--fant" id="fp-volver">← Profesionales</button>' +
+        '<button class="btn btn--fant" id="fp-editar">' + svg(ico.lapiz) + "Editar</button>" +
+        (tel ? '<a class="btn btn--fant" href="tel:' + esc(tel) + '">Llamar</a>' : "") +
+        (wa ? '<a class="btn btn--fant" href="https://wa.me/' + wa + '" target="_blank" rel="noopener">' + svg(ico.whatsapp) + "WhatsApp</a>" : "") +
+        "</div>";
+
+      var activas = d.obras.filter(function (o) { return o.activa; });
+      var al = [];
+      if (!p.activo) al.push({ c: "rojo", t: "Está de baja: no sale para asignar a obras nuevas" });
+      if (din && din.pendiente > 0) al.push({ c: "amber", i: "euro", t: "Se le deben <b>" + eur(din.pendiente) + "</b> (con IVA)" });
+      if (activas.length && (!d.horas.ultimo || diasEntre(d.horas.ultimo, hoy) > 14)) {
+        al.push({ c: "azul", i: "reloj", t: d.horas.ultimo
+          ? "Sin partes desde hace " + plural(diasEntre(d.horas.ultimo, hoy), "día", "días") + ", con obras activas"
+          : "Tiene obras activas y ningún parte de horas" });
+      }
+      if (p.activo && !activas.length) al.push({ c: "azul", i: "obra", t: "Ahora mismo no está en ninguna obra activa" });
+      if (!p.tarifa_hora) al.push({ c: "amber", t: "Sin tarifa por hora: sus partes no generan gasto de mano de obra" });
+      var h = alertasFicha(al, "Todo en orden");
+
+      h += '<div class="metricas">' +
+        metrica(String(activas.length), activas.length === 1 ? "Obra activa" : "Obras activas", "metrica--azul") +
+        metrica(duracion(d.horas.mes), "Horas este mes", "") +
+        metrica(duracion(d.horas.anio), "Horas este año", "") +
+        (din ? metrica(eur(din.ganado_anio), "Ganado este año · " + etiquetaIva(), "metrica--verde") +
+               metrica(eur(din.pendiente), "Pendiente de pagarle · con IVA", din.pendiente > 0 ? "metrica--rojo" : "metrica--verde") : "") +
+        (d.citas ? metrica(String(d.citas.mes), "Citas este mes", "") : "") +
+        "</div>";
+
+      // Gráfico de horas de los últimos 12 meses.
+      var ev = d.evolucion, mesHoy = hoy.slice(0, 7);
+      var tope = Math.max.apply(null, ev.map(function (m) { return m.segundos || 0; }).concat([1]));
+      h += '<div class="paneles paneles--3"><div class="tarjeta"><h3>Horas por mes <span>últimos 12 meses</span></h3><div class="grafico">' +
+        ev.map(function (m) {
+          return '<div class="barra-col"><div class="barra-par">' +
+            '<div class="barra barra--in" style="height:' + (m.segundos ? Math.max(3, m.segundos / tope * 100) : 0) + '%" title="' +
+            esc(duracion(m.segundos) + (m.ganado !== null ? " · " + eur(m.ganado) : "")) + '"></div></div><small' +
+            (m.mes === mesHoy ? ' class="is-on"' : "") + ">" + esc(m.mes.slice(5) + "/" + m.mes.slice(2, 4)) + "</small></div>";
+        }).join("") + "</div></div>";
+
+      h += '<div class="tarjeta"><h3>Datos</h3><dl class="fc-dl">' +
+        dt("Teléfono", p.telefono ? '<a href="tel:' + esc(tel) + '">' + esc(p.telefono) + "</a>" : "") +
+        dt("Email", p.email ? '<a href="mailto:' + esc(p.email) + '">' + esc(p.email) + "</a>" : "") +
+        dt("NIF", esc(p.nif)) +
+        dt("Tarifa", p.tarifa_hora ? esc(eur(p.tarifa_hora)) + " / hora" : "") +
+        dt("Opera en", esc([p.ciudades, p.provincia].filter(Boolean).join(" · "))) +
+        dt("Horas en total", esc(duracion(d.horas.total))) +
+        dt("Último parte", esc(fecha(d.horas.ultimo))) +
+        (din ? dt("Ganado en total", esc(eur(din.ganado_total))) + dt("Pagado", esc(eur(din.pagado))) : "") +
+        dt("Alta", esc(fecha(p.creado))) +
+        "</dl>" + (p.notas ? '<div class="fc-notas-ficha">' + textoRico(p.notas) + "</div>" : "") + "</div></div>";
+
+      // Obras.
+      h += '<div class="tarjeta fc-bloque"><h3>Obras <span>' + plural(d.obras.length, "obra", "obras") + "</span></h3>" +
+        (d.obras.length
+          ? '<div class="tabla-scroll"><table class="fc-tabla"><thead><tr><th>Obra</th><th>Estado</th><th class="num">Horas</th>' +
+            (din ? '<th class="num">Ganado</th><th class="num">Pendiente</th>' : "") +
+            '<th class="num">Último parte</th></tr></thead><tbody>' +
+            d.obras.map(function (o) {
+              return "<tr" + (puedeVer("obras") ? ' data-ir-obra="' + o.id + '"' : "") + "><td><b>" + esc(o.titulo) + "</b>" +
+                '<div class="fc-sub">' + esc([veClientes() ? o.cliente : "", o.ciudad, o.rol].filter(Boolean).join(" · ")) + "</div></td>" +
+                '<td><span class="tag ' + claseEstadoObra(o.estado, res[1]) + '">' + esc(o.estado) + "</span></td>" +
+                '<td class="num">' + esc(duracion(o.segundos)) + "</td>" +
+                (din ? '<td class="num">' + eur(o.importe) + '</td><td class="num">' +
+                       (o.pendiente > 0 ? '<span class="tag tag--amber">' + eur(o.pendiente) + "</span>" : "—") + "</td>" : "") +
+                '<td class="num fc-sub">' + (esc(fecha(o.ultimo)) || "—") + "</td></tr>";
+            }).join("") + "</tbody></table></div>"
+          : '<div class="vacia">No ha trabajado todavía en ninguna obra.</div>') + "</div>";
+
+      // Agenda y partes.
+      h += '<div class="paneles fc-bloque">';
+      if (d.citas) h += '<div class="tarjeta"><h3>Próximas citas <span>' + d.citas.proximas.length + "</span></h3>" +
+        citasFicha(d.citas.proximas, true) + "</div>";
+      h += '<div class="tarjeta"><h3>Últimos partes</h3>' +
+        (d.partes.length
+          ? '<ul class="fx-linea">' + d.partes.map(function (t) {
+              return '<li class="fx-linea--parte">' + svg(ico.reloj) + "<div><b>" + esc(t.concepto || "Parte de horas") + "</b><small>" +
+                esc([fecha(t.fecha), t.obra].filter(Boolean).join(" · ")) + "</small></div><span>" + esc(duracion(t.segundos)) + "</span></li>";
+            }).join("") + "</ul>"
+          : '<div class="vacia">Sin partes de horas.</div>') + "</div></div>";
+
+      $("#vista").innerHTML = h;
+      $("#fp-volver").addEventListener("click", function () { ir("profesionales"); });
+      $("#fp-editar").addEventListener("click", function () {
+        VOLVER = "ficha_profesional";
+        cargarRef("profesionales").then(function () { abrirFormulario("profesionales", p); });
+      });
+      $$("[data-ir-obra]").forEach(function (tr) {
+        tr.addEventListener("click", function () { abrirFichaObra(tr.dataset.irObra); });
+      });
+    }).catch(fichaFallida("profesionales", "No se pudo abrir el profesional."));
 }
 
 /* ── Notas ────────────────────────────────────────────────────────────── */
