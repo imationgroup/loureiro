@@ -313,6 +313,10 @@ def _visibles(t: Tabla, u: dict) -> tuple[str, tuple]:
     # Los partes a su nombre son suyos aunque los apuntara el administrador.
     if t.nombre == "tiempos" and not es_admin(u) and u.get("profesional_id"):
         return "(usuario_id = ? OR profesional_id = ?)", (u["id"], u["profesional_id"])
+    # Y los gastos a su nombre: la mano de obra de sus partes y lo que el
+    # administrador le apunte (no los puede cambiar: ver _gasto_intocable).
+    if t.nombre == "costes" and not es_admin(u) and u.get("profesional_id"):
+        return "(usuario_id = ? OR profesional_id = ?)", (u["id"], u["profesional_id"])
     return filtro_responsable(u)
 
 

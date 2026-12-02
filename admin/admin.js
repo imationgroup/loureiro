@@ -757,6 +757,9 @@ var MODULOS = {
   // Por dentro sigue siendo "costes" (tabla, API y permisos de cada miembro);
   // lo que cambia es el nombre que se ve.
   costes: {
+    // Filtros que solo llegan por la URL (desde el Panel): «mes» (2026-12 o
+    // 2026) y «pagado=0» (todo lo que falta por pagar, esté en el estado que esté).
+    filtrosUrl: true,
     titulo: "Gastos", sub: "Todo lo que sale de caja, de una obra o sin obra", icono: ico.euro,
     // «nuevo» porque gasto es masculino: el título por defecto es «Nueva …».
     recurso: "costes", uno: "gasto", nuevo: "Nuevo gasto",
@@ -1313,6 +1316,12 @@ function verTabla(clave) {
             }).join("") + "</select>";
         }).join("") +
         '<input type="search" id="buscar" value="' + esc(qUrl()) + '" placeholder="Buscar…"></div>' +
+        (m.filtrosUrl && (est.mes || est.pagado === "0")
+          ? '<div class="herr herr--chips">' +
+            (est.mes ? '<button class="btn btn--sm btn--fant" data-quitar="mes">' + esc(textoMes(est.mes)) + " ✕</button>" : "") +
+            (est.pagado === "0" ? '<button class="btn btn--sm btn--fant" data-quitar="pagado">Sin pagar ✕</button>' : "") +
+            "</div>"
+          : "") +
         (m.encima ? '<div id="tabla-encima"></div>' : "") +
         (m.resumen ? '<div id="tabla-resumen"></div>' : "") +
         '<div class="tabla-caja"><div class="tabla-scroll" id="caja-tabla"></div>' +
@@ -1345,6 +1354,7 @@ function verTabla(clave) {
         if (est) {
           var enUrl = { cliente: est.cliente, obra: est.obra };
           pors.forEach(function (por) { enUrl[por.param] = est[por.param]; });
+          if (m.filtrosUrl) { enUrl.mes = est.mes || ""; enUrl.pagado = est.pagado || ""; }
           actualizarUrl(enUrl);
         }
         var q = llano($("#buscar").value);
@@ -1357,6 +1367,10 @@ function verTabla(clave) {
               var o = obraDe(f[fil.c]);
               if (!o || clis.indexOf(String(o.cliente_id)) < 0) return false;
             }
+          }
+          if (m.filtrosUrl) {
+            if (est.mes && String(f.fecha || "").indexOf(est.mes) !== 0) return false;
+            if (est.pagado === "0" && Number(f.pagado)) return false;
           }
           for (var i = 0; i < pors.length; i++) {
             var e = est[pors[i].param], c = pors[i].c;
@@ -1383,6 +1397,13 @@ function verTabla(clave) {
       $$(".filtro-por").forEach(function (sel) {
         sel.addEventListener("change", function () {
           est[sel.dataset.param] = this.value;
+          repintar();
+        });
+      });
+      $$("[data-quitar]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          est[b.dataset.quitar] = "";
+          b.style.display = "none";
           repintar();
         });
       });
@@ -2585,8 +2606,9 @@ function verDashboard() {
 }
 
 // El panel de un miembro del equipo: sus obras activas, lo que ha ganado en
-// el periodo (los gastos a su nombre de profesional: la mano de obra de sus
-// partes) y lo que la empresa le debe. Ni márgenes ni facturación de clientes.
+// el periodo (la mano de obra a su nombre de profesional) y lo que la empresa
+// le debe. Ni márgenes ni facturación de clientes. Lo ganado lleva a Gastos
+// con la mano de obra del periodo; lo pendiente, a todo lo que no está pagado.
 function panelMiembro(d, periodo) {
   var esAnio = periodo.length === 4, del = esAnio ? "del año" : "del mes";
   var h = "";
@@ -2597,8 +2619,10 @@ function panelMiembro(d, periodo) {
   h += '<div class="metricas">' +
     metrica(d.obras_activas.length, "Obras activas en las que trabajas", "") +
     metrica(duracion(d.periodo.segundos), "Horas " + del, "metrica--azul") +
-    metrica(eur(d.periodo.ganado), "Ganado " + del + " · " + etiquetaIva(), "metrica--verde") +
-    metrica(eur(d.pendiente_empresa), "Pendiente de cobrar de la empresa · con IVA", "") +
+    metricaEnlace(eur(d.periodo.ganado), "Ganado " + del + " · " + etiquetaIva(), "metrica--verde",
+                  puedeVer("costes") && "#costes?categoria=" + encodeURIComponent("mano de obra") + "&mes=" + periodo) +
+    metricaEnlace(eur(d.pendiente_empresa), "Pendiente de cobrar de la empresa · con IVA", "",
+                  puedeVer("costes") && "#costes?pagado=0") +
     "</div>";
 
   h += '<div class="paneles">';
@@ -2667,6 +2691,12 @@ function duracion(seg) {
 
 function metrica(valor, etiqueta, clase) {
   return '<div class="metrica ' + (clase || "") + '"><b>' + esc(valor) + "</b><span>" + esc(etiqueta) + "</span></div>";
+}
+// La misma métrica, pero se pulsa y lleva a la lista que la explica.
+function metricaEnlace(valor, etiqueta, clase, href) {
+  if (!href) return metrica(valor, etiqueta, clase);
+  return '<a class="metrica metrica--enlace ' + (clase || "") + '" href="' + esc(href) + '"><b>' + esc(valor) +
+         "</b><span>" + esc(etiqueta) + " →</span></a>";
 }
 
 /* ── Obras: tabla con rentabilidad y asignación ───────────────────────── */
@@ -4737,6 +4767,14 @@ function gastoEnAprobacion(f) {
   return (cache["listas/gasto-estados"] || []).some(function (e) {
     return e.clave === "validacion" && e.nombre === f.estado;
   });
+}
+// «2026-12» → «diciembre de 2026»; «2026» → «año 2026».
+function textoMes(p) {
+  var MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+             "septiembre", "octubre", "noviembre", "diciembre"];
+  var m = /^(\d{4})(?:-(\d{2}))?$/.exec(p || "");
+  if (!m) return p;
+  return m[2] ? MES[Number(m[2]) - 1] + " de " + m[1] : "año " + m[1];
 }
 function esManoDeObra(nombre) { return String(nombre || "").trim().toLowerCase() === "mano de obra"; }
 function esTareaCita(t) { return t.tipo === "cita" || t.tipo === "cita_borrada"; }
