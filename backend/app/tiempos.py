@@ -96,6 +96,11 @@ def cerrar_cronometros():
 
 # ═══ El gasto que genera el parte ═════════════════════════════════════════
 
+# SQL: el gasto es mano de obra (sale de un parte o lleva esa categoría). Lo
+# «ganado» de un profesional es solo esto; el resto de gastos a su nombre
+# (material que pagó él, desplazamientos…) se le devuelve, pero no lo gana.
+MANO_DE_OBRA = "(tiempo_id IS NOT NULL OR lower(trim(categoria)) = 'mano de obra')"
+
 def _categoria_mano_de_obra(con) -> str:
     """«mano de obra» si sigue en la lista; si la renombraron, la primera."""
     fila = con.execute("SELECT nombre FROM gasto_categorias WHERE nombre = 'mano de obra'").fetchone() \
