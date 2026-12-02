@@ -12,7 +12,7 @@ trabajo, no datos de nadie.
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from . import documentacion_pdf, guia_pruebas_cuadro
+from . import documentacion_pdf, guia_horno, guia_pruebas_cuadro
 from .auth import sesion_actual
 
 # Antes que el CRUD genérico, que se tragaría /documentacion como si fuese
@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/admin/documentacion", tags=["documentacion"])
 
 DOCUMENTOS = [
     guia_pruebas_cuadro.DOCUMENTO,
+    guia_horno.DOCUMENTO,
 ]
 
 PORTADA = ("titulo", "subtitulo", "resumen", "actualizado", "slug")
