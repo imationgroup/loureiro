@@ -757,8 +757,9 @@ var MODULOS = {
   // Por dentro sigue siendo "costes" (tabla, API y permisos de cada miembro);
   // lo que cambia es el nombre que se ve.
   costes: {
-    // Filtros que solo llegan por la URL (desde el Panel): «mes» (2026-12 o
-    // 2026) y «pagado=0» (todo lo que falta por pagar, esté en el estado que esté).
+    // Filtro de fechas (desplegable «mes»: 2026-12 o 2026) y dos que llegan
+    // desde el Panel por la URL: «mano=1» (la mano de obra, con el mismo
+    // criterio que «Ganado») y «pagado=0» (todo lo que falta por pagar).
     filtrosUrl: true,
     titulo: "Gastos", sub: "Todo lo que sale de caja, de una obra o sin obra", icono: ico.euro,
     // «nuevo» porque gasto es masculino: el título por defecto es «Nueva …».
@@ -1303,6 +1304,7 @@ function verTabla(clave) {
             }).join("") + "</datalist>"
           : "") +
         (fil ? '<select id="filtro" aria-label="' + esc(fil.todos) + '"></select>' : "") +
+        (m.filtrosUrl ? '<select id="filtro-mes" aria-label="Fechas">' + opcionesMes(filas, est.mes) + "</select>" : "") +
         pors.map(function (por) {
           var elegido = est[por.param] || "";
           return '<select class="filtro-por" data-param="' + por.param + '" aria-label="' + esc(por.todos) + '">' +
@@ -1316,10 +1318,10 @@ function verTabla(clave) {
             }).join("") + "</select>";
         }).join("") +
         '<input type="search" id="buscar" value="' + esc(qUrl()) + '" placeholder="Buscar…"></div>' +
-        (m.filtrosUrl && (est.mes || est.pagado === "0")
+        (m.filtrosUrl && (est.mano === "1" || est.pagado === "0")
           ? '<div class="herr herr--chips">' +
-            (est.mes ? '<button class="btn btn--sm btn--fant" data-quitar="mes">' + esc(textoMes(est.mes)) + " ✕</button>" : "") +
-            (est.pagado === "0" ? '<button class="btn btn--sm btn--fant" data-quitar="pagado">Sin pagar ✕</button>' : "") +
+            (est.mano === "1" ? '<button class="btn btn--sm btn--fant" data-quitar-filtro="mano">Mano de obra ✕</button>' : "") +
+            (est.pagado === "0" ? '<button class="btn btn--sm btn--fant" data-quitar-filtro="pagado">Sin pagar ✕</button>' : "") +
             "</div>"
           : "") +
         (m.encima ? '<div id="tabla-encima"></div>' : "") +
@@ -1354,7 +1356,7 @@ function verTabla(clave) {
         if (est) {
           var enUrl = { cliente: est.cliente, obra: est.obra };
           pors.forEach(function (por) { enUrl[por.param] = est[por.param]; });
-          if (m.filtrosUrl) { enUrl.mes = est.mes || ""; enUrl.pagado = est.pagado || ""; }
+          if (m.filtrosUrl) { enUrl.mes = est.mes || ""; enUrl.mano = est.mano || ""; enUrl.pagado = est.pagado || ""; }
           actualizarUrl(enUrl);
         }
         var q = llano($("#buscar").value);
@@ -1371,10 +1373,11 @@ function verTabla(clave) {
           if (m.filtrosUrl) {
             if (est.mes && String(f.fecha || "").indexOf(est.mes) !== 0) return false;
             if (est.pagado === "0" && Number(f.pagado)) return false;
+            if (est.mano === "1" && !(f.tiempo_id || esManoDeObra(f.categoria))) return false;
           }
           for (var i = 0; i < pors.length; i++) {
             var e = est[pors[i].param], c = pors[i].c;
-            if (e && (e === "ninguno" ? f[c] : String(f[c]) !== e)) return false;
+            if (e && (e === "ninguno" ? f[c] : llano(f[c]) !== llano(e))) return false;
           }
           if (propio) {
             var cp = clientesQueEncajan(propio, est.cliente);
@@ -1400,12 +1403,16 @@ function verTabla(clave) {
           repintar();
         });
       });
-      $$("[data-quitar]").forEach(function (b) {
+      $$("[data-quitar-filtro]").forEach(function (b) {
         b.addEventListener("click", function () {
-          est[b.dataset.quitar] = "";
+          est[b.dataset.quitarFiltro] = "";
           b.style.display = "none";
           repintar();
         });
+      });
+      if ($("#filtro-mes")) $("#filtro-mes").addEventListener("change", function () {
+        est.mes = this.value;
+        repintar();
       });
       if ($("#filtro-cliente")) $("#filtro-cliente").addEventListener("input", function () {
         est.cliente = this.value;
@@ -2620,7 +2627,7 @@ function panelMiembro(d, periodo) {
     metrica(d.obras_activas.length, "Obras activas en las que trabajas", "") +
     metrica(duracion(d.periodo.segundos), "Horas " + del, "metrica--azul") +
     metricaEnlace(eur(d.periodo.ganado), "Ganado " + del + " · " + etiquetaIva(), "metrica--verde",
-                  puedeVer("costes") && "#costes?categoria=" + encodeURIComponent("mano de obra") + "&mes=" + periodo) +
+                  puedeVer("costes") && "#costes?mano=1&mes=" + periodo) +
     metricaEnlace(eur(d.pendiente_empresa), "Pendiente de cobrar de la empresa · con IVA", "",
                   puedeVer("costes") && "#costes?pagado=0") +
     "</div>";
@@ -4767,6 +4774,23 @@ function gastoEnAprobacion(f) {
   return (cache["listas/gasto-estados"] || []).some(function (e) {
     return e.clave === "validacion" && e.nombre === f.estado;
   });
+}
+// Opciones del filtro de fechas: cada año con los meses que tienen algo,
+// del más reciente al más antiguo. Lo elegido sale aunque no tenga filas.
+function opcionesMes(filas, elegido) {
+  var hay = {};
+  filas.forEach(function (f) { var m = String(f.fecha || "").slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) hay[m] = 1; });
+  if (/^\d{4}-\d{2}$/.test(elegido || "")) hay[elegido] = 1;
+  var anios = {};
+  Object.keys(hay).forEach(function (m) { anios[m.slice(0, 4)] = 1; });
+  if (/^\d{4}$/.test(elegido || "")) anios[elegido] = 1;
+  var op = function (v, t) {
+    return '<option value="' + v + '"' + (v === (elegido || "") ? " selected" : "") + ">" + esc(t) + "</option>";
+  };
+  return op("", "Todas las fechas") + Object.keys(anios).sort().reverse().map(function (a) {
+    return op(a, "Todo " + a) + Object.keys(hay).filter(function (m) { return m.slice(0, 4) === a; })
+      .sort().reverse().map(function (m) { return op(m, "· " + textoMes(m)); }).join("");
+  }).join("");
 }
 // «2026-12» → «diciembre de 2026»; «2026» → «año 2026».
 function textoMes(p) {
