@@ -31,6 +31,7 @@ from .listas import (completar_cliente, completar_gasto, completar_obra, estado_
                      estado_pendiente)
 from .tiempos import _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
 from .notas import adjuntos_de
+from .fichas import agenda_de_cliente
 from .tiques import adjuntos_de as tiques_de
 from .tareas import (TIPO_CITA, TIPO_CITA_BORRADA, TIPO_EDITAR_GASTO, TIPO_VALIDAR_GASTO, al_guardar_obra,
                      pendientes as tareas_pendientes, poner_en_modificacion,
@@ -778,7 +779,9 @@ def ficha_cliente(id_: int, u: dict = Depends(sesion_actual)):
         if puede(u, "obras") else None
 
     def documentos(tabla, lineas, fk):
-        docs = db.filas(f"""SELECT x.id, x.numero, x.fecha, x.estado, x.obra_id, o.titulo AS obra
+        # Las facturas, con su vencimiento: la ficha avisa de las vencidas.
+        venc = "x.vencimiento, " if tabla == "facturas" else ""
+        docs = db.filas(f"""SELECT x.id, x.numero, x.fecha, x.estado, x.obra_id, {venc}o.titulo AS obra
                             FROM {tabla} x LEFT JOIN obras o ON o.id = x.obra_id
                             WHERE x.cliente_id = ? AND {f} ORDER BY x.fecha DESC, x.id DESC""",
                         (id_, *p))
@@ -811,6 +814,7 @@ def ficha_cliente(id_: int, u: dict = Depends(sesion_actual)):
         WHERE (x.cliente_id = ? OR o.cliente_id = ?) AND {f}
         ORDER BY COALESCE(x.actualizado, x.creado) DESC, x.id DESC""", (id_, id_, *p))) \
         if puede(u, "notas") else None
+    res["citas"] = agenda_de_cliente(u, id_)
     return res
 
 
