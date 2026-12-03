@@ -219,7 +219,7 @@ TABLAS = {
     "citas": Tabla("citas",
         ["titulo", "tipo", "inicio", "fin", "profesional_id", "cliente_id",
          "obra_id", "direccion", "estado", "notas",
-         "cancelada_por", "motivo_cancelacion", "avisos"],
+         "cancelada_por", "motivo_cancelacion", "avisos", "visita_id"],
         orden="inicio DESC", obligatorios=("titulo", "inicio"),
         validar=validar_cita,
         modulo="agenda", responsable=True),
@@ -229,7 +229,7 @@ TABLAS = {
         ["titulo", "cliente_id", "cliente_final_id", "fecha", "direccion", "notas"],
         orden="fecha DESC, id DESC", obligatorios=("cliente_id",),
         validar=lambda d, _: _con_cliente(d),
-        modulo="visitas", lectura=("visitas", "presupuestos", "certificados"), responsable=True),
+        modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda"), responsable=True),
     # Lo último que se ha tocado, arriba: una nota vieja que se retoca vuelve
     # a estar al día.
     "notas": Tabla("notas",

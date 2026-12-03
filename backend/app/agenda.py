@@ -66,6 +66,10 @@ def validar_cita(nuevo: dict, existente: dict | None = None) -> None:
         raise HTTPException(422, "La cita tiene que terminar después de empezar.")
     if c.get("tipo") and c["tipo"] not in TIPOS:
         raise HTTPException(422, "Tipo de cita desconocido.")
+    # Solo una cita de tipo visita va enlazada con una visita: si cambia de
+    # tipo, el enlace se suelta.
+    if c.get("tipo") != "visita" and (nuevo.get("visita_id") or (existente or {}).get("visita_id")):
+        nuevo["visita_id"] = None
     if "avisos" in nuevo:
         from .recordatorios import normalizar_avisos
         nuevo["avisos"] = normalizar_avisos(nuevo["avisos"])
@@ -205,12 +209,14 @@ _SQL = """
            TRIM(COALESCE(cl.direccion, '') || ' ' || COALESCE(cl.numero, '')) AS cl_dir,
            cl.cp AS cl_cp, cl.ciudad AS cl_ciudad, cl.provincia AS cl_prov,
            o.titulo AS obra, ce.clave AS estado_clave,
+           COALESCE(NULLIF(v.titulo, ''), 'Visita') || ' · ' || v.fecha AS visita,
            TRIM(COALESCE(o.direccion, '') || ' ' || COALESCE(o.numero, '')) AS ob_dir,
            o.cp AS ob_cp, o.ciudad AS ob_ciudad, o.provincia AS ob_prov
     FROM citas c
     LEFT JOIN profesionales p ON p.id = c.profesional_id
     LEFT JOIN clientes cl ON cl.id = c.cliente_id
     LEFT JOIN obras o ON o.id = c.obra_id
+    LEFT JOIN visitas v ON v.id = c.visita_id
     LEFT JOIN cita_estados ce ON ce.nombre = c.estado COLLATE NOCASE
     WHERE substr(c.inicio, 1, 10) <= ?
       AND substr(COALESCE(NULLIF(c.fin, ''), c.inicio), 1, 10) >= date(?, '-1 day')
@@ -265,6 +271,7 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
             "cliente_id": c["cliente_id"], "cliente": c["cliente"],
             "cliente_tel": c["cliente_tel"],
             "obra_id": c["obra_id"], "obra": c["obra"],
+            "visita_id": c.get("visita_id"), "visita": c["visita"] if c.get("visita_id") else None,
             "direccion": c["direccion"], "direccion_efectiva": _direccion(c, con_cliente if con_cliente is not None
                                                 else (u is None or ve_clientes(u))),
             "notas": c["notas"], "solapa": False, "avisos": c.get("avisos"),

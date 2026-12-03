@@ -34,7 +34,8 @@ router = APIRouter(prefix="/api/admin", tags=["visitas"])
 # aunque no tenga la pestaña de visitas. Solo la lista y las fotos: crear,
 # editar o borrar sigue pidiendo el módulo.
 # Y quien hace hojas de recomendaciones (Certificados), que salen de una visita.
-LECTURA = ("visitas", "presupuestos", "certificados")
+# Y quien lleva la agenda: una cita de tipo visita se enlaza con su visita.
+LECTURA = ("visitas", "presupuestos", "certificados", "agenda")
 
 # Tope de lo que se guarda por foto, ya decodificada. El panel las manda de
 # unos cientos de KB; esto solo para lo que llegue de otra parte.
@@ -131,6 +132,9 @@ def ver(id_: int, u: dict = Depends(sesion_actual)):
         "SELECT id, tipo, length(datos) AS bytes, creado FROM visita_fotos "
         "WHERE visita_id = ? ORDER BY id", (id_,))
     v["presupuestos"] = _presupuestos_de(u, id_)
+    # Las citas de la agenda enlazadas con esta visita.
+    v["citas"] = db.filas("""SELECT id, titulo, inicio, estado FROM citas
+                             WHERE visita_id = ? ORDER BY inicio""", (id_,))
     return v
 
 
@@ -141,6 +145,7 @@ def borrar(id_: int, u: dict = Depends(sesion_actual)):
     _visita(u, id_)
     with db.tx() as con:
         con.execute("UPDATE presupuestos SET visita_id = NULL WHERE visita_id = ?", (id_,))
+        con.execute("UPDATE citas SET visita_id = NULL WHERE visita_id = ?", (id_,))
         con.execute("DELETE FROM visita_fotos WHERE visita_id = ?", (id_,))
         con.execute("DELETE FROM visitas WHERE id = ?", (id_,))
     return {"ok": True}

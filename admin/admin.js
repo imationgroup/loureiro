@@ -541,6 +541,9 @@ var MODULOS = {
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras" },
+      // Una cita de tipo visita se enlaza con su visita (notas y fotos).
+      { c: "visita_id", t: "Visita", tipo: "ref", de: "visitas", soloSi: { campo: "tipo", valores: ["visita"] },
+        etiqueta: function (v) { return etiquetaVisita(v); } },
       { c: "direccion", t: "Dirección", ayuda: "Al elegir la obra se pone la suya. Puedes cambiarla" },
       { c: "cancelada_por", t: "¿Quién la cancela?", tipo: "select",
         ops: QUIEN_CANCELA, soloSi: { campo: "estado", clave: "cancelada", de: "listas/cita-estados" } },
@@ -1858,7 +1861,7 @@ function campoHTML(campo, valor, esNuevo) {
     }
     opciones.forEach(function (o) {
       h += '<option value="' + o.id + '"' + (String(o.id) === String(v) ? " selected" : "") + ">" +
-           esc(o.titulo || nombreCliente(o)) + "</option>";
+           esc(campo.etiqueta ? campo.etiqueta(o) : (o.titulo || nombreCliente(o))) + "</option>";
     });
     h += "</select>";
   } else if (campo.tipo === "avisos") {
@@ -4481,6 +4484,14 @@ function abrirVisita(id, inicial) {
           : "") +
       "</div>" +
       '<div class="fotos" id="v-fotos"></div>' +
+      // Las citas de la agenda enlazadas con esta visita.
+      (id && (v.citas || []).length
+        ? '<div class="vis-cab" style="margin-top:20px"><span class="vis-cab__t">En la agenda</span></div>' +
+          '<div style="font-size:.88rem;color:var(--muted)">' + v.citas.map(function (c) {
+            return '<span class="tag tag--azul">' + esc(fecha(c.inicio) + " " + horaDe(c.inicio)) + "</span> " +
+                   esc(c.titulo) + (c.estado ? " · " + esc(c.estado) : "");
+          }).join("<br>") + "</div>"
+        : "") +
       (id
         ? '<div class="vis-cab" style="margin-top:20px"><span class="vis-cab__t">Presupuestos de esta visita</span>' +
           (puedeVer("presupuestos")
