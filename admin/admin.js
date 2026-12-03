@@ -3504,6 +3504,7 @@ function verFichaCliente() {
                 (v.portada ? '<img alt="" data-foto="visitas/' + v.id + "/" + v.portada + '/m">' : svg(ico.camara)) +
                 (v.n_fotos > 1 ? "<em>" + v.n_fotos + "</em>" : "") + "</span>" +
               '<span class="vis-item__txt"><b>' + esc(v.titulo || "Visita") + "</b><small>" + esc(fecha(v.fecha)) +
+              (v.cliente_id !== c.id ? " · como cliente final" : v.cliente_final_id ? " · la casa es de otro cliente" : "") +
               (v.n_fotos ? " · " + v.n_fotos + " foto" + (v.n_fotos === 1 ? "" : "s") : "") + "</small></span></button>";
           }).join("") + "</div>" : '<div class="vacia">Sin visitas.</div>') + "</div>";
       }
@@ -4347,8 +4348,12 @@ function listaArchivos(o) {
 }
 
 function tituloVisita(v) { return v.titulo || "Visita"; }
+// «Ana Pérez», o «Inmobiliaria X → para Ana Pérez» si la casa es de otro.
+function clientesVisita(v) {
+  return (v.cliente || "sin cliente") + (v.cliente_final ? " → para " + v.cliente_final : "");
+}
 function etiquetaVisita(v) {
-  return fecha(v.fecha) + " · " + tituloVisita(v) + (v.cliente ? " · " + v.cliente : "") +
+  return fecha(v.fecha) + " · " + tituloVisita(v) + (v.cliente ? " · " + clientesVisita(v) : "") +
          (v.n_fotos ? " · " + v.n_fotos + " foto" + (v.n_fotos === 1 ? "" : "s") : "");
 }
 function chipsPresupuestos(lista) {
@@ -4383,7 +4388,7 @@ function verVisitas() {
             (v.portada ? '<img alt="" data-foto="visitas/' + v.id + "/" + v.portada + '/m">' : svg(ico.camara)) +
             (v.n_fotos > 1 ? "<em>" + v.n_fotos + "</em>" : "") + "</span>" +
           '<span class="vis-item__txt"><b>' + esc(tituloVisita(v)) + "</b>" +
-            "<small>" + esc(fecha(v.fecha)) + " · " + esc(v.cliente || "sin cliente") + "</small>" +
+            "<small>" + esc(fecha(v.fecha)) + " · " + esc(clientesVisita(v)) + "</small>" +
             (v.direccion ? "<small>" + esc(v.direccion) + "</small>" : "") +
             (v.presupuestos.length
               ? '<span class="vis-item__presu">' + chipsPresupuestos(v.presupuestos) + "</span>"
@@ -4399,7 +4404,7 @@ function verVisitas() {
     $("#buscar").addEventListener("input", function () {
       var q = llano(this.value);
       pintar(!q ? visitas : visitas.filter(function (v) {
-        return [v.titulo, v.cliente, v.direccion, v.notas, fecha(v.fecha)]
+        return [v.titulo, v.cliente, v.cliente_final, v.direccion, v.notas, fecha(v.fecha)]
           .concat(v.presupuestos.map(function (p) { return p.numero; }))
           .some(function (x) { return llano(x).indexOf(q) >= 0; });
       }));
@@ -4423,19 +4428,29 @@ function abrirVisita(id, inicial) {
     }, inicial || {});
     var nuevas = [];               // fotos elegidas, ya reducidas, sin subir
 
+    // Dos clientes: el cliente, a quien se le factura y contra quien va todo
+    // lo contable y legal (el presupuesto de la visita es suyo), y el cliente
+    // final, la casa a la que se va y de la que sale la dirección. Si son el
+    // mismo, el final se deja en blanco.
+    function opcionesCli(sel) {
+      return (cache.clientes || []).map(function (o) {
+        return '<option value="' + o.id + '"' + (String(o.id) === String(sel) ? " selected" : "") + ">" +
+               esc(nombreCliente(o)) + "</option>";
+      }).join("");
+    }
     var cuerpo = '<div class="aviso aviso--err" id="v-err" hidden></div>' +
       '<div class="rejilla-2">' +
-        '<div class="campo"><label for="v-cliente">Cliente *</label><select id="v-cliente">' +
-          '<option value="">— elige el cliente —</option>' +
-          (cache.clientes || []).map(function (o) {
-            return '<option value="' + o.id + '"' + (String(o.id) === String(v.cliente_id) ? " selected" : "") + ">" +
-                   esc(o.nombre) + "</option>";
-          }).join("") + "</select></div>" +
+        '<div class="campo"><label for="v-cliente">Cliente (a quien se factura) *</label><select id="v-cliente">' +
+          '<option value="">— elige el cliente —</option>' + opcionesCli(v.cliente_id) + "</select></div>" +
+        '<div class="campo"><label for="v-final">Cliente final (la dirección)</label><select id="v-final">' +
+          '<option value="">— el mismo cliente —</option>' + opcionesCli(v.cliente_final_id) + "</select></div>" +
+      "</div>" +
+      '<div class="rejilla-2">' +
         '<div class="campo"><label for="v-fecha">Fecha</label><input id="v-fecha" type="date" value="' +
           esc(v.fecha) + '"></div>' +
+        '<div class="campo"><label for="v-titulo">Qué quiere hacer</label><input id="v-titulo" value="' +
+          esc(v.titulo) + '" placeholder="Reforma del baño, ventanas…"></div>' +
       "</div>" +
-      '<div class="campo"><label for="v-titulo">Qué quiere hacer</label><input id="v-titulo" value="' +
-        esc(v.titulo) + '" placeholder="Por ejemplo: reforma del baño y cambio de ventanas"></div>' +
       '<div class="campo"><label for="v-dir">Dirección</label><input id="v-dir" value="' + esc(v.direccion) +
         '" placeholder="Se copia de la ficha del cliente"></div>' +
       '<div class="campo"><label for="v-notas">Notas</label><textarea id="v-notas" class="v-notas" ' +
@@ -4527,19 +4542,22 @@ function abrirVisita(id, inicial) {
     if ($("#v-camara")) $("#v-camara").addEventListener("change", function () { elegidas(this); });
     if ($("#v-galeria")) $("#v-galeria").addEventListener("change", function () { elegidas(this); });
 
-    // La dirección sale de la ficha del cliente, salvo que ya se haya escrito
-    // otra a mano (una segunda vivienda, un local).
+    // La dirección sale de la ficha del cliente final (o del cliente, si no
+    // hay final), salvo que ya se haya escrito otra a mano (una segunda
+    // vivienda, un local).
     var dirPuesta = "";
-    $("#v-cliente").addEventListener("change", function () {
-      var sel = this.value;
+    function rellenarDireccion() {
+      var sel = $("#v-final").value || $("#v-cliente").value;
       var c = (cache.clientes || []).filter(function (x) { return String(x.id) === sel; })[0];
       var dir = $("#v-dir");
       if (dir.value.trim() && dir.value !== dirPuesta) return;
       dir.value = dirPuesta = c
         ? [calleCliente(c), [c.cp, c.ciudad].filter(Boolean).join(" ")].filter(Boolean).join(", ")
         : "";
-    });
-    if (!id && v.cliente_id && !v.direccion) $("#v-cliente").dispatchEvent(new Event("change"));
+    }
+    $("#v-cliente").addEventListener("change", rellenarDireccion);
+    $("#v-final").addEventListener("change", rellenarDireccion);
+    if (!id && (v.cliente_id || v.cliente_final_id) && !v.direccion) rellenarDireccion();
 
     function hayPendientes(que) {
       return !nuevas.length || confirm("Hay " + nuevas.length + " foto" + (nuevas.length === 1 ? "" : "s") +
@@ -4566,12 +4584,14 @@ function abrirVisita(id, inicial) {
       err.hidden = true;
       var datos = {
         cliente_id: $("#v-cliente").value ? Number($("#v-cliente").value) : null,
+        cliente_final_id: $("#v-final").value ? Number($("#v-final").value) : null,
         fecha: $("#v-fecha").value || null,
         titulo: $("#v-titulo").value.trim() || null,
         direccion: $("#v-dir").value.trim() || null,
         notas: $("#v-notas").value.trim() || null
       };
       if (!datos.cliente_id) { err.textContent = "Elige el cliente de la visita."; err.hidden = false; return; }
+      if (datos.cliente_final_id === datos.cliente_id) datos.cliente_final_id = null;
       if (esAdmin()) datos.usuario_id = $("#v-resp").value ? Number($("#v-resp").value) : null;
       btn.disabled = true; btn.textContent = "Guardando…";
 

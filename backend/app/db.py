@@ -921,6 +921,10 @@ MIGRACIONES = [
     ("tareas", "cita_id", "INTEGER REFERENCES citas(id) ON DELETE CASCADE"),
     # Recordatorios: minutos de antelación separados por comas ("1440,30").
     ("citas", "avisos", "TEXT"),
+    # Cliente final de una visita: la casa a la que se va y de la que sale la
+    # dirección. El cliente de siempre (cliente_id) es a quien se le factura y
+    # contra quien va todo lo contable y legal. Vacío = el mismo.
+    ("visitas", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
