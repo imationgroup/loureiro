@@ -2,8 +2,11 @@
 
 Como el certificado CIE (ver cie_pdf.py): no se dibuja un parte parecido, se
 escribe encima del impreso de Velvet (plantillas/parte-velvet.pdf), que es una
-página escaneada de 576 × 792 puntos. Solo el administrador lo usa: rellena el
-formulario de Partes de horas → Velvet y se descarga el PDF. No se guarda nada.
+página escaneada de 576 × 792 puntos. Solo el administrador lo usa, desde
+Partes de horas → Velvet: los partes se guardan (tabla partes_velvet) para
+editarlos cuando haga falta, con la firma del cliente y la del operario
+(dibujadas en el panel) y fotos. El PDF lleva las firmas en sus recuadros y
+las fotos en hojas añadidas detrás del parte.
 
 Las coordenadas salen de medir las líneas del impreso (los píxeles oscuros de
 la página renderizada). Aquí se escriben como se miden en pantalla, desde
@@ -11,17 +14,20 @@ arriba; `_y` las pasa al origen de abajo que usa el PDF.
 """
 
 import io
+import json
 import os
 import re
 import unicodedata
 from datetime import date
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from reportlab.lib.utils import simpleSplit
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
 
+from . import db
 from .auth import exigir_admin, sesion_actual
+from .visitas import FotoNueva, MAX_FOTO, MAX_MINIATURA, _decodificar, _tipo_imagen
 
 router = APIRouter(prefix="/api/admin/velvet", tags=["velvet"])
 
@@ -49,10 +55,16 @@ RENGLONES = {
     "observaciones": [(559, 185), (579.5, 31), (601, 31), (622, 31)],
 }
 
+# Los recuadros de las firmas (x0, arriba, x1, abajo).
+FIRMAS = {"firma_cliente": (29, 663.5, 287.5, 760.5), "firma_operario": (288.5, 663.5, 546.5, 760.5)}
+MAX_FIRMA = 400 * 1024
+MAX_FOTOS = 30
+
 
 class Fila(BaseModel):
     fecha: str = Field(default="", max_length=10)
-    operarios: str = Field(default="", max_length=300)
+    # Cuántos operarios fueron: un número, no sus nombres.
+    operarios: str = Field(default="", max_length=4)
     entrada: str = Field(default="", max_length=5)
     salida: str = Field(default="", max_length=5)
 
@@ -64,6 +76,13 @@ class Parte(BaseModel):
     trabajos: str = Field(default="", max_length=3000)
     materiales: str = Field(default="", max_length=3000)
     observaciones: str = Field(default="", max_length=3000)
+
+
+class ParteGuardado(Parte):
+    obra_id: int | None = None
+    # Data URL PNG del lienzo; None = sin firma (o se ha borrado).
+    firma_cliente: str | None = Field(default=None, max_length=MAX_FIRMA * 4 // 3 + 200)
+    firma_operario: str | None = Field(default=None, max_length=MAX_FIRMA * 4 // 3 + 200)
 
 
 def _y(desde_arriba: float) -> float:
@@ -177,7 +196,45 @@ def _bloque(c, texto: str, renglones: list[tuple[float, float]]):
         c.drawString(x, _y(y), linea)
 
 
-def generar(p: Parte) -> bytes:
+def _imagen(c, datos: bytes, x0: float, arriba: float, x1: float, abajo: float, margen: float = 6):
+    """Una imagen (firma o foto) dentro de un recuadro, sin deformarla."""
+    img = ImageReader(io.BytesIO(datos))
+    iw, ih = img.getSize()
+    ancho, alto = x1 - x0 - 2 * margen, abajo - arriba - 2 * margen
+    escala = min(ancho / iw, alto / ih)
+    w, h = iw * escala, ih * escala
+    x = x0 + margen + (ancho - w) / 2
+    y = arriba + margen + (alto - h) / 2
+    c.drawImage(img, x, _y(y + h), w, h, mask="auto")
+
+
+def _bytes_firma(valor: str | None) -> bytes | None:
+    if not valor:
+        return None
+    try:
+        return _decodificar(valor, MAX_FIRMA, "firma")[0]
+    except HTTPException:
+        return None
+
+
+def _hojas_de_fotos(c, fotos: list[bytes], cabecera: str):
+    """Las fotos, dos por hoja y del tamaño del parte, detrás de él."""
+    for i in range(0, len(fotos), 2):
+        c.showPage()
+        c.setFont("Helvetica-Bold", 13)
+        c.drawString(36, _y(48), "Fotos del parte de trabajo")
+        c.setFont(LETRA, 9.5)
+        c.drawString(36, _y(63), cabecera)
+        c.drawRightString(540, _y(63), f"Hoja {i // 2 + 1} de {(len(fotos) + 1) // 2}")
+        for j, datos in enumerate(fotos[i:i + 2]):
+            arriba = 80 + j * 352
+            try:
+                _imagen(c, datos, 36, arriba, 540, arriba + 340, margen=0)
+            except Exception:
+                c.drawString(36, _y(arriba + 20), "(esta foto no se ha podido poner)")
+
+
+def generar(p: Parte, firmas: dict | None = None, fotos: list[bytes] | None = None) -> bytes:
     import pypdf
 
     plantilla = pypdf.PdfReader(PLANTILLA)
@@ -205,11 +262,23 @@ def generar(p: Parte) -> bytes:
     for campo, renglones in RENGLONES.items():
         _bloque(c, getattr(p, campo), renglones)
 
+    for campo, caja in FIRMAS.items():
+        datos = (firmas or {}).get(campo)
+        if datos:
+            _imagen(c, datos, *caja)
+
+    if fotos:
+        dia = next((_fecha(f.fecha) for f in p.filas if f.fecha), "")
+        _hojas_de_fotos(c, fotos, " · ".join(x for x in (p.cliente.strip(), p.direccion.strip(), dia) if x))
+
     c.save()
     buffer.seek(0)
-    pagina.merge_page(pypdf.PdfReader(buffer).pages[0])
+    encima = pypdf.PdfReader(buffer)
+    pagina.merge_page(encima.pages[0])
     salida = pypdf.PdfWriter()
     salida.add_page(pagina)
+    for hoja in encima.pages[1:]:
+        salida.add_page(hoja)
     fuera = io.BytesIO()
     salida.write(fuera)
     return fuera.getvalue()
@@ -223,9 +292,152 @@ def nombre_fichero(p: Parte) -> str:
     return "parte-velvet-" + dia + ("-" + cliente if cliente else "") + ".pdf"
 
 
-@router.post("/pdf")
-def descargar(p: Parte, u: dict = Depends(sesion_actual)):
-    """El parte de Velvet relleno con lo del formulario. Solo el administrador."""
+# ═══ Partes guardados ════════════════════════════════════════════════════
+
+COLUMNAS_GUARDADAS = ("obra_id", "cliente", "direccion", "filas", "trabajos", "materiales",
+                      "observaciones", "firma_cliente", "firma_operario")
+
+
+def _fila_bd(p: ParteGuardado) -> dict:
+    """Lo que se guarda: las firmas comprobadas (PNG/JPEG de verdad) y los
+    días que tienen algo, en JSON."""
+    for campo in ("firma_cliente", "firma_operario"):
+        valor = getattr(p, campo)
+        if valor:
+            _decodificar(valor, MAX_FIRMA, "firma")
+    if p.obra_id is not None and not db.escalar("SELECT COUNT(*) FROM obras WHERE id = ?", (p.obra_id,)):
+        raise HTTPException(422, "Esa obra ya no existe.")
+    filas = [f.model_dump() for f in p.filas if any((f.fecha, f.operarios.strip(), f.entrada, f.salida))]
+    d = {c: getattr(p, c) for c in COLUMNAS_GUARDADAS if c != "filas"}
+    d["filas"] = json.dumps(filas, ensure_ascii=False)
+    return d
+
+
+def _parte(id_: int) -> dict:
+    r = db.fila("SELECT * FROM partes_velvet WHERE id = ?", (id_,))
+    if not r:
+        raise HTTPException(404, "Ese parte ya no existe.")
+    try:
+        r["filas"] = json.loads(r["filas"] or "[]")
+    except ValueError:
+        r["filas"] = []
+    r["fotos"] = [x["id"] for x in db.filas(
+        "SELECT id FROM parte_velvet_fotos WHERE parte_id = ? ORDER BY id", (id_,))]
+    return r
+
+
+@router.get("")
+def listar(u: dict = Depends(sesion_actual)):
     exigir_admin(u)
-    return Response(content=generar(p), media_type="application/pdf",
+    filas = db.filas("""
+        SELECT p.id, p.cliente, p.direccion, p.filas, p.obra_id, o.titulo AS obra, p.actualizado,
+               p.firma_cliente IS NOT NULL AND p.firma_cliente != '' AS firmado_cliente,
+               p.firma_operario IS NOT NULL AND p.firma_operario != '' AS firmado_operario,
+               (SELECT COUNT(*) FROM parte_velvet_fotos f WHERE f.parte_id = p.id) AS n_fotos
+        FROM partes_velvet p LEFT JOIN obras o ON o.id = p.obra_id
+        ORDER BY p.id DESC""")
+    for f in filas:
+        try:
+            dias = json.loads(f.pop("filas") or "[]")
+        except ValueError:
+            dias = []
+        f["fecha"] = next((d.get("fecha") for d in dias if d.get("fecha")), None)
+        f["firmado_cliente"], f["firmado_operario"] = bool(f["firmado_cliente"]), bool(f["firmado_operario"])
+    return filas
+
+
+@router.get("/{id_}")
+def ver(id_: int, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    return _parte(id_)
+
+
+@router.post("", status_code=201)
+def crear(p: ParteGuardado, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    d = _fila_bd(p)
+    d["usuario_id"] = u["id"]
+    with db.tx() as con:
+        nuevo = con.execute("INSERT INTO partes_velvet (%s) VALUES (%s)"
+                            % (", ".join(d), ", ".join("?" * len(d))), tuple(d.values())).lastrowid
+    return _parte(nuevo)
+
+
+@router.put("/{id_}")
+def actualizar(id_: int, p: ParteGuardado, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    _parte(id_)
+    d = _fila_bd(p)
+    with db.tx() as con:
+        con.execute("UPDATE partes_velvet SET %s, actualizado = datetime('now') WHERE id = ?"
+                    % ", ".join(f"{k} = ?" for k in d), (*d.values(), id_))
+    return _parte(id_)
+
+
+@router.delete("/{id_}")
+def borrar(id_: int, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    _parte(id_)
+    with db.tx() as con:
+        con.execute("DELETE FROM parte_velvet_fotos WHERE parte_id = ?", (id_,))
+        con.execute("DELETE FROM partes_velvet WHERE id = ?", (id_,))
+    return {"ok": True}
+
+
+@router.get("/{id_}/pdf")
+def descargar(id_: int, u: dict = Depends(sesion_actual)):
+    """El parte en el impreso de Velvet, con sus firmas y sus fotos."""
+    exigir_admin(u)
+    r = _parte(id_)
+    p = Parte(cliente=r["cliente"] or "", direccion=r["direccion"] or "",
+              filas=[Fila(**{k: str(f.get(k) or "") for k in ("fecha", "operarios", "entrada", "salida")})
+                     for f in r["filas"][:MAX_FILAS]],
+              trabajos=r["trabajos"] or "", materiales=r["materiales"] or "",
+              observaciones=r["observaciones"] or "")
+    firmas = {c: _bytes_firma(r[c]) for c in FIRMAS}
+    fotos = [bytes(x["datos"]) for x in db.filas(
+        "SELECT datos FROM parte_velvet_fotos WHERE parte_id = ? ORDER BY id", (id_,))]
+    return Response(content=generar(p, firmas, fotos), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{nombre_fichero(p)}"'})
+
+
+# ── Fotos ──
+
+@router.post("/{id_}/fotos", status_code=201)
+def subir_foto(id_: int, foto: FotoNueva, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    _parte(id_)
+    if db.escalar("SELECT COUNT(*) FROM parte_velvet_fotos WHERE parte_id = ?", (id_,)) >= MAX_FOTOS:
+        raise HTTPException(409, f"Un parte admite hasta {MAX_FOTOS} fotos.")
+    datos, tipo = _decodificar(foto.imagen, MAX_FOTO, "foto")
+    mini = _decodificar(foto.miniatura, MAX_MINIATURA, "miniatura")[0] if foto.miniatura else None
+    with db.tx() as con:
+        nuevo = con.execute("INSERT INTO parte_velvet_fotos (parte_id, tipo, datos, miniatura) "
+                            "VALUES (?,?,?,?)", (id_, tipo, datos, mini)).lastrowid
+    return {"id": nuevo}
+
+
+@router.get("/{id_}/fotos/{foto_id}")
+def ver_foto(id_: int, foto_id: int, mini: bool = False, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    f = db.fila("SELECT tipo, datos, miniatura FROM parte_velvet_fotos WHERE id = ? AND parte_id = ?",
+                (foto_id, id_))
+    if not f:
+        raise HTTPException(404, "No encontrado")
+    if mini and f["miniatura"]:
+        datos = bytes(f["miniatura"])
+        tipo = _tipo_imagen(datos) or "image/jpeg"
+    else:
+        datos, tipo = bytes(f["datos"]), f["tipo"]
+    return Response(content=datos, media_type=tipo,
+                    headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.delete("/{id_}/fotos/{foto_id}")
+def borrar_foto(id_: int, foto_id: int, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    with db.tx() as con:
+        cur = con.execute("DELETE FROM parte_velvet_fotos WHERE id = ? AND parte_id = ?", (foto_id, id_))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "No encontrado")
+    return {"ok": True}
