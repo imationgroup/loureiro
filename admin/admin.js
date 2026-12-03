@@ -3675,13 +3675,13 @@ function verFichaObra() {
 
       // Dinero.
       var maxCat = Math.max.apply(null, d.gastos_categoria.map(function (g) { return g.importe || 0; }).concat([1]));
-      var cobrable = (din.cobrado || 0) + (din.por_cobrar || 0);
+      var cobrable = din.a_cobrar != null ? din.a_cobrar : (din.cobrado || 0) + (din.por_cobrar || 0);
       h += '<div class="paneles"><div class="tarjeta"><h3>Dinero <span>' + etiquetaIva() + "</span></h3>" +
         barraFicha("Gastado de lo presupuestado", din.gastos, din.venta,
                    eur(din.gastos) + " de " + eur(din.venta) + (margen >= 0 ? " · quedan " + eur(margen) : " · " + eur(-margen) + " de más")) +
         (conFacturas
           ? barraFicha("Facturado", din.facturado, din.venta, eur(din.facturado) + " de " + eur(din.venta), "azul") +
-            barraFicha("Cobrado de lo facturado", din.cobrado, cobrable,
+            barraFicha("Cobrado", din.cobrado, cobrable,
                        eur(din.cobrado) + " de " + eur(cobrable) + " con IVA" + (din.vencido > 0 ? " · <b class='fx-txt-rojo'>" + eur(din.vencido) + " vencido</b>" : ""),
                        din.vencido > 0 ? "rojo" : "verde")
           : "") +

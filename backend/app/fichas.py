@@ -94,9 +94,21 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         vivas = [x for x in fac if x["estado"] != "anulada"]
         hoy = date.today().isoformat()
         res["facturas"] = fac
+        # Lo que se le cobra al cliente, con IVA: el presupuesto de la obra (o
+        # su importe escrito a mano, con el 21 %), o lo facturado si es más,
+        # por los extras. Mientras no esté cobrado, todo eso está por cobrar,
+        # haya factura o no.
+        cobrado = sum(x["total"] for x in vivas if x["estado"] == "cobrada")
+        total_obra = db.escalar("""SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0))
+                                   FROM presupuesto_lineas l WHERE l.presupuesto_id = ?""",
+                                (o.get("presupuesto_id") or 0,), None)
+        if total_obra is None:
+            total_obra = (o.get("importe_venta") or 0) * 1.21
+        a_cobrar = max(total_obra, sum(x["total"] for x in vivas))
         res["dinero"].update({
-            "cobrado": round(sum(x["total"] for x in vivas if x["estado"] == "cobrada"), 2),
-            "por_cobrar": round(sum(x["total"] for x in vivas if x["estado"] != "cobrada"), 2),
+            "cobrado": round(cobrado, 2),
+            "a_cobrar": round(a_cobrar, 2),
+            "por_cobrar": round(max(a_cobrar - cobrado, 0), 2),
             "vencido": round(sum(x["total"] for x in vivas if x["estado"] != "cobrada"
                                  and x["vencimiento"] and x["vencimiento"] < hoy), 2),
         })
