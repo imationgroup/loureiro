@@ -204,6 +204,16 @@ def _cancelacion(tipo: str, cab: dict, existente: dict | None = None):
         cab["cancelado_el"] = None
 
 
+def total_obra_con_iva(o: dict) -> float:
+    """Lo que paga el cliente por una obra, con IVA: el total de su
+    presupuesto o, sin presupuesto, el importe escrito a mano (la base) con
+    el 21 %."""
+    t = db.escalar("""SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0))
+                      FROM presupuesto_lineas l WHERE l.presupuesto_id = ?""",
+                   (o.get("presupuesto_id") or 0,), None)
+    return t if t is not None else (o.get("importe_venta") or 0) * 1.21
+
+
 def totales(lineas: list[dict]) -> dict:
     base = sum((l["cantidad"] or 0) * (l["precio"] or 0) for l in lineas)
     iva = sum((l["cantidad"] or 0) * (l["precio"] or 0) * (l["iva"] or 0) / 100

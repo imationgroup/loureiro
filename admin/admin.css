@@ -1087,3 +1087,8 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
   .vv-fila .vv-fila__x{justify-self:start}
   .vv-firmas{grid-template-columns:1fr}
 }
+
+/* Panel general: lo pendiente se pincha para ver el desglose. */
+.pendiente-btn{display:block;width:100%;text-align:left;background:none;border:0;padding:6px 8px;margin:-6px -8px;
+  border-radius:10px;cursor:pointer;color:inherit;font:inherit}
+.pendiente-btn:hover{background:rgba(255,255,255,.04)}
