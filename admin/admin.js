@@ -540,11 +540,15 @@ var MODULOS = {
       // Se escribe el cliente y el desplegable de obras se queda con las suyas.
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
+      // Como en la visita: el cliente es a quien se factura; el cliente final,
+      // la casa donde es la cita. La dirección sale del final (o del cliente).
+      { c: "cliente_final_id", t: "Cliente final", tipo: "busca", de: "clientes", mitad: true,
+        placeholder: "Vacío = el mismo cliente", etiqueta: function (c) { return nombreCliente(c); } },
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras" },
       // Una cita de tipo visita se enlaza con su visita (notas y fotos).
       { c: "visita_id", t: "Visita", tipo: "ref", de: "visitas", soloSi: { campo: "tipo", valores: ["visita"] },
         etiqueta: function (v) { return etiquetaVisita(v); } },
-      { c: "direccion", t: "Dirección", ayuda: "Al elegir la obra se pone la suya. Puedes cambiarla" },
+      { c: "direccion", t: "Dirección", ayuda: "Se pone la del cliente final (o la del cliente) o la de la obra. Puedes cambiarla" },
       { c: "cancelada_por", t: "¿Quién la cancela?", tipo: "select",
         ops: QUIEN_CANCELA, soloSi: { campo: "estado", clave: "cancelada", de: "listas/cita-estados" } },
       { c: "motivo_cancelacion", t: "Motivo de la cancelación", tipo: "area",
@@ -2248,16 +2252,34 @@ function abrirFormulario(clave, registro, inicial) {
     }
     // Al elegir la obra de una cita, su dirección. Solo si el campo está
     // vacío o lo rellenó la obra elegida antes: lo escrito a mano se respeta.
-    if (m.direccionDeObra && $("#c-obra_id") && $("#c-direccion")) {
+    // Lo mismo al elegir el cliente o el cliente final: la de la casa del
+    // final y, si no hay final, la del cliente.
+    if (m.direccionDeObra && $("#c-direccion")) {
       var dirPuesta = null;
-      $("#c-obra_id").addEventListener("change", function () {
-        var o = (cache.obras || []).filter(function (x) { return String(x.id) === $("#c-obra_id").value; })[0];
+      var ponerDireccion = function (nueva, aviso) {
         var campo = $("#c-direccion"), actual = campo.value.trim();
         if (actual && actual !== dirPuesta) return;
-        var nueva = o ? direccionCompleta(o) : "";
         campo.value = nueva;
         dirPuesta = nueva;
-        if (nueva) avisar("Dirección de la obra puesta");
+        if (nueva) avisar(aviso);
+      };
+      if ($("#c-obra_id")) $("#c-obra_id").addEventListener("change", function () {
+        var o = (cache.obras || []).filter(function (x) { return String(x.id) === $("#c-obra_id").value; })[0];
+        ponerDireccion(o ? direccionCompleta(o) : "", "Dirección de la obra puesta");
+      });
+      var clienteElegido = function (c) {
+        var inp = $('#f-form [data-busca="' + c + '"]');
+        var campo = campos.filter(function (x) { return x.c === c; })[0];
+        var op = inp && campo && buscaElegida(campo, inp.value);
+        return op ? op.fila : null;
+      };
+      ["cliente_id", "cliente_final_id"].forEach(function (c) {
+        var inp = $('#f-form [data-busca="' + c + '"]');
+        if (inp) inp.addEventListener("change", function () {
+          var cli = clienteElegido("cliente_final_id") || clienteElegido("cliente_id");
+          ponerDireccion(cli ? direccionCompleta(cli) : "",
+                         cli ? "Dirección de " + nombreCliente(cli) + " puesta" : "");
+        });
       });
     }
     $$("#f-form [data-duracion]").forEach(function (caja) {

@@ -341,9 +341,9 @@ def agenda_de_cliente(u: dict, cliente_id: int) -> dict | None:
     desde = """FROM citas x LEFT JOIN obras o ON o.id = x.obra_id"""
     return {
         "proximas": db.filas(f"""SELECT {campos} {desde}
-            WHERE x.cliente_id = ? AND x.inicio >= ? AND {VIVA} AND {f}
-            ORDER BY x.inicio LIMIT 5""", (cliente_id, hoy, *p)),
+            WHERE (x.cliente_id = ? OR x.cliente_final_id = ?) AND x.inicio >= ? AND {VIVA} AND {f}
+            ORDER BY x.inicio LIMIT 5""", (cliente_id, cliente_id, hoy, *p)),
         "ultima": db.fila(f"""SELECT {campos} {desde}
-            WHERE x.cliente_id = ? AND x.inicio < ? AND {NO_CANCELADA} AND {f}
-            ORDER BY x.inicio DESC LIMIT 1""", (cliente_id, hoy, *p)),
+            WHERE (x.cliente_id = ? OR x.cliente_final_id = ?) AND x.inicio < ? AND {NO_CANCELADA} AND {f}
+            ORDER BY x.inicio DESC LIMIT 1""", (cliente_id, cliente_id, hoy, *p)),
     }

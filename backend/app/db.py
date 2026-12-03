@@ -931,6 +931,9 @@ MIGRACIONES = [
     # Una cita de tipo visita, enlazada con la visita (notas y fotos) que se
     # hizo o se hará en ella.
     ("citas", "visita_id", "INTEGER REFERENCES visitas(id) ON DELETE SET NULL"),
+    # Como en la visita: el cliente es a quien se factura; el cliente final,
+    # la casa donde es la cita (de él sale la dirección).
+    ("citas", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
