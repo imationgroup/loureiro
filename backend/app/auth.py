@@ -178,7 +178,7 @@ def ve_clientes(u: dict) -> bool:
 
 # Lo que se le quita a una fila antes de dársela a quien no ve clientes.
 CAMPOS_DE_CLIENTE = ("cliente_id", "cliente", "cliente_tel", "cliente_nombre", "cliente_email",
-                     "cliente_telefono")
+                     "cliente_telefono", "cliente_final_id", "cliente_final")
 
 
 def sin_clientes(u: dict, filas):
@@ -269,6 +269,7 @@ def clientes_suyos(u: dict, alias: str = "") -> tuple[str, tuple]:
 
 
 REFERENCIAS = (("cliente_id", "clientes", "ese cliente"),
+               ("cliente_final_id", "clientes", "ese cliente final"),
                ("obra_id", "obras", "esa obra"),
                ("presupuesto_id", "presupuestos", "ese presupuesto"),
                ("visita_id", "visitas", "esa visita"),

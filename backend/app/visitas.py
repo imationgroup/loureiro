@@ -1,6 +1,10 @@
 """Visitas: la toma de datos en casa del cliente, antes del presupuesto.
 
-Cada visita es de un cliente y lleva notas y fotos. Un presupuesto puede
+Cada visita es de un cliente y lleva notas y fotos. Puede llevar además un
+cliente final: la casa a la que se va (de ahí sale la dirección) cuando no es
+la de quien paga. El cliente (cliente_id) es siempre a quien se factura y
+contra quien va todo lo contable y legal; el presupuesto que sale de la visita
+es suyo. Un presupuesto puede
 decir de qué visita sale (presupuestos.visita_id), y así quien lo prepara
 tiene delante lo que se vio.
 
@@ -96,11 +100,13 @@ def listar(u: dict = Depends(sesion_actual)):
     cond, params = filtro_responsable(u, "v")
     visitas = db.filas(f"""
         SELECT v.*, TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
+               NULLIF(TRIM(COALESCE(cf.nombre, '') || ' ' || COALESCE(cf.apellidos, '')), '') AS cliente_final,
                (SELECT COUNT(*) FROM visita_fotos f WHERE f.visita_id = v.id) AS n_fotos,
                (SELECT id FROM visita_fotos f WHERE f.visita_id = v.id
                 ORDER BY f.id LIMIT 1) AS portada
         FROM visitas v
         LEFT JOIN clientes c ON c.id = v.cliente_id
+        LEFT JOIN clientes cf ON cf.id = v.cliente_final_id
         WHERE {cond}
         ORDER BY v.fecha DESC, v.id DESC
     """, params)

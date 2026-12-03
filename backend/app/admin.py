@@ -226,7 +226,7 @@ TABLAS = {
     # La lista, el borrado y las fotos van en visitas.py; aquí solo el alta y
     # la edición. Sin cliente no hay visita: es a casa de alguien.
     "visitas": Tabla("visitas",
-        ["titulo", "cliente_id", "fecha", "direccion", "notas"],
+        ["titulo", "cliente_id", "cliente_final_id", "fecha", "direccion", "notas"],
         orden="fecha DESC, id DESC", obligatorios=("cliente_id",),
         validar=lambda d, _: _con_cliente(d),
         modulo="visitas", lectura=("visitas", "presupuestos", "certificados"), responsable=True),
@@ -861,11 +861,12 @@ def ficha_cliente(id_: int, u: dict = Depends(sesion_actual)):
         }
 
     res["visitas"] = db.filas(f"""
-        SELECT x.id, x.titulo, x.fecha, x.direccion,
+        SELECT x.id, x.titulo, x.fecha, x.direccion, x.cliente_id, x.cliente_final_id,
                (SELECT COUNT(*) FROM visita_fotos WHERE visita_id = x.id) AS n_fotos,
                (SELECT id FROM visita_fotos WHERE visita_id = x.id ORDER BY id LIMIT 1) AS portada
-        FROM visitas x WHERE x.cliente_id = ? AND {f} ORDER BY x.fecha DESC, x.id DESC""",
-        (id_, *p)) if puede(u, "visitas") else None
+        FROM visitas x WHERE (x.cliente_id = ? OR x.cliente_final_id = ?) AND {f}
+        ORDER BY x.fecha DESC, x.id DESC""",
+        (id_, id_, *p)) if puede(u, "visitas") else None
 
     # Las notas del cliente y las de sus obras.
     res["notas"] = adjuntos_de(db.filas(f"""
