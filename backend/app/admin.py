@@ -30,7 +30,8 @@ from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_f
 from .documentos import total_obra_con_iva, totales
 from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
-from .tiempos import MANO_DE_OBRA, _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
+from .tiempos import (MANO_DE_OBRA, _duracion, comprobar_obra, completar_parte, gasto_de_parte,
+                      gastos_del_profesional)
 from .notas import adjuntos_de
 from .fichas import agenda_de_cliente
 from .tiques import adjuntos_de as tiques_de
@@ -198,8 +199,9 @@ TABLAS = {
         validar=completar_gasto,
         modulo="costes", responsable=True),
     "tiempos": Tabla("tiempos",
-        ["obra_id", "profesional_id", "fecha", "concepto", "segundos", "notas"],
-        orden="fecha DESC, id DESC", obligatorios=("obra_id",),
+        ["obra_id", "profesional_id", "fecha", "concepto", "segundos", "notas",
+         "motivo", "visita_id"],
+        orden="fecha DESC, id DESC", validar=completar_parte,
         modulo="tiempos", responsable=True),
     "ingresos": Tabla("ingresos",
         ["obra_id", "cliente_id", "concepto", "importe", "iva", "fecha",
@@ -230,7 +232,7 @@ TABLAS = {
         ["titulo", "cliente_id", "cliente_final_id", "fecha", "direccion", "notas"],
         orden="fecha DESC, id DESC", obligatorios=("cliente_id",),
         validar=lambda d, _: _con_cliente(d),
-        modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda", "costes"),
+        modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda", "costes", "tiempos"),
         responsable=True),
     # Lo último que se ha tocado, arriba: una nota vieja que se retoca vuelve
     # a estar al día.
@@ -933,9 +935,11 @@ def notificaciones(u: dict = Depends(sesion_actual)):
     # Al administrador, los partes que apuntan los miembros, hasta que los abre.
     if es_admin(u):
         for t in db.filas(
-                """SELECT t.id, t.segundos, t.concepto, t.creado, o.titulo AS obra,
+                """SELECT t.id, t.segundos, t.concepto, t.creado,
+                          COALESCE(o.titulo, 'Visita: ' || COALESCE(NULLIF(v.titulo, ''), v.fecha)) AS obra,
                           COALESCE(pr.nombre, us.nombre, us.email) AS quien
                    FROM tiempos t LEFT JOIN obras o ON o.id = t.obra_id
+                   LEFT JOIN visitas v ON v.id = t.visita_id
                    LEFT JOIN profesionales pr ON pr.id = t.profesional_id
                    LEFT JOIN usuarios us ON us.id = t.usuario_id
                    WHERE t.aviso_admin = 1 ORDER BY t.creado DESC, t.id DESC"""):

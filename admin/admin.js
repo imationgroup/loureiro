@@ -616,7 +616,7 @@ var MODULOS = {
   },
 
   tiempos: {
-    titulo: "Partes de horas", sub: "El tiempo que se le echa a cada obra", icono: ico.reloj,
+    titulo: "Partes de horas", sub: "El tiempo que se le echa a cada obra o visita", icono: ico.reloj,
     recurso: "tiempos", uno: "parte", nuevo: "Nuevo parte",
     // Desplegable de obras encima de la tabla, con el cliente delante.
     filtro: { c: "obra_id", de: "obras", todos: "Todas las obras", vacio: "Sin obra",
@@ -654,7 +654,8 @@ var MODULOS = {
     },
     columnas: [
       { c: "fecha", t: "Fecha", tipo: "fecha" },
-      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", vacio: "Sin obra" },
+      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", vacio: "—" },
+      { c: "visita_id", t: "Visita", tipo: "ref", de: "visitas", vacio: "—" },
       { c: "obra_id", t: "Cliente", tipo: "clienteObra" },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales" },
       { c: "concepto", t: "Qué se hizo" },
@@ -666,10 +667,17 @@ var MODULOS = {
       // buscar la obra en la lista de todas.
       // Un miembro solo ve las obras en curso a las que está asignado y sus
       // clientes (lo decide el servidor); el administrador, todas.
+      // Va a una obra o a una visita; el servidor exige la que toque.
+      { c: "motivo", t: "Va a", tipo: "select", pordefecto: "obra",
+        ops: [{ v: "obra", t: "Una obra" }, { v: "visita", t: "Una visita" }] },
       { c: "_cliente", t: "Cliente", tipo: "filtraObras", de: "tiempos/clientes", para: "obra_id",
-        obras: "tiempos/obras", primero: true,
+        obras: "tiempos/obras", primero: true, soloSi: { campo: "motivo", valores: ["obra"] },
         ayuda: "Elige el cliente y abajo salen solo sus obras" },
-      { c: "obra_id", t: "A qué obra va", tipo: "ref", de: "tiempos/obras", req: true },
+      { c: "obra_id", t: "A qué obra va", tipo: "ref", de: "tiempos/obras",
+        soloSi: { campo: "motivo", valores: ["obra"] } },
+      { c: "visita_id", t: "A qué visita va", tipo: "ref", de: "visitas",
+        soloSi: { campo: "motivo", valores: ["visita"] },
+        etiqueta: function (v) { return etiquetaVisita(v); } },
       { c: "fecha", t: "Fecha", tipo: "fecha", mitad: true, pordefecto: "hoy" },
       { c: "segundos", t: "Tiempo trabajado", tipo: "duracion", mitad: true,
         ayuda: "Horas y minutos" },
@@ -677,7 +685,7 @@ var MODULOS = {
       // campo solo lo ve el administrador.
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales",
         pordefecto: "miProfesional", soloAdmin: true,
-        ayuda: "El parte genera un gasto de mano de obra en la obra: horas × su tarifa por hora" },
+        ayuda: "El parte genera un gasto de mano de obra en la obra o la visita: horas × su tarifa por hora" },
       { c: "concepto", t: "Qué se hizo", ayuda: "Tirar cable, alicatar el baño…" },
       { c: "notas", t: "Notas", tipo: "area" }
     ]
