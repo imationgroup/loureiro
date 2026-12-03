@@ -747,7 +747,14 @@ var MODULOS = {
     titulo: "Obras", sub: "Trabajos en marcha y cerrados", icono: ico.obra,
     recurso: "obras", especial: "obras",
     // Al elegir el cliente se copia su dirección (ver abrirFormulario).
-    direccionDe: { campo: "cliente_id", de: "clientes" },
+    // Si el presupuesto elegido tiene cliente final, la dirección es la de
+    // ese cliente: la obra se hace en su casa, aunque la pague otro.
+    direccionDe: { campo: "cliente_id", de: "clientes", final: function () {
+      var inp = $('#f-form [data-busca="presupuesto_id"]');
+      var campo = MODULOS.obras.campos.filter(function (c) { return c.c === "presupuesto_id"; })[0];
+      var op = inp && campo && buscaElegida(campo, inp.value);
+      return op && op.fila.cliente_final_id;
+    } },
     campos: [
       { c: "titulo", t: "Título de la obra", req: true },
       { c: "estado", t: "Estado", tipo: "lista", de: "listas/obra-estados", mitad: true },
@@ -2206,8 +2213,9 @@ function abrirFormulario(clave, registro, inicial) {
         return !!el && (!el.value.trim() || el.value === puesto[c]);
       };
       if (selCli) selCli.addEventListener("change", function () {
+        var idDir = (m.direccionDe.final && m.direccionDe.final()) || selCli.value;
         var cli = (cache[m.direccionDe.de] || []).filter(function (x) {
-          return String(x.id) === selCli.value;
+          return String(x.id) === String(idDir);
         })[0];
         if (!cli) return;
         // Lo que depende de la provincia se mira ANTES de cambiarla: al
@@ -4565,7 +4573,8 @@ function abrirVisita(id, inicial) {
     }
     if ($("#v-presu")) $("#v-presu").addEventListener("click", function () {
       if (!hayPendientes("Si sigues se pierden. ¿Seguir?")) return;
-      editarDocumento("presupuestos", null, { cliente_id: v.cliente_id, visita_id: id });
+      editarDocumento("presupuestos", null, { cliente_id: v.cliente_id, cliente_final_id: v.cliente_final_id || null,
+                                              visita_id: id });
     });
     $("#v-cancelar").addEventListener("click", function () {
       if (hayPendientes("¿Cerrar sin subirlas?")) cerrarModal();
@@ -4715,7 +4724,7 @@ function verDocumentos(clave) {
           if (est.obra === "sin" && d.obra_id) return false;
           if (est.obra && est.obra !== "sin" && String(d.obra_id) !== est.obra) return false;
           if (est.estado && d.estado !== est.estado) return false;
-          return !q || llano([d.numero, d.cliente, d.obra, d.notas, d.estado, fecha(d.fecha)].join(" ")).indexOf(q) >= 0;
+          return !q || llano([d.numero, d.cliente, d.cliente_final, d.obra, d.notas, d.estado, fecha(d.fecha)].join(" ")).indexOf(q) >= 0;
         });
 
         var por = {}, total = 0, base = 0;
@@ -4748,7 +4757,9 @@ function verDocumentos(clave) {
           h += "<tr><td><b>" + (esc(d.numero) || "#" + d.id) + "</b>" +
                '<div style="font-size:.78rem;color:var(--muted-2)">' + d.n_lineas +
                " línea" + (d.n_lineas === 1 ? "" : "s") + "</div></td>" +
-               "<td>" + (esc(d.cliente) || "—") + "</td><td>" + (esc(d.obra) || "—") + "</td>" +
+               "<td>" + (esc(d.cliente) || "—") +
+               (d.cliente_final ? '<div style="font-size:.78rem;color:var(--muted-2)">para ' + esc(d.cliente_final) + "</div>" : "") +
+               "</td><td>" + (esc(d.obra) || "—") + "</td>" +
                (esAdmin() ? "<td>" + (esc(nombreDe("equipo", d.usuario_id)) || "—") + "</td>" : "") +
                "<td>" + esc(fecha(d.fecha)) + "</td>" +
                '<td><span class="tag ' + clase + '">' + esc(d.estado) + "</span></td>" +
@@ -5592,18 +5603,28 @@ function editarDocumento(tipo, id, inicial) {
           esc(doc.fecha) + '"></div>' +
       "</div>" +
       (dePresupuesto ? campoPresupuesto(doc.presupuesto_id) : "") +
-      '<div class="rejilla-2">' +
-        '<div class="campo"><label for="d-cliente">Cliente</label><select id="d-cliente">' +
-          opciones("clientes", doc.cliente_id) + "</select></div>" +
-        '<div class="campo"><label for="d-obra">Obra</label><select id="d-obra">' +
-          opciones("obras", doc.obra_id, doc.cliente_id) + "</select></div>" +
-      "</div>" +
+      // El presupuesto, como la visita, lleva dos clientes: el cliente (a quien
+      // se factura, el que firma) y el cliente final (la casa donde se trabaja).
       (deVisita
-        ? '<div class="campo"><label for="d-visita">Visita</label><select id="d-visita">' +
-          opcionesVisita(doc.visita_id, doc.cliente_id) + "</select>" +
-          '<small style="color:var(--muted-2);font-size:.79rem">La toma de datos de la que sale: ' +
-          "sus notas y sus fotos, en la pestaña Visitas.</small></div>"
-        : "") +
+        ? '<div class="rejilla-2">' +
+            '<div class="campo"><label for="d-cliente">Cliente (a quien se factura)</label><select id="d-cliente">' +
+              opciones("clientes", doc.cliente_id) + "</select></div>" +
+            '<div class="campo"><label for="d-final">Cliente final (la dirección)</label><select id="d-final">' +
+              opciones("clientes", doc.cliente_final_id).replace("— sin asignar —", "— el mismo cliente —") +
+              "</select></div>" +
+          "</div>" +
+          '<div class="rejilla-2">' +
+            '<div class="campo"><label for="d-obra">Obra</label><select id="d-obra">' +
+              opciones("obras", doc.obra_id, doc.cliente_id) + "</select></div>" +
+            '<div class="campo"><label for="d-visita">Visita</label><select id="d-visita">' +
+              opcionesVisita(doc.visita_id, doc.cliente_id) + "</select></div>" +
+          "</div>"
+        : '<div class="rejilla-2">' +
+            '<div class="campo"><label for="d-cliente">Cliente</label><select id="d-cliente">' +
+              opciones("clientes", doc.cliente_id) + "</select></div>" +
+            '<div class="campo"><label for="d-obra">Obra</label><select id="d-obra">' +
+              opciones("obras", doc.obra_id, doc.cliente_id) + "</select></div>" +
+          "</div>") +
       '<div class="rejilla-2">' +
         '<div class="campo"><label for="d-estado">Estado</label><select id="d-estado">' +
           ESTADOS_DOC[tipo].map(function (e) {
@@ -5791,6 +5812,9 @@ function editarDocumento(tipo, id, inicial) {
         $("#d-cliente").value = visita.cliente_id;
         filtrarPorCliente();
       }
+      if (visita && visita.cliente_final_id && $("#d-final") && !$("#d-final").value) {
+        $("#d-final").value = visita.cliente_final_id;
+      }
     });
 
     $("#d-add").addEventListener("click", function () {
@@ -5819,6 +5843,10 @@ function editarDocumento(tipo, id, inicial) {
         estado: $("#d-estado").value,
         notas: $("#d-notas").value.trim() || null
       };
+      if ($("#d-final")) {
+        cabecera.cliente_final_id = $("#d-final").value ? Number($("#d-final").value) : null;
+        if (cabecera.cliente_final_id === cabecera.cliente_id) cabecera.cliente_final_id = null;
+      }
       if (inpPresu) {
         var elegido = buscaElegida(CAMPO_PRESUPUESTO, inpPresu.value);
         cabecera.presupuesto_id = elegido ? elegido.id : null;
