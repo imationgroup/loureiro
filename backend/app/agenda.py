@@ -102,10 +102,10 @@ def _lugar(*partes) -> str:
 
 def _direccion(c: dict, con_cliente: bool = True) -> str:
     """La de la cita; si no tiene, la de la obra; si tampoco, la del cliente
-    (esta última, solo para quien puede ver clientes)."""
+    final y luego la del cliente (estas, solo para quien puede ver clientes)."""
     if (c.get("direccion") or "").strip():
         return c["direccion"].strip()
-    for pre in (("ob", "cl") if con_cliente else ("ob",)):
+    for pre in (("ob", "cf", "cl") if con_cliente else ("ob",)):
         if (c.get(f"{pre}_dir") or "").strip():
             return _lugar(c[f"{pre}_dir"], c.get(f"{pre}_cp"),
                           c.get(f"{pre}_ciudad"), c.get(f"{pre}_prov"))
@@ -208,6 +208,9 @@ _SQL = """
            TRIM(COALESCE(cl.nombre, '') || ' ' || COALESCE(cl.apellidos, '')) AS cliente, cl.telefono AS cliente_tel,
            TRIM(COALESCE(cl.direccion, '') || ' ' || COALESCE(cl.numero, '')) AS cl_dir,
            cl.cp AS cl_cp, cl.ciudad AS cl_ciudad, cl.provincia AS cl_prov,
+           NULLIF(TRIM(COALESCE(cf.nombre, '') || ' ' || COALESCE(cf.apellidos, '')), '') AS cliente_final,
+           TRIM(COALESCE(cf.direccion, '') || ' ' || COALESCE(cf.numero, '')) AS cf_dir,
+           cf.cp AS cf_cp, cf.ciudad AS cf_ciudad, cf.provincia AS cf_prov,
            o.titulo AS obra, ce.clave AS estado_clave,
            COALESCE(NULLIF(v.titulo, ''), 'Visita') || ' · ' || v.fecha AS visita,
            TRIM(COALESCE(o.direccion, '') || ' ' || COALESCE(o.numero, '')) AS ob_dir,
@@ -215,6 +218,7 @@ _SQL = """
     FROM citas c
     LEFT JOIN profesionales p ON p.id = c.profesional_id
     LEFT JOIN clientes cl ON cl.id = c.cliente_id
+    LEFT JOIN clientes cf ON cf.id = c.cliente_final_id
     LEFT JOIN obras o ON o.id = c.obra_id
     LEFT JOIN visitas v ON v.id = c.visita_id
     LEFT JOIN cita_estados ce ON ce.nombre = c.estado COLLATE NOCASE
@@ -270,6 +274,7 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
             "profesional_tel": c["profesional_tel"],
             "cliente_id": c["cliente_id"], "cliente": c["cliente"],
             "cliente_tel": c["cliente_tel"],
+            "cliente_final_id": c.get("cliente_final_id"), "cliente_final": c["cliente_final"],
             "obra_id": c["obra_id"], "obra": c["obra"],
             "visita_id": c.get("visita_id"), "visita": c["visita"] if c.get("visita_id") else None,
             "direccion": c["direccion"], "direccion_efectiva": _direccion(c, con_cliente if con_cliente is not None
