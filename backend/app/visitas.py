@@ -35,7 +35,8 @@ router = APIRouter(prefix="/api/admin", tags=["visitas"])
 # editar o borrar sigue pidiendo el módulo.
 # Y quien hace hojas de recomendaciones (Certificados), que salen de una visita.
 # Y quien lleva la agenda: una cita de tipo visita se enlaza con su visita.
-LECTURA = ("visitas", "presupuestos", "certificados", "agenda")
+# Y quien apunta gastos: un gasto puede ser por una visita.
+LECTURA = ("visitas", "presupuestos", "certificados", "agenda", "costes")
 
 # Tope de lo que se guarda por foto, ya decodificada. El panel las manda de
 # unos cientos de KB; esto solo para lo que llegue de otra parte.

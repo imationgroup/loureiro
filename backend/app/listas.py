@@ -92,8 +92,47 @@ def _existente(tabla: str, nombre, que: str) -> dict:
 CATEGORIAS_CON_PROVEEDOR = ("material", "subcontrata", "desplazamiento", "empresa", "otros")
 
 
+MOTIVOS_GASTO = ("obra", "visita", "otro")
+
+
+def _motivo_gasto(d: dict, existente: dict | None):
+    """Un gasto es por una obra, por una visita u otro. Con obra hay que
+    elegir la obra; con visita, la visita; lo que no toca se vacía. Sin
+    cliente puesto, se toma el de la obra o el de la visita."""
+    ex = existente or {}
+    if existente is None and not d.get("motivo"):
+        d["motivo"] = "obra" if d.get("obra_id") else ("visita" if d.get("visita_id") else "otro")
+    if "motivo" not in d:
+        return
+    m = str(d.get("motivo") or "otro").strip().lower()
+    if m not in MOTIVOS_GASTO:
+        raise HTTPException(400, "El gasto es por una obra, por una visita u otro.")
+    d["motivo"] = m
+    obra = d.get("obra_id", ex.get("obra_id"))
+    visita = d.get("visita_id", ex.get("visita_id"))
+    if m == "obra" and not obra:
+        raise HTTPException(400, "Elige la obra del gasto.")
+    if m == "visita" and not visita:
+        raise HTTPException(400, "Elige la visita del gasto.")
+    if m != "obra":
+        d["obra_id"] = None
+    if m != "visita":
+        d["visita_id"] = None
+    if not d.get("cliente_id", ex.get("cliente_id")):
+        if m == "obra":
+            d["cliente_id"] = db.escalar("SELECT cliente_id FROM obras WHERE id = ?", (obra,), None)
+        elif m == "visita":
+            v = db.fila("SELECT cliente_id, cliente_final_id FROM visitas WHERE id = ?", (visita,)) or {}
+            d["cliente_id"] = v.get("cliente_id")
+            if not d.get("cliente_final_id", ex.get("cliente_final_id")):
+                d["cliente_final_id"] = v.get("cliente_final_id")
+    if d.get("cliente_final_id") and d.get("cliente_final_id") == d.get("cliente_id", ex.get("cliente_id")):
+        d["cliente_final_id"] = None
+
+
 def completar_gasto(d: dict, existente: dict | None):
     """Comprueba categoría y estado de un gasto y deja `pagado` a juego."""
+    _motivo_gasto(d, existente)
     if existente is None:
         d["estado"] = d.get("estado") or estado_pendiente()
         d["categoria"] = d.get("categoria") or _primero("gasto_categorias")

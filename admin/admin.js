@@ -860,7 +860,7 @@ var MODULOS = {
       { c: "concepto", t: "Concepto" },
       { c: "categoria", t: "Categoría", tipo: "tag" },
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras" },
-      { c: "obra_id", t: "Cliente", tipo: "clienteObra" },
+      { c: "cliente_id", t: "Cliente", tipo: "ref", de: "clientes" },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", soloAdmin: true },
       { c: "importe", t: "Total (IVA incl.)", tipo: "conIva", num: true },
       { c: "fotos", t: "Tique", tipo: "tique" },
@@ -874,11 +874,20 @@ var MODULOS = {
       { c: "fecha", t: "Fecha", tipo: "fecha", mitad: true, pordefecto: "hoy" },
       { c: "importe", t: "Importe con IVA incluido (€)", tipo: "numero", mitad: true, req: true },
       { c: "iva", t: "IVA", tipo: "select", ops: IVAS, mitad: true, pordefecto: 21 },
-      { c: "_cliente", t: "Cliente", tipo: "filtraObras", de: "clientes", para: "obra_id",
-        ayuda: "Para encontrar la obra: escribe el cliente y se quedan solo sus obras" },
-      // Obligatorio: o una obra o, a propósito, gastos de la empresa (seguros,
-      // gestoría, la furgoneta). Sin elegir no se guarda.
-      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", ayuda: "Si no es de ninguna obra, déjala vacía" },
+      // Es por una obra, por una visita u otro (de la empresa: seguros,
+      // gestoría, la furgoneta). Con obra se elige la obra; con visita, la
+      // visita (el servidor lo exige y vacía lo que no toca).
+      { c: "motivo", t: "Es por", tipo: "select", ops: [{ v: "obra", t: "Una obra" }, { v: "visita", t: "Una visita" }, { v: "otro", t: "Otro" }],
+        pordefecto: "obra" },
+      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", soloSi: { campo: "motivo", valores: ["obra"] } },
+      { c: "visita_id", t: "Visita", tipo: "ref", de: "visitas", soloSi: { campo: "motivo", valores: ["visita"] },
+        etiqueta: function (v) { return etiquetaVisita(v); } },
+      // Como en la visita: el cliente, a quien se le repercute; el cliente
+      // final, la casa. Escribir el cliente deja solo sus obras.
+      { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
+        placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
+      { c: "cliente_final_id", t: "Cliente final", tipo: "busca", de: "clientes", mitad: true,
+        placeholder: "Vacío = el mismo cliente", etiqueta: function (c) { return nombreCliente(c); } },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional",
         soloAdmin: true },   // un miembro solo apunta gastos a su nombre: el servidor pone su ficha
       // El proveedor solo tiene sentido en lo que se compra fuera (no en la
@@ -2284,6 +2293,20 @@ function abrirFormulario(clave, registro, inicial) {
         });
       });
     }
+    // Al elegir la visita (en un gasto o una cita), sus clientes, si no hay
+    // otros puestos. Se avisa del cambio: de ellos cuelga la dirección.
+    if ($("#c-visita_id")) $("#c-visita_id").addEventListener("change", function () {
+      var vis = (cache.visitas || []).filter(function (x) { return String(x.id) === $("#c-visita_id").value; })[0];
+      if (!vis) return;
+      [["cliente_id", vis.cliente_id], ["cliente_final_id", vis.cliente_final_id]].forEach(function (par) {
+        var inp = $('#f-form [data-busca="' + par[0] + '"]');
+        if (!inp || inp.value.trim() || !par[1]) return;
+        var cli = (cache.clientes || []).filter(function (x) { return String(x.id) === String(par[1]); })[0];
+        if (!cli) return;
+        inp.value = nombreCliente(cli);
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
     $$("#f-form [data-duracion]").forEach(function (caja) {
       var c = caja.dataset.duracion, oculto = $("#c-" + c);
       var horas = $("#c-" + c + "-h"), minutos = $("#c-" + c + "-m");
@@ -2351,7 +2374,8 @@ function abrirFormulario(clave, registro, inicial) {
         }
         else if (campo.tipo === "ref" && campo.sinObra && val === "ninguna") datos[el.dataset.c] = null;
         else if (campo.tipo === "ref") datos[el.dataset.c] = val === "" ? null : Number(val);
-        else if (campo.tipo === "select" && campo.ops.length && typeof campo.ops[0] === "object")
+        else if (campo.tipo === "select" && campo.ops.length && typeof campo.ops[0] === "object" &&
+                 typeof campo.ops[0].v === "number")
           datos[el.dataset.c] = Number(val);
         else if (campo.tipo === "fecha") { if (val !== "") datos[el.dataset.c] = val; }
         else datos[el.dataset.c] = val || null;

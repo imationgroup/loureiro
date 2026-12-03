@@ -940,6 +940,12 @@ MIGRACIONES = [
     ("clientes", "lng", "REAL"),
     ("clientes", "geo_aprox", "INTEGER NOT NULL DEFAULT 0"),
     ("clientes", "geo_clave", "TEXT"),
+    # El gasto es por una obra, por una visita u otro (de la empresa), y
+    # lleva cliente (a quien se le repercute) y cliente final (la casa).
+    ("costes", "motivo", "TEXT"),
+    ("costes", "visita_id", "INTEGER REFERENCES visitas(id) ON DELETE SET NULL"),
+    ("costes", "cliente_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
+    ("costes", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
@@ -1082,6 +1088,12 @@ def migrar():
     con.execute("CREATE INDEX IF NOT EXISTS idx_presupuestos_firma ON presupuestos(firma_token)")
     for viejo, nuevo in ESTADOS_SOLICITUD_ANTIGUOS.items():
         con.execute("UPDATE solicitudes SET estado = ? WHERE estado = ?", (nuevo, viejo))
+    # Gastos de antes de «es por»: los de una obra, por la obra (con su
+    # cliente); el resto, «otro». Solo una vez: después todos tienen motivo.
+    con.execute("""UPDATE costes SET cliente_id = (SELECT o.cliente_id FROM obras o WHERE o.id = costes.obra_id)
+                   WHERE motivo IS NULL AND cliente_id IS NULL AND obra_id IS NOT NULL""")
+    con.execute("""UPDATE costes SET motivo = CASE WHEN obra_id IS NOT NULL THEN 'obra' ELSE 'otro' END
+                   WHERE motivo IS NULL""")
     # Los tests de seguridad de 2026 que salieron numerados desde el 001 pasan
     # a la serie que empieza en el 032: el 001 es el 032, el 002 el 033… Solo
     # mientras todos estén por debajo del 032; después no queda nada que mover.

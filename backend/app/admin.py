@@ -192,7 +192,8 @@ TABLAS = {
         modulo="obras", lectura=_LEE_OBRAS, responsable=True),
     "costes": Tabla("costes",
         ["obra_id", "profesional_id", "proveedor_id", "categoria", "concepto",
-         "importe", "iva", "fecha", "factura_ref", "estado", "notas"],
+         "importe", "iva", "fecha", "factura_ref", "estado", "notas",
+         "motivo", "visita_id", "cliente_id", "cliente_final_id"],
         orden="fecha DESC, id DESC", obligatorios=("concepto",),
         validar=completar_gasto,
         modulo="costes", responsable=True),
@@ -229,7 +230,8 @@ TABLAS = {
         ["titulo", "cliente_id", "cliente_final_id", "fecha", "direccion", "notas"],
         orden="fecha DESC, id DESC", obligatorios=("cliente_id",),
         validar=lambda d, _: _con_cliente(d),
-        modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda"), responsable=True),
+        modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda", "costes"),
+        responsable=True),
     # Lo último que se ha tocado, arriba: una nota vieja que se retoca vuelve
     # a estar al día.
     "notas": Tabla("notas",
