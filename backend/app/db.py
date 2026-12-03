@@ -934,6 +934,12 @@ MIGRACIONES = [
     # Como en la visita: el cliente es a quien se factura; el cliente final,
     # la casa donde es la cita (de él sale la dirección).
     ("citas", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
+    # Mapa de clientes (geo.py): coordenadas de su dirección y la dirección
+    # con la que se buscaron, para volver a buscar si cambia.
+    ("clientes", "lat", "REAL"),
+    ("clientes", "lng", "REAL"),
+    ("clientes", "geo_aprox", "INTEGER NOT NULL DEFAULT 0"),
+    ("clientes", "geo_clave", "TEXT"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la

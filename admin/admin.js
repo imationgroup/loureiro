@@ -686,6 +686,8 @@ var MODULOS = {
   clientes: {
     titulo: "Clientes", sub: "Quién te contrata", icono: ico.gente, recurso: "clientes",
     filtroPropio: "clientes", ficha: "ficha_cliente",
+    // Encima de la lista, el mapa de Galicia con dónde está cada cliente.
+    encima: function (el) { mapaClientes(el); },
     // Botón para ir a casa del cliente. Solo sale si hay calle: con solo la
     // ciudad o la provincia, el navegador llevaría al centro del pueblo.
     acciones: [
@@ -2488,6 +2490,90 @@ function avisar(texto, tipo) {
 /* Abre Google Maps con la ruta en coche desde donde estés hasta la dirección.
    Es el enlace oficial de rutas de Maps: en el móvil abre la app y deja la
    navegación lista para arrancar; en el ordenador abre la web. */
+/* ── Mapa de clientes ─────────────────────────────────────────────────── */
+// Leaflet con el mapa de OpenStreetMap. Se carga la primera vez que se abre
+// Clientes: el resto del panel no lo necesita.
+var LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/";
+var leafletListo = null;
+function cargarLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletListo) return leafletListo;
+  leafletListo = new Promise(function (ok, mal) {
+    var css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = LEAFLET + "leaflet.css";
+    css.integrity = "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=";
+    css.crossOrigin = "";
+    document.head.appendChild(css);
+    var js = document.createElement("script");
+    js.src = LEAFLET + "leaflet.js";
+    js.integrity = "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=";
+    js.crossOrigin = "";
+    js.onload = function () { ok(window.L); };
+    js.onerror = function () { leafletListo = null; mal(new Error("No se pudo cargar el mapa")); };
+    document.head.appendChild(js);
+  });
+  return leafletListo;
+}
+
+// Galicia entera: el mapa arranca encuadrado aquí.
+var GALICIA = [[41.80, -9.35], [43.80, -6.70]];
+
+function mapaClientes(el) {
+  el.innerHTML =
+    '<div class="tarjeta mapa-cli"><h3>Mapa de clientes <span id="mapa-cli-estado"></span></h3>' +
+    '<div class="mapa-cli__mapa" id="mapa-cli"></div></div>';
+  var estado = $("#mapa-cli-estado");
+  Promise.all([cargarLeaflet(), api("/api/admin/clientes/mapa")]).then(function (r) {
+    var L = r[0], datos = r[1];
+    var caja = $("#mapa-cli");
+    if (!caja) return;                       // se cambió de vista mientras cargaba
+    var mapa = L.map(caja, { scrollWheelZoom: false }).fitBounds(GALICIA);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(mapa);
+    var puestos = 0;
+    function poner(p) {
+      L.circleMarker([p.lat, p.lng], {
+        radius: 7, weight: 2, color: "#14161a", fillColor: p.aprox ? "#9aa3b2" : "#F2A81C", fillOpacity: .95
+      }).addTo(mapa).bindPopup(
+        '<a href="#ficha_cliente?id=' + p.id + '"><b>' + esc(p.nombre || "Cliente") + "</b></a>" +
+        (p.donde ? "<br>" + esc(p.donde) : "") +
+        (p.aprox ? '<br><small>Aproximado: solo se encontró el pueblo</small>' : ""));
+      puestos++;
+    }
+    function contar(pendientes) {
+      var t = puestos + (puestos === 1 ? " cliente" : " clientes");
+      if (pendientes) t += " · situando " + pendientes + " más…";
+      else {
+        var falta = (datos.sin_direccion || 0) + (datos.no_encontrados || 0);
+        if (falta) t += " · " + falta + " sin dirección o sin encontrar";
+      }
+      estado.textContent = t;
+    }
+    datos.puntos.forEach(poner);
+    contar(datos.pendientes);
+    // Los que faltan se van buscando de pocos en pocos (el buscador de
+    // OpenStreetMap admite una consulta por segundo) y salen según llegan.
+    function seguir(pendientes) {
+      if (!pendientes || !document.body.contains(caja)) return;
+      api("/api/admin/clientes/mapa/buscar", { metodo: "POST" }).then(function (b) {
+        if (!document.body.contains(caja)) return;
+        b.puntos.forEach(poner);
+        if (b.error) { estado.textContent = puestos + " clientes · " + b.error; return; }
+        if (!b.buscados) { contar(0); return; }
+        contar(b.pendientes);
+        seguir(b.pendientes);
+      }).catch(function () { contar(0); });
+    }
+    seguir(datos.pendientes);
+  }).catch(function (e) {
+    var c = $("#mapa-cli");
+    if (c) c.innerHTML = '<p class="mapa-cli__error">' + esc(e.message) + "</p>";
+  });
+}
+
 function abrirMaps(f) {
   var ciudad = String(f.ciudad || "").trim();
   var provincia = String(f.provincia || "").trim();
