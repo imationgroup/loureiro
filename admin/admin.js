@@ -510,7 +510,10 @@ var MODULOS = {
       { c: "fin", t: "Termina", tipo: "fechahora", mitad: true },
       // Un miembro solo puede ponerse a sí mismo (el servidor lo exige).
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional",
-        soloYo: true },
+        soloYo: true, soloMiembro: true },
+      // El administrador puede poner varios; el primero marcado es el principal.
+      { c: "profesionales", t: "Profesionales", tipo: "varios", de: "profesionales", soloAdmin: true,
+        ayuda: "Marca todos los que van a la cita. A cada uno le llega el aviso" },
       // Se escribe el cliente y el desplegable de obras se queda con las suyas.
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
@@ -1028,7 +1031,7 @@ function invalidar() { cache = {}; }
 // un "ref" y también el del nombre con fichero de clientes detrás.
 function listaDe(c) {
   return (c.tipo === "ref" || c.tipo === "cliente" || c.tipo === "busca" ||
-          c.tipo === "filtraObras" || c.tipo === "lista") ? c.de : null;
+          c.tipo === "filtraObras" || c.tipo === "lista" || c.tipo === "varios") ? c.de : null;
 }
 
 // Un desplegable con buscador no guarda lo que se escribe, sino el registro al
@@ -1086,7 +1089,7 @@ function clientePorNombre(lista, nombre) {
 // Campos y columnas que tocan a este usuario: el responsable, solo al admin.
 function camposDe(m) {
   return (m.campos || []).filter(function (c) {
-    return (!c.soloAdmin || esAdmin()) && (veClientes() || !esDeCliente(c));
+    return (!c.soloAdmin || esAdmin()) && (!c.soloMiembro || !esAdmin()) && (veClientes() || !esDeCliente(c));
   });
 }
 function columnasDe(m) {
@@ -1658,6 +1661,17 @@ function campoHTML(campo, valor, esNuevo) {
     campo.ops.forEach(function (o) {
       h += "<label><input type=\"checkbox\" value=\"" + esc(o) + "\"" +
            (puestos.indexOf(o) >= 0 ? " checked" : "") + ">" + esc(o) + "</label>";
+    });
+    h += "</div>";
+  } else if (campo.tipo === "varios") {
+    // Casillas con los registros de una lista; se guardan sus ids.
+    var marcados = [].concat(v || []).map(String);
+    h += '<div class="multi" data-varios="' + campo.c + '">';
+    (cache[campo.de] || []).filter(function (o) {
+      return o.activo !== 0 || marcados.indexOf(String(o.id)) >= 0;
+    }).forEach(function (o) {
+      h += '<label><input type="checkbox" value="' + o.id + '"' +
+           (marcados.indexOf(String(o.id)) >= 0 ? " checked" : "") + ">" + esc(o.nombre || o.titulo) + "</label>";
     });
     h += "</div>";
   } else if (campo.tipo === "provincia") {
@@ -2247,6 +2261,12 @@ function abrirFormulario(clave, registro, inicial) {
         var campo = m.campos.filter(function (c) { return c.c === caja.dataset.multi; })[0];
         if (campo && campo.req && !marcados.length) falta = falta || campo.t;
         datos[caja.dataset.multi] = marcados.join(", ") || null;
+      });
+      $$("#f-form [data-varios]").forEach(function (caja) {
+        var antes = [].concat((vals && vals[caja.dataset.varios]) || []).map(Number);
+        var marcados = $$("input:checked", caja).map(function (i) { return Number(i.value); });
+        datos[caja.dataset.varios] = antes.filter(function (x) { return marcados.indexOf(x) >= 0; })
+          .concat(marcados.filter(function (x) { return antes.indexOf(x) < 0; }));
       });
       $$("#f-form [data-c]").forEach(function (el) {
         var campo = m.campos.filter(function (c) { return c.c === el.dataset.c; })[0];
@@ -6796,7 +6816,8 @@ function diaLargo(iso) {
 function nuevaCita(dia) {
   abrirFormulario("agenda", null, {
     inicio: dia + "T09:00", fin: dia + "T10:00", tipo: "visita", estado: "pendiente",
-    profesional_id: AG.pro ? Number(AG.pro) : (YO && YO.profesional_id) || null
+    profesional_id: AG.pro ? Number(AG.pro) : (YO && YO.profesional_id) || null,
+    profesionales: AG.pro ? [Number(AG.pro)] : (YO && YO.profesional_id) ? [YO.profesional_id] : []
   });
 }
 
@@ -6846,7 +6867,7 @@ function textoCita(c, varios) {
     (c.estado_clave === "cancelada" && c.cancelada_por ? " (la cancela el " + c.cancelada_por + ")" : "") +
     (c.motivo_cancelacion ? ": " + c.motivo_cancelacion : "") +
     (c.avisos ? " · Aviso " + textoAvisos(c.avisos) : "") +
-    (c.solapa ? ". ¡Este profesional tiene otra cita a la vez!" : "");
+    (c.solapa ? ". ¡Un profesional de esta cita tiene otra a la vez!" : "");
 }
 function clasesCita(c) {
   return claseTipo(c.tipo) + " ag-est--" + esc(c.estado_clave || "otro") + (c.solapa ? " ag-cita--solapa" : "");
@@ -6975,7 +6996,9 @@ function pintarLista(primero, citas) {
       '<span class="ag-hora' + (varios ? " ag-hora--varios" : "") + '">' + esc(horas) + "</span>" +
       '<span class="ag-txt"><b>' + esc(c.titulo) + "</b>" +
       (detalle ? "<small>" + esc(detalle) + "</small>" : "") +
-      (c.solapa ? '<small class="ag-solapa">Este profesional tiene otra cita a la vez</small>' : "") +
+      (c.solapa ? '<small class="ag-solapa">' + ((c.profesionales || []).length > 1
+        ? "Uno de estos profesionales tiene otra cita a la vez" : "Este profesional tiene otra cita a la vez") +
+        "</small>" : "") +
       "</span>" + '<span class="tag' + clase + '">' + esc(c.estado) + "</span></button>";
   });
   return h + "</div></div>";
@@ -7011,7 +7034,7 @@ function verAgenda() {
     .then(function (res) {
       AG.citas = res[0];
       var citas = AG.citas.filter(function (c) {
-        return (!AG.pro || String(c.profesional_id) === AG.pro) &&
+        return (!AG.pro || (c.profesionales || [c.profesional_id]).map(String).indexOf(AG.pro) >= 0) &&
                (!AG.estado || String(c.estado).toLowerCase() === AG.estado.toLowerCase());
       });
       var h = '<div class="ag-barra"><div class="ag-nav">' +

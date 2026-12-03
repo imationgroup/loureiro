@@ -24,8 +24,9 @@ from pydantic import BaseModel, Field
 from . import db
 from .iva import (con_iva, fijar as fijar_iva, fijar_presupuestos, imp, linea,
                   presupuestos_con_iva, venta)
-from .agenda import (avisar_cita, avisar_cita_borrada, cita_formateada, destinatarios_cita,
-                     validar_cita)
+from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
+                     con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
+                     lista_profesionales, profesionales_de, validar_cita)
 from .documentos import totales
 from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
@@ -309,7 +310,7 @@ def _visibles(t: Tabla, u: dict) -> tuple[str, tuple]:
     if not t.responsable:
         return "1=1", ()
     if t.nombre == "citas" and not es_admin(u) and u.get("profesional_id"):
-        return "(usuario_id = ? OR profesional_id = ?)", (u["id"], u["profesional_id"])
+        return f"(usuario_id = ? OR {de_profesional('')})", (u["id"], u["profesional_id"])
     # Los partes a su nombre son suyos aunque los apuntara el administrador.
     if t.nombre == "tiempos" and not es_admin(u) and u.get("profesional_id"):
         return "(usuario_id = ? OR profesional_id = ?)", (u["id"], u["profesional_id"])
@@ -355,6 +356,8 @@ def listar(recurso: str, u: dict = Depends(sesion_actual)):
     # Cada gasto con su tique (ids de fotos y archivos), para el formulario.
     if t.nombre == "costes":
         tiques_de(filas)
+    if t.nombre == "citas":
+        con_profesionales(filas)
     return sin_clientes(u, filas)
 
 
@@ -379,6 +382,18 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     # a otro (pedido el 2026-11-30). Sin ficha de profesional, sin profesional.
     if t.nombre == "citas" and not es_admin(u):
         d["profesional_id"] = u.get("profesional_id")
+    # El administrador puede poner varios profesionales: el primero queda
+    # como principal (citas.profesional_id) y todos en cita_profesionales.
+    pros_cita = None
+    if t.nombre == "citas":
+        if es_admin(u) and "profesionales" in datos:
+            pros_cita = lista_profesionales(datos["profesionales"])
+            if pros_cita:
+                d["profesional_id"] = pros_cita[0]
+            else:
+                d.pop("profesional_id", None)
+        else:
+            pros_cita = [d["profesional_id"]] if d.get("profesional_id") else []
     if t.nombre == "tiempos" and not es_admin(u):
         d["profesional_id"] = u.get("profesional_id")
         d["aviso_admin"] = 1
@@ -413,7 +428,8 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         # una tarea y un correo (después de guardar) a cada uno, también si la
         # pone él mismo.
         if t.nombre == "citas":
-            avisar_a = destinatarios_cita(con, d.get("obra_id"), d.get("profesional_id"))
+            fijar_profesionales(con, nuevo, pros_cita)
+            avisar_a = destinatarios_cita(con, d.get("obra_id"), pros_cita)
             for uid, _ in avisar_a:
                 con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, cita_id, solicita_id, usuario_id)
                                VALUES (?, ?, ?, ?, ?, ?)""",
@@ -434,7 +450,15 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         al_guardar_obra(nuevo)
     if avisar_a:
         avisar_cita(nuevo, avisar_a, u["id"])
-    return sin_clientes(u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (nuevo,)))
+    return _con_extra(t, u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (nuevo,)))
+
+
+def _con_extra(t: Tabla, u: dict, fila: dict | None) -> dict | None:
+    """La fila guardada tal como la devuelve la lista (la cita, con sus
+    profesionales)."""
+    if fila and t.nombre == "citas":
+        con_profesionales([fila])
+    return sin_clientes(u, fila)
 
 
 @router_crud.put("/{recurso}/{id_}")
@@ -451,6 +475,10 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
         d.pop("cliente_id", None)
     if t.responsable:
         fijar_responsable(u, datos, d, creando=False)
+    pros_cita = None
+    if t.nombre == "citas" and es_admin(u) and "profesionales" in datos:
+        pros_cita = lista_profesionales(datos["profesionales"])
+        d["profesional_id"] = pros_cita[0] if pros_cita else None
     if not d:
         raise HTTPException(422, "No hay datos que actualizar")
     # En una cita, un miembro solo puede ponerse a sí mismo de profesional
@@ -468,11 +496,31 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     if t.validar:
         t.validar(d, existente)
     sets = ", ".join(f"{k} = ?" for k in d)
+    avisar_a = None
     with db.tx() as con:
         cur = con.execute(f"UPDATE {t.nombre} SET {sets} WHERE id = ?",
                           (*d.values(), id_))
         if cur.rowcount == 0:
             raise HTTPException(404, "No encontrado")
+        # Los profesionales de la cita. A los que entran nuevos se les avisa
+        # como al poner una cita: tarea y correo.
+        if t.nombre == "citas":
+            antes = profesionales_de(con, id_)
+            if pros_cita is not None:
+                fijar_profesionales(con, id_, pros_cita)
+            elif "profesional_id" in d:
+                cambiar_principal(con, id_, existente.get("profesional_id"), d["profesional_id"])
+            nuevos = [p for p in profesionales_de(con, id_) if p not in antes]
+            if nuevos:
+                ya = {uid for uid, _ in destinatarios_cita(con, None, antes)}
+                avisar_a = [(uid, "profesional") for uid, _ in destinatarios_cita(con, None, nuevos)
+                            if uid not in ya]
+                titulo = d.get("titulo", existente.get("titulo")) or ""
+                for uid, _ in avisar_a:
+                    con.execute("""INSERT INTO tareas (tipo, titulo, obra_id, cita_id, solicita_id, usuario_id)
+                                   VALUES (?, ?, ?, ?, ?, ?)""",
+                                (TIPO_CITA, f"Cita nueva: {titulo}".strip(),
+                                 d.get("obra_id", existente.get("obra_id")), id_, u["id"], uid))
         # Un parte rehace su gasto; un profesional con otra tarifa, los de
         # todos sus partes.
         if t.nombre == "tiempos":
@@ -484,7 +532,9 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     if t.nombre == "obras":
         _presupuesto_a_la_obra(id_, d)
         al_guardar_obra(id_)
-    return sin_clientes(u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (id_,)))
+    if avisar_a:
+        avisar_cita(id_, avisar_a, u["id"])
+    return _con_extra(t, u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (id_,)))
 
 
 @router_crud.delete("/{recurso}/{id_}")
@@ -498,7 +548,7 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
     aviso_borrada = None
     if t.nombre == "citas":
         with db.tx() as con:
-            dest = destinatarios_cita(con, fila.get("obra_id"), fila.get("profesional_id"))
+            dest = destinatarios_cita(con, fila.get("obra_id"), profesionales_de(con, id_))
         if dest:
             aviso_borrada = (cita_formateada(id_), dest)
     with db.tx() as con:

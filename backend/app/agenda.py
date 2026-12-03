@@ -108,6 +108,96 @@ def _direccion(c: dict, con_cliente: bool = True) -> str:
     return ""
 
 
+# ═══ Varios profesionales por cita ═══════════════════════════════════════
+
+def de_profesional(alias: str = "c") -> str:
+    """SQL: la cita es de ese profesional (uno de los que van). Lleva un ?."""
+    pre = f"{alias}." if alias else ""
+    return f"{pre}id IN (SELECT cita_id FROM cita_profesionales WHERE profesional_id = ?)"
+
+
+def nombres_profesionales(alias: str = "c") -> str:
+    """SQL: los nombres de los profesionales de la cita, separados por comas."""
+    return (f"""(SELECT GROUP_CONCAT(pr.nombre, ', ')
+                 FROM cita_profesionales cp JOIN profesionales pr ON pr.id = cp.profesional_id
+                 WHERE cp.cita_id = {alias}.id)""")
+
+
+def profesionales_de(con, cita_id: int) -> list[int]:
+    """Los profesionales de una cita, el principal primero."""
+    return [r[0] for r in con.execute(
+        """SELECT cp.profesional_id FROM cita_profesionales cp JOIN citas c ON c.id = cp.cita_id
+           WHERE cp.cita_id = ? ORDER BY cp.profesional_id = c.profesional_id DESC, cp.profesional_id""",
+        (cita_id,)).fetchall()]
+
+
+def lista_profesionales(valor) -> list[int]:
+    """La lista de profesionales que manda el panel: ids que existan, sin
+    repetir y en el orden en que vienen (el primero es el principal)."""
+    if valor is None:
+        return []
+    if not isinstance(valor, list):
+        raise HTTPException(422, "«profesionales» tiene que ser una lista.")
+    ids = []
+    for v in valor:
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Hay un profesional que no es válido.")
+        if n not in ids:
+            ids.append(n)
+    if ids:
+        marcas = ", ".join("?" * len(ids))
+        hay = {r["id"] for r in db.filas(f"SELECT id FROM profesionales WHERE id IN ({marcas})", tuple(ids))}
+        if len(hay) != len(ids):
+            raise HTTPException(422, "Alguno de los profesionales ya no existe.")
+    return ids
+
+
+def fijar_profesionales(con, cita_id: int, ids: list[int]):
+    """Deja en la cita justo esos profesionales."""
+    con.execute("DELETE FROM cita_profesionales WHERE cita_id = ?", (cita_id,))
+    for pid in ids:
+        con.execute("INSERT OR IGNORE INTO cita_profesionales (cita_id, profesional_id) VALUES (?, ?)",
+                    (cita_id, pid))
+
+
+def cambiar_principal(con, cita_id: int, antes, ahora):
+    """Cuando cambia solo el profesional principal (lo que puede tocar un
+    miembro): sale el de antes y entra el nuevo; los demás se quedan."""
+    if antes == ahora:
+        return
+    if antes:
+        con.execute("DELETE FROM cita_profesionales WHERE cita_id = ? AND profesional_id = ?",
+                    (cita_id, antes))
+    if ahora:
+        con.execute("INSERT OR IGNORE INTO cita_profesionales (cita_id, profesional_id) VALUES (?, ?)",
+                    (cita_id, ahora))
+
+
+def _profesionales_por_cita(ids: list[int]) -> dict[int, list[dict]]:
+    if not ids:
+        return {}
+    marcas = ", ".join("?" * len(ids))
+    salida: dict[int, list[dict]] = {}
+    for r in db.filas(f"""
+            SELECT cp.cita_id, pr.id, pr.nombre, pr.telefono, pr.id = c.profesional_id AS principal
+            FROM cita_profesionales cp JOIN profesionales pr ON pr.id = cp.profesional_id
+            JOIN citas c ON c.id = cp.cita_id
+            WHERE cp.cita_id IN ({marcas})
+            ORDER BY principal DESC, pr.nombre""", tuple(ids)):
+        salida.setdefault(r["cita_id"], []).append(r)
+    return salida
+
+
+def con_profesionales(filas: list[dict]) -> list[dict]:
+    """Pone a cada cita la lista de sus profesionales (ids), para el panel."""
+    por = _profesionales_por_cita([f["id"] for f in filas])
+    for f in filas:
+        f["profesionales"] = [p["id"] for p in por.get(f["id"], [])]
+    return filas
+
+
 _SQL = """
     SELECT c.*,
            p.nombre AS profesional, p.telefono AS profesional_tel,
@@ -137,7 +227,7 @@ def _filtro(u: dict | None) -> tuple[str, tuple]:
     if u is None or es_admin(u):
         return "1=1", ()
     if u.get("profesional_id"):
-        return "(c.usuario_id = ? OR c.profesional_id = ?)", (u["id"], u["profesional_id"])
+        return f"(c.usuario_id = ? OR {de_profesional('c')})", (u["id"], u["profesional_id"])
     return "c.usuario_id = ?", (u["id"],)
 
 
@@ -154,7 +244,10 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
     tope_fin = datetime.strptime(hasta, "%Y-%m-%d") + timedelta(days=1)
     salida = []
     filtro, params = _filtro(u)
-    for c in db.filas(_SQL.format(filtro=filtro), (hasta, desde, *params)):
+    filas = db.filas(_SQL.format(filtro=filtro), (hasta, desde, *params))
+    por = _profesionales_por_cita([c["id"] for c in filas])
+    for c in filas:
+        pros = por.get(c["id"], [])
         ini = _hora(c["inicio"], "Empieza")
         fin = _hora(c["fin"], "Termina") if c.get("fin") else ini + DURACION
         if not (ini < tope_fin and fin > tope_ini):
@@ -164,7 +257,10 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
             "estado_clave": c["estado_clave"],
             "inicio": c["inicio"][:16], "fin": (c["fin"] or "")[:16] or None,
             "fin_efectivo": fin.strftime(FORMATO),
-            "profesional_id": c["profesional_id"], "profesional": c["profesional"],
+            "profesional_id": c["profesional_id"],
+            "profesionales": [p["id"] for p in pros],
+            # Los nombres de todos los que van; el teléfono, del principal.
+            "profesional": ", ".join(p["nombre"] for p in pros) or c["profesional"],
             "profesional_tel": c["profesional_tel"],
             "cliente_id": c["cliente_id"], "cliente": c["cliente"],
             "cliente_tel": c["cliente_tel"],
@@ -176,12 +272,12 @@ def _citas(desde: str, hasta: str, u: dict | None = None,
             "motivo_cancelacion": c.get("motivo_cancelacion"),
             "_ini": ini, "_fin": fin,
         })
-    # Dos citas a la vez del mismo profesional: se marcan las dos. Las
-    # canceladas no cuentan, porque ya no ocupan ese hueco.
-    activas = [c for c in salida if c["estado_clave"] != "cancelada" and c["profesional_id"]]
+    # Dos citas a la vez con algún profesional en las dos: se marcan las dos.
+    # Las canceladas no cuentan, porque ya no ocupan ese hueco.
+    activas = [c for c in salida if c["estado_clave"] != "cancelada" and c["profesionales"]]
     for i, a in enumerate(activas):
         for b in activas[i + 1:]:
-            if (a["profesional_id"] == b["profesional_id"]
+            if (set(a["profesionales"]) & set(b["profesionales"])
                     and a["_ini"] < b["_fin"] and b["_ini"] < a["_fin"]):
                 a["solapa"] = b["solapa"] = True
     for c in salida:
@@ -374,18 +470,20 @@ def cita_formateada(cita_id: int) -> dict | None:
     return out
 
 
-def destinatarios_cita(con, obra_id, profesional_id) -> list[tuple[int, str]]:
+def destinatarios_cita(con, obra_id, profesionales) -> list[tuple[int, str]]:
     """A quién avisa una cita: al responsable de su obra y a quien tenga la
-    ficha del profesional de la cita. Cada usuario una vez, con su motivo
-    («responsable», «profesional» o «ambos»)."""
+    ficha de alguno de los profesionales de la cita (un id o una lista). Cada
+    usuario una vez, con su motivo («responsable», «profesional» o «ambos»)."""
     motivos: dict[int, str] = {}
     if obra_id:
         r = con.execute("SELECT usuario_id FROM obras WHERE id = ?", (obra_id,)).fetchone()
         if r and r["usuario_id"]:
             motivos[r["usuario_id"]] = "responsable"
-    if profesional_id:
+    if profesionales and not isinstance(profesionales, (list, tuple, set)):
+        profesionales = [profesionales]
+    for pid in profesionales or []:
         for r in con.execute("SELECT id FROM usuarios WHERE profesional_id = ? AND activo = 1",
-                             (profesional_id,)).fetchall():
+                             (pid,)).fetchall():
             motivos[r["id"]] = "ambos" if motivos.get(r["id"]) == "responsable" else "profesional"
     return list(motivos.items())
 
