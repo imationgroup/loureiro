@@ -1103,3 +1103,12 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .doc-nota__pie .borrar svg{width:15px;height:15px}
 .doc-nota__vacia{color:var(--muted);font-size:.9rem}
 .doc-notas .campo{margin-top:14px}
+
+/* Mapa de clientes (encima de la lista de Clientes) */
+.mapa-cli{margin-bottom:16px}
+.mapa-cli h3 span{font-weight:500;color:var(--muted);font-size:.82rem}
+.mapa-cli__mapa{height:420px;border-radius:12px;overflow:hidden;background:var(--ink-3)}
+.mapa-cli__mapa .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
+.mapa-cli__mapa .leaflet-popup-content{font-size:.86rem;line-height:1.45}
+.mapa-cli__error{padding:20px;color:var(--muted)}
+@media (max-width:640px){.mapa-cli__mapa{height:300px}}

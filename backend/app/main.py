@@ -32,6 +32,7 @@ from pydantic import BaseModel, EmailStr, Field
 from . import auth, db, documentos, empresa
 from .admin import router as router_admin, router_crud as router_admin_crud
 from .fichas import router as router_fichas
+from .geo import router as router_geo
 from .equipo import router as router_equipo
 from .estatutos import router as router_estatutos
 from .tiques import router as router_tiques
@@ -143,6 +144,7 @@ def _arranque():
 # se tragaría rutas concretas como /api/admin/dashboard.
 app.include_router(router_admin)
 app.include_router(router_fichas)
+app.include_router(router_geo)
 app.include_router(router_equipo)
 app.include_router(recordatorios.router)
 app.include_router(router_estatutos)
