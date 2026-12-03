@@ -2626,10 +2626,12 @@ function verDashboard() {
     // Pendientes
     h += '<div class="tarjeta"><h3>Pendiente <span>con IVA</span></h3>' +
          '<div style="display:grid;gap:14px">' +
-         '<div><b style="font-family:var(--ff-h);font-size:1.5rem;color:var(--verde)">' + eur(d.pendientes.cobro) + "</b>" +
-         '<div style="font-size:.83rem;color:var(--muted)">Por cobrar a clientes</div></div>' +
-         '<div><b style="font-family:var(--ff-h);font-size:1.5rem;color:var(--rojo)">' + eur(d.pendientes.pago) + "</b>" +
-         '<div style="font-size:.83rem;color:var(--muted)">Por pagar a proveedores</div></div>' +
+         '<button type="button" class="pendiente-btn" data-pendiente="cobro" title="Ver el desglose">' +
+         '<b style="font-family:var(--ff-h);font-size:1.5rem;color:var(--verde)">' + eur(d.pendientes.cobro) + "</b>" +
+         '<div style="font-size:.83rem;color:var(--muted)">Por cobrar a clientes · ver desglose</div></button>' +
+         '<button type="button" class="pendiente-btn" data-pendiente="pago" title="Ver el desglose">' +
+         '<b style="font-family:var(--ff-h);font-size:1.5rem;color:var(--rojo)">' + eur(d.pendientes.pago) + "</b>" +
+         '<div style="font-size:.83rem;color:var(--muted)">Por pagar a proveedores · ver desglose</div></button>' +
          "</div></div>";
     h += "</div>";
 
@@ -2666,7 +2668,44 @@ function verDashboard() {
 
     $("#vista").innerHTML = h;
     activarEnlacesFicha($("#vista"));
+    $$("[data-pendiente]").forEach(function (b) {
+      b.addEventListener("click", function () { desglosePendiente(b.dataset.pendiente, d.pendientes); });
+    });
   }).catch(error);
+}
+
+// Desglose de lo pendiente del panel general: qué hay por cobrar (facturas
+// sin cobrar, ingresos a mano y obras terminadas sin facturar) o por pagar
+// (gastos sin pagar), con IVA.
+function desglosePendiente(cual, pend) {
+  var cobro = cual === "cobro";
+  var filas = (cobro ? pend.cobro_detalle : pend.pago_detalle) || [];
+  var hoyIso = new Date().toISOString().slice(0, 10);
+  var cuerpo = !filas.length
+    ? '<div class="vacia">Nada pendiente.</div>'
+    : '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' + filas.map(function (x) {
+        var sub = [];
+        if (cobro && x.cliente) sub.push(esc(x.cliente));
+        if (!cobro && x.a_quien) sub.push(esc(x.a_quien));
+        if (!cobro && x.categoria) sub.push(esc(x.categoria));
+        if (x.fecha) sub.push(fecha(x.fecha));
+        if (x.vencimiento) sub.push(x.vencimiento < hoyIso
+          ? "<b class='fx-txt-rojo'>vencida " + fecha(x.vencimiento) + "</b>"
+          : "vence " + fecha(x.vencimiento));
+        var obra = x.obra_id ? enlaceFicha("ficha_obra", x.obra_id, esc(x.obra || "Obra")) : "";
+        return "<tr><td><b>" + esc(x.texto) + "</b>" + (obra ? " · " + obra : "") +
+               "<div style='font-size:.8rem;color:var(--muted)'>" + sub.join(" · ") + "</div></td>" +
+               '<td style="text-align:right;white-space:nowrap"><b>' + eur(x.importe) + "</b></td></tr>";
+      }).join("") +
+      '<tr><td><b>Total</b></td><td style="text-align:right;white-space:nowrap"><b>' +
+      eur(cobro ? pend.cobro : pend.pago) + "</b></td></tr></tbody></table></div>";
+  modal(cobro ? "Por cobrar a clientes · con IVA" : "Por pagar a proveedores · con IVA", cuerpo,
+        (!cobro ? '<a class="btn btn--fant" href="#costes?pagado=0" id="pd-gastos">Ver en Gastos</a>' : "") +
+        '<button class="btn btn--amber" id="pd-cerrar">Cerrar</button>', true);
+  $("#pd-cerrar").addEventListener("click", cerrarModal);
+  if ($("#pd-gastos")) $("#pd-gastos").addEventListener("click", cerrarModal);
+  activarEnlacesFicha($("#modal"));
+  $$("#modal [data-ficha]").forEach(function (a) { a.addEventListener("click", cerrarModal); });
 }
 
 // El panel de un miembro del equipo: sus obras activas, lo que ha ganado en

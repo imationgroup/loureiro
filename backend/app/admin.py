@@ -27,7 +27,7 @@ from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_presupuestos, i
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
                      lista_profesionales, profesionales_de, validar_cita)
-from .documentos import totales
+from .documentos import total_obra_con_iva, totales
 from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
 from .tiempos import MANO_DE_OBRA, _duracion, comprobar_obra, gasto_de_parte, gastos_del_profesional
@@ -1444,6 +1444,65 @@ def _meses_del_periodo(periodo: str, hoy: date) -> tuple[str, list[str]]:
     return "%Y-%m", meses
 
 
+def _pendientes(u: dict) -> dict:
+    """Lo pendiente de cobro y de pago, con IVA (es lo que paga el cliente y
+    lo que se paga al proveedor), con su desglose.
+
+    Por cobrar: las facturas emitidas sin cobrar (con el total de sus líneas,
+    no el apunte redondeado a base), los ingresos apuntados a mano sin cobrar
+    y, de cada obra terminada, lo que queda sin facturar de su presupuesto:
+    una obra terminada sin factura está entera por cobrar.
+    """
+    cobro: list[dict] = []
+    f, p = filtro_responsable(u, "fa")
+    for x in db.filas(f"""
+            SELECT fa.id, fa.numero, fa.fecha, fa.vencimiento, fa.obra_id, ob.titulo AS obra,
+                   TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente
+            FROM facturas fa LEFT JOIN obras ob ON ob.id = fa.obra_id
+            LEFT JOIN clientes c ON c.id = fa.cliente_id
+            WHERE fa.estado = 'emitida' AND {f} ORDER BY fa.fecha""", p):
+        t = totales(db.filas("SELECT * FROM factura_lineas WHERE factura_id = ?", (x["id"],)))["total"]
+        cobro.append({"tipo": "factura", "id": x["id"], "obra_id": x["obra_id"], "obra": x["obra"],
+                      "cliente": x["cliente"], "fecha": x["fecha"], "vencimiento": x["vencimiento"],
+                      "texto": "Factura " + (x["numero"] or "sin número"), "importe": round(t, 2)})
+    f, p = filtro_responsable(u, "i")
+    for x in db.filas(f"""
+            SELECT i.id, i.concepto, i.fecha, i.obra_id, ob.titulo AS obra,
+                   i.importe * (1 + i.iva / 100.0) AS importe
+            FROM ingresos i LEFT JOIN obras ob ON ob.id = i.obra_id
+            WHERE i.cobrado = 0 AND i.factura_id IS NULL AND {f} ORDER BY i.fecha""", p):
+        cobro.append({"tipo": "ingreso", "id": x["id"], "obra_id": x["obra_id"], "obra": x["obra"],
+                      "fecha": x["fecha"], "texto": x["concepto"] or "Ingreso", "importe": round(x["importe"], 2)})
+    f, p = filtro_responsable(u, "o")
+    for o in db.filas(f"""
+            SELECT o.id, o.titulo, o.presupuesto_id, o.importe_venta, o.fecha_fin_real,
+                   TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente
+            FROM obras o LEFT JOIN clientes c ON c.id = o.cliente_id
+            WHERE o.estado = 'terminada' COLLATE NOCASE AND {f}""", p):
+        facturado = sum(totales(db.filas("SELECT * FROM factura_lineas WHERE factura_id = ?", (fa["id"],)))["total"]
+                        for fa in db.filas("SELECT id FROM facturas WHERE obra_id = ? AND estado != 'anulada'",
+                                           (o["id"],)))
+        facturado += db.escalar("""SELECT SUM(importe * (1 + iva / 100.0)) FROM ingresos
+                                   WHERE obra_id = ? AND factura_id IS NULL""", (o["id"],))
+        resto = round(total_obra_con_iva(o) - facturado, 2)
+        if resto > 0:
+            cobro.append({"tipo": "obra", "id": o["id"], "obra_id": o["id"], "obra": o["titulo"],
+                          "cliente": o["cliente"], "fecha": (o["fecha_fin_real"] or "")[:10],
+                          "texto": "Sin facturar" if not facturado else "Resto sin facturar",
+                          "importe": resto})
+    f, p = filtro_responsable(u, "g")
+    pago = [dict(x, importe=round(x["importe"], 2)) for x in db.filas(f"""
+        SELECT g.id, g.concepto AS texto, g.fecha, g.obra_id, ob.titulo AS obra, g.categoria,
+               COALESCE(pr.nombre, pf.nombre) AS a_quien,
+               g.importe * (1 + g.iva / 100.0) AS importe
+        FROM costes g LEFT JOIN obras ob ON ob.id = g.obra_id
+        LEFT JOIN proveedores pr ON pr.id = g.proveedor_id
+        LEFT JOIN profesionales pf ON pf.id = g.profesional_id
+        WHERE g.pagado = 0 AND {f} ORDER BY g.fecha""", p)]
+    return {"cobro": round(sum(x["importe"] for x in cobro), 2), "cobro_detalle": cobro,
+            "pago": round(sum(x["importe"] for x in pago), 2), "pago_detalle": pago}
+
+
 @router.get("/dashboard")
 def dashboard(periodo: str | None = None, u: dict = Depends(sesion_actual)):
     """El resumen. Lo tiene todo el mundo, cada uno con sus números.
@@ -1499,15 +1558,7 @@ def dashboard(periodo: str | None = None, u: dict = Depends(sesion_actual)):
         # es lo que paga el cliente y lo que se paga al proveedor. Lo cobrado de
         # facturas sale de sus líneas (no del apunte redondeado a base), y se
         # suman los ingresos apuntados a mano sin factura.
-        "pendientes": {
-            "cobro": round(sum(
-                totales(db.filas("SELECT * FROM factura_lineas WHERE factura_id = ?", (x["id"],)))["total"]
-                for x in db.filas(f"SELECT id FROM facturas WHERE estado = 'emitida' AND {f}", p))
-                + db.escalar(f"""SELECT SUM(importe * (1 + iva / 100.0)) FROM ingresos
-                                 WHERE cobrado = 0 AND factura_id IS NULL AND {f}""", p), 2),
-            "pago": round(db.escalar(
-                f"SELECT SUM(importe * (1 + iva / 100.0)) FROM costes WHERE pagado = 0 AND {f}", p), 2),
-        },
+        "pendientes": _pendientes(u),
         "evolucion": [{"mes": m, "ingresos": (por_mes.get(m) or {}).get("ingresos", 0),
                        "gastos": (por_mes.get(m) or {}).get("gastos", 0)} for m in meses],
         "obras_recientes": db.filas(f"""
