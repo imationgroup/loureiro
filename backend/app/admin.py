@@ -184,7 +184,7 @@ TABLAS = {
         obligatorios=("nombre",),
         modulo="proveedores", lectura=("proveedores", "stock", "costes")),
     "obras": Tabla("obras",
-        ["codigo", "titulo", "cliente_id", "presupuesto_id", "direccion", "numero",
+        ["titulo", "cliente_id", "presupuesto_id", "direccion", "numero",
          "piso", "cp", "ciudad", "ayuntamiento", "provincia", "estado",
          "fecha_inicio", "fecha_fin_prevista",
          "fecha_fin_real", "importe_venta", "notas"],

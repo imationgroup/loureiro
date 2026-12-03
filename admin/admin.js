@@ -33,6 +33,11 @@ function eur(n) {
 }
 function num(n) { return (Number(n) || 0).toLocaleString("es-ES", { maximumFractionDigits: 2 }); }
 function fecha(f) { return f ? String(f).slice(0, 10).split("-").reverse().join("/") : ""; }
+// La fecha y, si la tiene (y no es las 00:00), la hora: «03/12/2026 08:30».
+function fechaYHora(f) {
+  var h = /[T ](\d{2}:\d{2})/.exec(String(f || ""));
+  return fecha(f) + (h && h[1] !== "00:00" ? " " + h[1] : "");
+}
 
 var ico = {
   panel:'<path d="M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z"/>',
@@ -729,7 +734,6 @@ var MODULOS = {
     direccionDe: { campo: "cliente_id", de: "clientes" },
     campos: [
       { c: "titulo", t: "Título de la obra", req: true },
-      { c: "codigo", t: "Código", mitad: true, ayuda: "Referencia interna, p. ej. OB-2026-014" },
       { c: "estado", t: "Estado", tipo: "lista", de: "listas/obra-estados", mitad: true },
       { c: "cliente_id", t: "Cliente", tipo: "ref", de: "clientes", mitad: true },
       { c: "presupuesto_id", t: "Presupuesto", tipo: "busca", de: "documentos/presupuestos",
@@ -750,9 +754,10 @@ var MODULOS = {
       { c: "provincia", t: "Provincia", tipo: "provincia", mitad: true },
       { c: "ayuntamiento", t: "Ayuntamiento", tipo: "ciudad", mitad: true },
       { c: "ciudad", t: "Población", tipo: "ciudad", mitad: true },
-      { c: "fecha_inicio", t: "Inicio", tipo: "fecha", mitad: true },
-      { c: "fecha_fin_prevista", t: "Fin previsto", tipo: "fecha", mitad: true },
-      { c: "fecha_fin_real", t: "Fin real", tipo: "fecha", mitad: true },
+      // Con hora (pedido el 2026-12-03). Las que solo tenían día se abren a las 00:00.
+      { c: "fecha_inicio", t: "Inicio", tipo: "fechahora", mitad: true },
+      { c: "fecha_fin_prevista", t: "Fin previsto", tipo: "fechahora", mitad: true },
+      { c: "fecha_fin_real", t: "Fin real", tipo: "fechahora", mitad: true },
       { c: "notas", t: "Notas", tipo: "area" }
     ]
   },
@@ -1632,7 +1637,12 @@ function valoresSoloSi(s) {
 
 function campoHTML(campo, valor, esNuevo) {
   var v = valor === null || valor === undefined ? "" : valor;
-  if (campo.tipo === "fechahora" && v) v = String(v).slice(0, 16);
+  if (campo.tipo === "fechahora" && v) {
+    v = String(v).replace(" ", "T").slice(0, 16);
+    // Lo guardado solo con el día (antes de poder poner hora): a las 00:00,
+    // para que el campo no salga vacío y se pierda al guardar.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v += "T00:00";
+  }
   // El responsable y el profesional se ponen en quien ha entrado siempre que
   // estén vacíos, también al editar algo que no tenía a nadie. El resto de
   // valores por defecto, solo en lo nuevo.
@@ -2691,7 +2701,7 @@ function panelMiembro(d, periodo) {
       term.map(function (o) {
         return "<tr><td><b>" + esc(o.titulo) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
                lugarObra(o) +
-               (o.fecha_fin_real ? " · terminada el " + esc(fecha(o.fecha_fin_real)) : "") + "</div></td>" +
+               (o.fecha_fin_real ? " · terminada el " + esc(fechaYHora(o.fecha_fin_real)) : "") + "</div></td>" +
                '<td class="num">' + esc(duracion(o.segundos)) + "</td>" +
                '<td class="num"><b>' + esc(eur(o.ganado)) + "</b></td>" +
                '<td class="num">' + esc(eur(o.cobrado)) + "</td>" +
@@ -2820,7 +2830,6 @@ function verObras() {
         var margen = (o.importe_venta || 0) - (o.costes || 0);
         var pct = o.importe_venta ? Math.round(margen / o.importe_venta * 100) : null;
         return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" +
-             (o.codigo ? '<div style="font-size:.78rem;color:var(--muted-2)">' + esc(o.codigo) + "</div>" : "") +
              "</td>" + (veClientes() ? "<td>" + (esc(o.cliente) || "—") + "</td>" : "") +
              (esAdmin() ? "<td>" + (esc(nombreDe("equipo", o.usuario_id)) || "—") + "</td>" : "") +
              '<td><span class="tag ' + claseEstadoObra(o.estado, res[5]) + '">' + esc(o.estado) + "</span></td>" +
@@ -2859,7 +2868,7 @@ function verObras() {
           if (est.estado && o.estado !== est.estado) return false;
           if (est.periodo && String(o.fecha_inicio || o.creado || "").slice(0, est.periodo.length) !== est.periodo) return false;
           if (clis && clis.indexOf(String(o.cliente_id)) < 0) return false;
-          return !q || llano([o.titulo, o.codigo, o.cliente, o.ciudad, o.estado].join(" ")).indexOf(q) >= 0;
+          return !q || llano([o.titulo, o.cliente, o.ciudad, o.estado].join(" ")).indexOf(q) >= 0;
         });
 
         // Resumen de lo que se ve: presupuestado, gastos y margen.
@@ -3408,7 +3417,7 @@ function verFichaCliente() {
         h += seccion("Obras", obras.length, obras.map(function (o) {
           var margen = (o.importe_venta || 0) - (o.costes || 0);
           return '<tr data-obra="' + o.id + '"><td><b>' + esc(o.titulo) + "</b>" +
-            (o.codigo ? '<div class="fc-sub">' + esc(o.codigo) + "</div>" : "") + "</td>" +
+            "</td>" +
             '<td><span class="tag ' + claseEstadoObra(o.estado, cache["listas/obra-estados"]) + '">' + esc(o.estado) + "</span></td>" +
             '<td class="num">' + eur(o.importe_venta) + '</td><td class="num">' + eur(o.costes) + "</td>" +
             '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"><b>' + eur(margen) + "</b></td></tr>";
@@ -3593,7 +3602,7 @@ function verFichaObra() {
       var d = res[0], o = d.obra, din = d.dinero, hoy = isoDia(new Date());
       actualizarUrl({ id: id });
       $("#vista-titulo").textContent = o.titulo;
-      $("#vista-sub").textContent = ["Obra", o.codigo, veClientes() ? o.cliente : "", o.ciudad].filter(Boolean).join(" · ");
+      $("#vista-sub").textContent = ["Obra", veClientes() ? o.cliente : "", o.ciudad].filter(Boolean).join(" · ");
 
       var acc = '<button class="btn btn--fant" id="fo-volver">← Obras</button>' +
         '<button class="btn btn--fant" id="fo-editar">' + svg(ico.lapiz) + "Editar</button>" +
@@ -3665,13 +3674,13 @@ function verFichaObra() {
         var texto;
         if (o.fecha_fin_real) {
           var desvio = o.fecha_fin_prevista ? diasEntre(o.fecha_fin_prevista, o.fecha_fin_real) : 0;
-          texto = "Terminada el " + fecha(o.fecha_fin_real) + (o.fecha_fin_prevista
+          texto = "Terminada el " + fechaYHora(o.fecha_fin_real) + (o.fecha_fin_prevista
             ? (desvio > 0 ? " · " + plural(desvio, "día", "días") + " tarde" : desvio < 0 ? " · " + plural(-desvio, "día", "días") + " antes" : " · en plazo")
             : "");
         } else if (hecho < 0) texto = "Empieza en " + plural(-hecho, "día", "días");
         else if (hoy > o.fecha_fin_prevista) texto = plural(diasEntre(o.fecha_fin_prevista, hoy), "día", "días") + " de retraso";
         else texto = "Día " + hecho + " de " + total + " · quedan " + plural(diasEntre(hoy, o.fecha_fin_prevista), "día", "días");
-        plazo = barraFicha("Plazo", Math.max(0, hecho), total, esc(fecha(o.fecha_inicio)) + " → " + esc(fecha(o.fecha_fin_prevista || fin)) + " · " + esc(texto),
+        plazo = barraFicha("Plazo", Math.max(0, hecho), total, esc(fechaYHora(o.fecha_inicio)) + " → " + esc(fechaYHora(o.fecha_fin_prevista || fin)) + " · " + esc(texto),
                            o.fecha_fin_real ? "verde" : hecho > total ? "rojo" : hecho / total >= .85 ? "amber" : "azul");
       }
       var pres = (d.presupuestos || []).filter(function (p) { return p.id === o.presupuesto_id; })[0];
@@ -3685,9 +3694,9 @@ function verFichaObra() {
         dt("Dirección", dir ? esc(dir) + ' · <a href="#" id="fo-ruta">Cómo llegar</a>' : "") +
         dt("Presupuesto", pres ? esc(pres.numero || "#" + pres.id) + ' <span class="tag ' + claseEstadoDoc(pres.estado) + '">' +
            esc(pres.firmado_el ? "firmado" : pres.estado) + "</span>" : "") +
-        dt("Inicio", esc(fecha(o.fecha_inicio))) +
-        dt("Fin previsto", esc(fecha(o.fecha_fin_prevista))) +
-        dt("Fin real", esc(fecha(o.fecha_fin_real))) +
+        dt("Inicio", esc(fechaYHora(o.fecha_inicio))) +
+        dt("Fin previsto", esc(fechaYHora(o.fecha_fin_prevista))) +
+        dt("Fin real", esc(fechaYHora(o.fecha_fin_real))) +
         (esAdmin() ? dt("Responsable", esc(nombreDe("equipo", o.usuario_id))) : "") +
         dt("Alta", esc(fecha(o.creado))) +
         "</dl>" + (o.notas ? '<div class="fc-notas-ficha">' + textoRico(o.notas) + "</div>" : "") + "</div></div>";
@@ -5058,7 +5067,7 @@ function abrirTarea(id) {
     modal("Pedir valoración" + (t.cliente ? " a " + t.cliente : ""),
       '<div class="aviso aviso--err" id="tr-err" hidden></div>' +
       '<p style="color:var(--muted);line-height:1.55">Se ha terminado la obra <b>' + esc(t.obra || "sin obra") +
-      "</b>" + (t.fecha_fin_real ? " (" + esc(fecha(t.fecha_fin_real)) + ")" : "") +
+      "</b>" + (t.fecha_fin_real ? " (" + esc(fechaYHora(t.fecha_fin_real)) + ")" : "") +
       ". Mándale al cliente el enlace para que deje su valoración en Google.</p>" +
       (hecha ? '<p style="margin:0 0 6px">' + estadoTarea(t) + ' <small style="color:var(--muted-2)">' +
                esc(fecha(t.hecha_el)) + "</small></p>" : "") +
