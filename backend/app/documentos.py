@@ -29,7 +29,10 @@ DOCUMENTOS = {
         # sale cada obra, aunque no tenga la pestaña de presupuestos. Solo la
         # lista: abrir, editar o descargar uno sigue pidiendo su módulo.
         "lectura": ("presupuestos", "obras"),
-        "campos": ["numero", "cliente_id", "obra_id", "visita_id", "fecha", "validez",
+        # cliente_id: a quien se factura, el que firma y contra quien va lo
+        # contable y legal. cliente_final_id: la casa donde se trabaja, de la
+        # que sale la dirección (vacío = la del cliente).
+        "campos": ["numero", "cliente_id", "cliente_final_id", "obra_id", "visita_id", "fecha", "validez",
                    "estado", "notas", "motivo_cancelacion", "cancelado_el"],
     },
     "facturas": {
@@ -349,10 +352,15 @@ def listar(tipo: str, u: dict = Depends(sesion_actual)):
     d = _doc(tipo)
     exigir(u, *d.get("lectura", (tipo,)))
     cond, params = filtro_responsable(u, "x")
+    # Solo el presupuesto tiene cliente final.
+    final = tipo == "presupuestos"
     docs = db.filas(f"""
         SELECT x.*, TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente, o.titulo AS obra
+               {", NULLIF(TRIM(COALESCE(cf.nombre, '') || ' ' || COALESCE(cf.apellidos, '')), '') AS cliente_final"
+                if final else ""}
         FROM {d['tabla']} x
         LEFT JOIN clientes c ON c.id = x.cliente_id
+        {"LEFT JOIN clientes cf ON cf.id = x.cliente_final_id" if final else ""}
         LEFT JOIN obras o ON o.id = x.obra_id
         WHERE {cond}
         ORDER BY x.fecha DESC, x.id DESC

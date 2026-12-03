@@ -925,6 +925,9 @@ MIGRACIONES = [
     # dirección. El cliente de siempre (cliente_id) es a quien se le factura y
     # contra quien va todo lo contable y legal. Vacío = el mismo.
     ("visitas", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
+    # Lo mismo en el presupuesto: el cliente es a quien se le factura y el
+    # que firma; el cliente final, la casa donde se hace el trabajo.
+    ("presupuestos", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
