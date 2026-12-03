@@ -5780,13 +5780,21 @@ function verContabilidad() {
   api("/api/admin/informes/contabilidad?anio=" + anio).then(function (d) {
     var t = d.totales;
     var resultado = (t.ingresos || 0) - (t.gastos || 0);
+    // El IRPF va sobre el resultado del año entero (lo que se pierde un mes
+    // resta de lo que se gana otro), como en la declaración. Ver irpfDe.
+    var irpf = irpfDe(resultado), resultadoNeto = resultado - irpf;
     var ivaLiquidar = (t.iva_repercutido || 0) - (t.iva_soportado || 0);
     var hayIva = d.con_iva !== false;
 
     var h = '<div class="metricas">' +
       metrica(eur(t.ingresos), "Ingresos " + anio + " · " + etiquetaIva(), "metrica--verde") +
       metrica(eur(t.gastos), "Gastos " + anio + " · " + etiquetaIva(), "metrica--rojo") +
-      metrica(eur(resultado), "Resultado", resultado >= 0 ? "metrica--verde" : "metrica--rojo") +
+      metrica(eur(resultado), pctIrpf() ? "Resultado antes de IRPF" : "Resultado",
+              resultado >= 0 ? (pctIrpf() ? "" : "metrica--verde") : "metrica--rojo") +
+      (pctIrpf()
+        ? metrica(eur(irpf), "IRPF estimado · " + pctIrpf() + " % del resultado", "") +
+          metrica(eur(resultadoNeto), "Resultado tras IRPF", resultadoNeto >= 0 ? "metrica--verde" : "metrica--rojo")
+        : "") +
       (hayIva ? metrica(eur(ivaLiquidar), "IVA a liquidar", "metrica--azul") : "") +
       metrica(eur(t.pendiente_cobro), "Pendiente de cobro", "") +
       metrica(eur(t.pendiente_pago), "Pendiente de pago", "") +
@@ -5815,6 +5823,21 @@ function verContabilidad() {
         }).join("") + "</tbody></table></div>"
       : '<div class="vacia">Sin gastos registrados.</div>') + "</div>";
     h += "</div>";
+
+    h += '<div class="tarjeta" style="margin-top:16px"><h3>IRPF <span>' + anio + "</span></h3>" +
+      (pctIrpf()
+        ? '<div class="tabla-scroll"><table><tbody>' +
+          "<tr><td>Resultado (ingresos − gastos, " + etiquetaIva() + ")</td><td class=\"num\">" + eur(resultado) + "</td></tr>" +
+          "<tr><td>IRPF estimado (" + pctIrpf() + " % del resultado" + (resultado > 0 ? "" : "; sin beneficio no hay") +
+            ")</td><td class=\"num\">" + eur(irpf) + "</td></tr>" +
+          "<tr><td><b>Resultado tras IRPF</b></td><td class=\"num\"><b>" + eur(resultadoNeto) + "</b></td></tr>" +
+          "</tbody></table></div>" +
+          '<p style="color:var(--muted-2);font-size:.83rem;margin-top:10px">Se calcula sobre el resultado del año, no ' +
+          "sobre lo facturado. Las retenciones que te practiquen en las facturas y los pagos fraccionados son " +
+          "adelantos de este mismo IRPF: no se suman, se descuentan de lo que salga en la declaración.</p>"
+        : '<p style="color:var(--muted)">No hay porcentaje de IRPF puesto. Ponlo en Configuración › IRPF y aquí ' +
+          "verás el IRPF estimado del año y el resultado tras IRPF.</p>") +
+      "</div>";
 
     h += '<div class="tarjeta" style="margin-top:16px"><h3>IVA</h3>' +
       (hayIva
