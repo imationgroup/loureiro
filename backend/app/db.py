@@ -325,6 +325,15 @@ CREATE TABLE IF NOT EXISTS citas (
   creado         TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Los profesionales que van a una cita. citas.profesional_id es el primero
+-- (el principal) y también está aquí; el administrador puede poner varios.
+CREATE TABLE IF NOT EXISTS cita_profesionales (
+  cita_id        INTEGER NOT NULL REFERENCES citas(id) ON DELETE CASCADE,
+  profesional_id INTEGER NOT NULL REFERENCES profesionales(id) ON DELETE CASCADE,
+  PRIMARY KEY (cita_id, profesional_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cita_profesionales_pro ON cita_profesionales(profesional_id);
+
 -- ── Visitas ──────────────────────────────────────────────────────────
 -- Lo que se ve y se apunta en casa del cliente antes de presupuestar: notas y
 -- fotos. Un presupuesto puede decir de qué visita sale (presupuestos.visita_id).
@@ -1066,6 +1075,12 @@ def migrar():
     _estado_modificacion(con)
     _quitar_categorias(con)
     _tareas_de_citas_recientes(con)
+    # El profesional principal de cada cita está siempre entre los suyos (las
+    # de antes de poder poner varios, y por si alguno se quedó fuera).
+    con.execute("""INSERT OR IGNORE INTO cita_profesionales (cita_id, profesional_id)
+                   SELECT id, profesional_id FROM citas
+                   WHERE profesional_id IS NOT NULL
+                     AND profesional_id IN (SELECT id FROM profesionales)""")
     if not con.execute("SELECT COUNT(*) FROM cita_estados").fetchone()[0]:
         for i, (nombre, clave) in enumerate(ESTADOS_CITA, 1):
             con.execute("INSERT INTO cita_estados (nombre, orden, clave) VALUES (?,?,?)",

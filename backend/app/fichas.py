@@ -23,6 +23,7 @@ from .auth import es_admin, exigir, filtro_responsable, obras_suyas, puede, sesi
 from .documentos import totales
 from .iva import imp, venta
 from .tiempos import MANO_DE_OBRA
+from .agenda import de_profesional, nombres_profesionales
 
 router = APIRouter(prefix="/api/admin", tags=["panel"])
 
@@ -135,14 +136,15 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
     ahora = _ahora()
     res["citas"] = None
     if puede(u, "agenda"):
-        campos = """x.id, x.titulo, x.tipo, x.inicio, x.fin, x.estado, pr.nombre AS profesional"""
+        campos = f"""x.id, x.titulo, x.tipo, x.inicio, x.fin, x.estado,
+                     {nombres_profesionales('x')} AS profesional"""
         res["citas"] = {
             "proximas": db.filas(f"""
-                SELECT {campos} FROM citas x LEFT JOIN profesionales pr ON pr.id = x.profesional_id
+                SELECT {campos} FROM citas x
                 WHERE x.obra_id = ? AND x.inicio >= ? AND {VIVA}
                 ORDER BY x.inicio LIMIT 5""", (id_, ahora[:10])),
             "ultima": db.fila(f"""
-                SELECT {campos} FROM citas x LEFT JOIN profesionales pr ON pr.id = x.profesional_id
+                SELECT {campos} FROM citas x
                 WHERE x.obra_id = ? AND x.inicio < ? AND {NO_CANCELADA}
                 ORDER BY x.inicio DESC LIMIT 1""", (id_, ahora[:10])),
         }
@@ -295,10 +297,10 @@ def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
             "proximas": db.filas(f"""
                 SELECT x.id, x.titulo, x.tipo, x.inicio, x.fin, x.estado, o.titulo AS obra
                 FROM citas x LEFT JOIN obras o ON o.id = x.obra_id
-                WHERE x.profesional_id = ? AND x.inicio >= ? AND {VIVA} AND {fc}
+                WHERE {de_profesional('x')} AND x.inicio >= ? AND {VIVA} AND {fc}
                 ORDER BY x.inicio LIMIT 6""", (id_, _ahora()[:10], *pc)),
             "mes": db.escalar(f"""SELECT COUNT(*) FROM citas x
-                                  WHERE x.profesional_id = ? AND {NO_CANCELADA}
+                                  WHERE {de_profesional('x')} AND {NO_CANCELADA}
                                     AND substr(x.inicio, 1, 7) = ? AND {fc}""",
                               (id_, hoy.strftime("%Y-%m"), *pc)) or 0,
         }
@@ -319,11 +321,10 @@ def agenda_de_cliente(u: dict, cliente_id: int) -> dict | None:
         return None
     f, p = filtro_responsable(u, "x")
     if not es_admin(u) and u.get("profesional_id"):
-        f, p = "(x.usuario_id = ? OR x.profesional_id = ?)", (u["id"], u["profesional_id"])
+        f, p = f"(x.usuario_id = ? OR {de_profesional('x')})", (u["id"], u["profesional_id"])
     hoy = _ahora()[:10]
-    campos = "x.id, x.titulo, x.tipo, x.inicio, x.estado, o.titulo AS obra, pr.nombre AS profesional"
-    desde = """FROM citas x LEFT JOIN obras o ON o.id = x.obra_id
-               LEFT JOIN profesionales pr ON pr.id = x.profesional_id"""
+    campos = f"x.id, x.titulo, x.tipo, x.inicio, x.estado, o.titulo AS obra, {nombres_profesionales('x')} AS profesional"
+    desde = """FROM citas x LEFT JOIN obras o ON o.id = x.obra_id"""
     return {
         "proximas": db.filas(f"""SELECT {campos} {desde}
             WHERE x.cliente_id = ? AND x.inicio >= ? AND {VIVA} AND {f}
