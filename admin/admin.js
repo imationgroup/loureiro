@@ -7823,7 +7823,57 @@ function bloqueHTML(b) {
   if (b.tipo === "fuente") return '<p class="doc-fuente">Fuente: ' + negrita(b.texto) + "</p>";
   if (b.tipo === "tabla") return tablaDocHTML(b);
   if (b.tipo === "prueba") return pruebaHTML(b);
+  if (b.tipo === "video") return videoHTML(b);
   return "";
+}
+
+// Un vídeo de YouTube, que se ve aquí mismo (sin cookies de seguimiento) y
+// con el enlace por si se quiere abrir en la aplicación.
+function videoHTML(b) {
+  var m = /(?:v=|youtu\.be\/|embed\/)([\w-]{11})/.exec(b.url || "");
+  return (b.texto ? "<p>" + negrita(b.texto) + "</p>" : "") +
+    (m ? '<div class="doc-video"><iframe src="https://www.youtube-nocookie.com/embed/' + m[1] + '" ' +
+         'title="' + esc(b.texto || "Vídeo") + '" loading="lazy" allowfullscreen ' +
+         'allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"></iframe></div>' : "") +
+    '<p class="doc-fuente"><a href="' + esc(b.url) + '" target="_blank" rel="noopener">' +
+    "Abrir el vídeo en YouTube</a></p>";
+}
+
+// Las notas del equipo al final de un documento: cualquiera las añade; las
+// borra quien las escribió o el administrador.
+function notasDoc(slug) {
+  var caja = $("#doc-notas");
+  if (!caja) return;
+  var pintar = function (notas) {
+    caja.innerHTML = "<h3>Notas del equipo</h3>" +
+      (notas.length ? notas.map(function (n) {
+        var mia = esAdmin() || (YO && n.usuario_id === YO.id);
+        return '<div class="doc-nota"><div class="doc-nota__texto">' + textoRico(n.texto) + "</div>" +
+          '<div class="doc-nota__pie">' + esc(n.autor || "—") + " · " + esc(hace(n.creado)) +
+          (mia ? ' <button class="borrar" data-borrar-nota="' + n.id + '" title="Borrar la nota">' +
+                 svg(ico.papelera) + "</button>" : "") + "</div></div>";
+      }).join("") : '<p class="doc-nota__vacia">Todavía no hay notas.</p>') +
+      '<div class="campo"><label for="doc-nota-txt">Añadir una nota</label>' +
+      '<textarea id="doc-nota-txt" rows="3" placeholder="Lo que conviene saber al hacerlo"></textarea></div>' +
+      '<div class="aviso aviso--err" id="doc-nota-err" hidden></div>' +
+      '<button class="btn btn--amber" id="doc-nota-add">' + svg(ico.mas) + "Añadir nota</button>";
+    var err = function (e) { var el = $("#doc-nota-err"); el.textContent = e.message; el.hidden = false; };
+    $("#doc-nota-add").addEventListener("click", function () {
+      var t = $("#doc-nota-txt").value.trim(), btn = this;
+      if (!t) return;
+      btn.disabled = true;
+      api("/api/admin/documentacion/" + slug + "/notas", { metodo: "POST", datos: { texto: t } })
+        .then(pintar).catch(function (e) { btn.disabled = false; err(e); });
+    });
+    $$("[data-borrar-nota]", caja).forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (!confirm("¿Borrar esta nota?")) return;
+        api("/api/admin/documentacion/" + slug + "/notas/" + b.dataset.borrarNota, { metodo: "DELETE" })
+          .then(pintar).catch(err);
+      });
+    });
+  };
+  api("/api/admin/documentacion/" + slug + "/notas").then(pintar).catch(error);
 }
 
 function tablaDocHTML(b) {
@@ -7883,8 +7933,10 @@ function verGuia() {
       });
     }
     if (d.aviso) h += bloqueHTML({ tipo: "aviso", texto: d.aviso });
+    h += '<section class="doc-notas" id="doc-notas"></section>';
     h += '<p class="doc__pie">Actualizado ' + esc(fecha(d.actualizado)) + "</p>";
     $("#vista").innerHTML = h + "</article>";
+    notasDoc(d.slug);
   }).catch(error);
 }
 

@@ -156,6 +156,12 @@ def _bloque(b: dict, est: dict) -> list:
         return [Paragraph("Fuente: " + _texto(b["texto"]), est["pie"]), Spacer(1, 7)]
     if tipo == "prueba":
         return _prueba(b, est)
+    if tipo == "video":
+        # En papel no hay vídeo: el enlace, para abrirlo desde el PDF.
+        url = _texto(b["url"])
+        return [Paragraph(_texto(b.get("texto") or "Vídeo"), est["base"]),
+                Paragraph('<link href="%s" color="blue">%s</link>' % (url, url), est["base"]),
+                Spacer(1, 7)]
     return []
 
 
@@ -218,6 +224,13 @@ def generar(doc: dict) -> bytes:
         if f.get("url"):
             hist.append(Paragraph(_texto(f["url"]), est["pie"]))
         hist.append(Spacer(1, 8))
+    if doc.get("notas"):
+        hist.append(Paragraph("Notas del equipo", est["h2"]))
+        for n in doc["notas"]:
+            hist.append(Paragraph(_texto(n["texto"]).replace("\n", "<br/>"), est["base"]))
+            hist.append(Paragraph(_texto("%s · %s" % (n.get("autor") or "—", _fecha(n["creado"][:10]))),
+                                  est["pie"]))
+            hist.append(Spacer(1, 7))
     if doc.get("aviso"):
         hist += _bloque({"tipo": "aviso", "texto": doc["aviso"]}, est)
 
