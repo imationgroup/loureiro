@@ -1,4 +1,4 @@
-"""Partes de tiempo: las horas que se le echan a una obra.
+"""Partes de tiempo: las horas que se le echan a una obra o a una visita.
 
 Un parte se escribe a mano: tantas horas y minutos de tal día. El alta, la
 edición, el borrado y la lista salen del CRUD genérico
@@ -45,6 +45,31 @@ def comprobar_obra(u: dict, obra_id) -> None:
     cond, params = obras_del_parte(u)
     if not db.fila(f"SELECT id FROM obras WHERE id = ? AND {cond}", (obra_id, *params)):
         raise HTTPException(403, "Solo puedes echar partes a obras en curso a las que estás asignado")
+
+
+MOTIVOS_PARTE = ("obra", "visita")
+
+
+def completar_parte(d: dict, existente: dict | None):
+    """Un parte va a una obra (y hay que elegirla) o a una visita (ídem).
+    Lo que no toca se vacía."""
+    ex = existente or {}
+    if existente is None and not d.get("motivo"):
+        d["motivo"] = "visita" if d.get("visita_id") and not d.get("obra_id") else "obra"
+    if "motivo" not in d:
+        return
+    m = str(d.get("motivo") or "obra").strip().lower()
+    if m not in MOTIVOS_PARTE:
+        raise HTTPException(400, "El parte va a una obra o a una visita.")
+    d["motivo"] = m
+    if m == "obra" and not d.get("obra_id", ex.get("obra_id")):
+        raise HTTPException(400, "Elige la obra del parte.")
+    if m == "visita" and not d.get("visita_id", ex.get("visita_id")):
+        raise HTTPException(400, "Elige la visita del parte.")
+    if m == "obra":
+        d["visita_id"] = None
+    else:
+        d["obra_id"] = None
 
 
 @router.get("/obras")
@@ -118,7 +143,8 @@ def gasto_de_parte(con, tiempo_id: int):
 
     Importe = horas × tarifa del profesional, sin IVA (como todos los gastos).
     Lleva IVA si el profesional es autónomo (factura); si es de la plantilla,
-    no. Sin obra, sin profesional, sin tarifa o sin tiempo no hay gasto.
+    no. Sin obra ni visita, sin profesional, sin tarifa o sin tiempo no hay
+    gasto. El gasto va a lo mismo que el parte, con sus clientes.
     El estado de pago se respeta: si ya se marcó pagado, sigue pagado.
     """
     p = con.execute("""SELECT t.*, pr.nombre AS profesional, pr.tarifa_hora, pr.autonomo
@@ -126,7 +152,7 @@ def gasto_de_parte(con, tiempo_id: int):
                        WHERE t.id = ?""", (tiempo_id,)).fetchone()
     previo = con.execute("SELECT id FROM costes WHERE tiempo_id = ?", (tiempo_id,)).fetchone()
     importe = round((p["segundos"] or 0) / 3600 * (p["tarifa_hora"] or 0), 2) if p else 0
-    if not p or not p["obra_id"] or importe <= 0:
+    if not p or not (p["obra_id"] or p["visita_id"]) or importe <= 0:
         if previo:
             con.execute("DELETE FROM costes WHERE id = ?", (previo["id"],))
         return
@@ -134,8 +160,18 @@ def gasto_de_parte(con, tiempo_id: int):
     concepto = " · ".join(x for x in (
         "Mano de obra", p["profesional"], (p["concepto"] or "").strip(),
         f"{_duracion(p['segundos'])} a {p['tarifa_hora']:g} €/h") if x)
+    if p["obra_id"]:
+        cli = con.execute("SELECT cliente_id, NULL AS cliente_final_id FROM obras WHERE id = ?",
+                          (p["obra_id"],)).fetchone()
+    else:
+        cli = con.execute("SELECT cliente_id, cliente_final_id FROM visitas WHERE id = ?",
+                          (p["visita_id"],)).fetchone()
     datos = {
-        "obra_id": p["obra_id"], "profesional_id": p["profesional_id"],
+        "motivo": "obra" if p["obra_id"] else "visita",
+        "obra_id": p["obra_id"], "visita_id": p["visita_id"],
+        "cliente_id": cli["cliente_id"] if cli else None,
+        "cliente_final_id": cli["cliente_final_id"] if cli else None,
+        "profesional_id": p["profesional_id"],
         "categoria": _categoria_mano_de_obra(con), "concepto": concepto[:200],
         "importe": importe, "iva": 21 if p["autonomo"] else 0,
         "fecha": p["fecha"], "usuario_id": p["usuario_id"],

@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import db
-from .auth import exigir, filtro_responsable, sesion_actual
+from .auth import exigir, filtro_responsable, sesion_actual, sin_clientes
 
 router = APIRouter(prefix="/api/admin", tags=["visitas"])
 
@@ -36,7 +36,8 @@ router = APIRouter(prefix="/api/admin", tags=["visitas"])
 # Y quien hace hojas de recomendaciones (Certificados), que salen de una visita.
 # Y quien lleva la agenda: una cita de tipo visita se enlaza con su visita.
 # Y quien apunta gastos: un gasto puede ser por una visita.
-LECTURA = ("visitas", "presupuestos", "certificados", "agenda", "costes")
+# Y quien echa partes de horas: un parte puede ir a una visita.
+LECTURA = ("visitas", "presupuestos", "certificados", "agenda", "costes", "tiempos")
 
 # Tope de lo que se guarda por foto, ya decodificada. El panel las manda de
 # unos cientos de KB; esto solo para lo que llegue de otra parte.
@@ -122,7 +123,8 @@ def listar(u: dict = Depends(sesion_actual)):
             {"id": p["id"], "numero": p["numero"], "estado": p["estado"]})
     for v in visitas:
         v["presupuestos"] = por_visita.get(v["id"], [])
-    return visitas
+    # Quien no ve clientes ve las visitas sin sus nombres.
+    return sin_clientes(u, visitas)
 
 
 @router.get("/visitas/{id_}")
@@ -136,7 +138,7 @@ def ver(id_: int, u: dict = Depends(sesion_actual)):
     # Las citas de la agenda enlazadas con esta visita.
     v["citas"] = db.filas("""SELECT id, titulo, inicio, estado FROM citas
                              WHERE visita_id = ? ORDER BY inicio""", (id_,))
-    return v
+    return sin_clientes(u, v)
 
 
 @router.delete("/visitas/{id_}")
