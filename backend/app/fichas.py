@@ -71,8 +71,16 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
 
     # ── Dinero ──
     gastos = db.escalar(f"SELECT SUM({i}) FROM costes WHERE obra_id = ?", (id_,)) or 0
+    # Lo presupuestado con IVA, lo que paga el cliente: el total del
+    # presupuesto, o el importe escrito a mano (la base) con el 21 %.
+    total_obra = db.escalar("""SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0))
+                               FROM presupuesto_lineas l WHERE l.presupuesto_id = ?""",
+                            (o.get("presupuesto_id") or 0,), None)
+    if total_obra is None:
+        total_obra = (o.get("importe_venta") or 0) * 1.21
     res["dinero"] = {
         "venta": round(o["venta"] or 0, 2),
+        "venta_con_iva": round(total_obra, 2),
         "gastos": round(gastos, 2),
         "facturado": round(db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE obra_id = ?", (id_,)) or 0, 2),
         "por_pagar": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE obra_id = ? AND pagado = 0",
@@ -99,11 +107,6 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         # por los extras. Mientras no esté cobrado, todo eso está por cobrar,
         # haya factura o no.
         cobrado = sum(x["total"] for x in vivas if x["estado"] == "cobrada")
-        total_obra = db.escalar("""SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0))
-                                   FROM presupuesto_lineas l WHERE l.presupuesto_id = ?""",
-                                (o.get("presupuesto_id") or 0,), None)
-        if total_obra is None:
-            total_obra = (o.get("importe_venta") or 0) * 1.21
         a_cobrar = max(total_obra, sum(x["total"] for x in vivas))
         res["dinero"].update({
             "cobrado": round(cobrado, 2),

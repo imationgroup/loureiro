@@ -3661,7 +3661,11 @@ function verFichaObra() {
 
       // Números.
       h += '<div class="metricas">' +
-        metrica(eur(din.venta), "Presupuestado · " + etiquetaIva(), "metrica--azul") +
+        // Lo presupuestado, siempre con IVA (lo que paga el cliente). Si se
+        // opera con IVA, el margen sale de la base, que se indica debajo.
+        (din.venta_con_iva != null && CONFIG.opera_con_iva
+          ? metrica(eur(din.venta_con_iva), "Presupuestado · con IVA · base " + eur(din.venta), "metrica--azul")
+          : metrica(eur(din.venta), "Presupuestado · " + etiquetaIva(), "metrica--azul")) +
         metrica(eur(din.gastos), "Gastos · " + (pctGasto !== null ? pctGasto + " % de lo presupuestado" : etiquetaIva()), "metrica--rojo") +
         (irpfObra
           ? metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
