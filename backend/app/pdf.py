@@ -39,10 +39,11 @@ TIPOS = {
     "presupuestos": {
         "tabla": "presupuestos", "lineas": "presupuesto_lineas", "fk": "presupuesto_id",
         "titulo": "PRESUPUESTO", "para": "PRESUPUESTO PARA", "uno": "presupuesto",
-        # Lleva el cliente: a quien se factura y el que firma (cliente_id). El
-        # cliente final, la casa donde se trabaja, no sale: el documento va
-        # contra quien paga. (Entre septiembre y diciembre de 2026 salió sin
-        # destinatario; se volvió a poner a petición del usuario.)
+        # El presupuesto sale sin destinatario: es una oferta de precios que se
+        # entrega en mano o se pasa a quien pregunte, y con el nombre y el NIF
+        # impresos no vale para nadie más. La factura y la proforma sí lo
+        # llevan, que ahí el destinatario es parte del documento.
+        "destinatario": False,
     },
     "proformas": {
         "tabla": "proformas", "lineas": "proforma_lineas", "fk": "proforma_id",
