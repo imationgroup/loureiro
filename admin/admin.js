@@ -3664,8 +3664,7 @@ function verFichaObra() {
         metrica(eur(din.venta), "Presupuestado · " + etiquetaIva(), "metrica--azul") +
         metrica(eur(din.gastos), "Gastos · " + (pctGasto !== null ? pctGasto + " % de lo presupuestado" : etiquetaIva()), "metrica--rojo") +
         (irpfObra
-          ? metrica(eur(margen), "Margen antes de IRPF", margen >= 0 ? "" : "metrica--rojo") +
-            metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
+          ? metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
             metrica(eur(neto), "Margen tras IRPF" + (din.venta ? " · " + Math.round(neto / din.venta * 100) + " %" : ""),
                     neto >= 0 ? "metrica--verde" : "metrica--rojo")
           : metrica(eur(margen), "Margen" + (din.venta ? " · " + Math.round(margen / din.venta * 100) + " %" : ""),
