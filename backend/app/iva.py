@@ -78,3 +78,29 @@ def fijar_presupuestos(valor: bool):
         con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
                     "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
                     (CLAVE_PRESUPUESTOS, "1" if valor else "0"))
+
+
+# ── IRPF ────────────────────────────────────────────────────────────────
+# El porcentaje de IRPF que paga la empresa sobre lo que gana. Se aplica al
+# beneficio (margen = ingresos − gastos, contados como diga el ajuste del
+# IVA), no a la base imponible de lo facturado: el IRPF de un autónomo grava
+# el rendimiento neto, y la retención que ponen algunas facturas es solo un
+# adelanto de ese mismo impuesto. Con margen negativo no hay IRPF. El panel
+# hace la cuenta (ver irpfDe en admin.js); aquí solo se guarda el porcentaje.
+
+CLAVE_IRPF = "irpf_pct"
+
+
+def irpf_pct() -> float:
+    fila = db.fila("SELECT valor FROM ajustes WHERE clave = ?", (CLAVE_IRPF,))
+    try:
+        return float((fila or {}).get("valor") or 0)
+    except ValueError:
+        return 0.0
+
+
+def fijar_irpf(valor: float):
+    with db.tx() as con:
+        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
+                    "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+                    (CLAVE_IRPF, f"{valor:g}"))
