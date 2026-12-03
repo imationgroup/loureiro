@@ -2523,81 +2523,171 @@ function avisar(texto, tipo) {
    Es el enlace oficial de rutas de Maps: en el móvil abre la app y deja la
    navegación lista para arrancar; en el ordenador abre la web. */
 /* ── Mapa de clientes ─────────────────────────────────────────────────── */
-// Leaflet con el mapa de OpenStreetMap. Se carga la primera vez que se abre
-// Clientes: el resto del panel no lo necesita.
-var LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/";
-var leafletListo = null;
-function cargarLeaflet() {
-  if (window.L) return Promise.resolve(window.L);
-  if (leafletListo) return leafletListo;
-  leafletListo = new Promise(function (ok, mal) {
-    var css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = LEAFLET + "leaflet.css";
-    css.integrity = "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=";
-    css.crossOrigin = "";
-    document.head.appendChild(css);
+// Un mapa sencillo de Galicia: los 313 concellos dibujados (admin/galicia.js,
+// datos del IGN) y un punto en cada cliente. Sin teselas ni servicios de
+// mapas: se carga el dibujo la primera vez que se abre Clientes.
+var galiciaLista = null;
+function cargarGalicia() {
+  if (window.GALICIA_MAPA) return Promise.resolve(window.GALICIA_MAPA);
+  if (galiciaLista) return galiciaLista;
+  galiciaLista = new Promise(function (ok, mal) {
     var js = document.createElement("script");
-    js.src = LEAFLET + "leaflet.js";
-    js.integrity = "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=";
-    js.crossOrigin = "";
-    js.onload = function () { ok(window.L); };
-    js.onerror = function () { leafletListo = null; mal(new Error("No se pudo cargar el mapa")); };
+    js.src = "galicia.js?v=1";
+    js.onload = function () { ok(window.GALICIA_MAPA); };
+    js.onerror = function () { galiciaLista = null; mal(new Error("No se pudo cargar el mapa")); };
     document.head.appendChild(js);
   });
-  return leafletListo;
+  return galiciaLista;
 }
-
-// Galicia entera: el mapa arranca encuadrado aquí.
-var GALICIA = [[41.80, -9.35], [43.80, -6.70]];
 
 function mapaClientes(el) {
   el.innerHTML =
     '<div class="tarjeta mapa-cli"><h3>Mapa de clientes <span id="mapa-cli-estado"></span></h3>' +
-    '<div class="mapa-cli__mapa" id="mapa-cli"></div></div>';
+    '<div class="mapa-cli__cuerpo"><div class="mapa-cli__mapa" id="mapa-cli"></div>' +
+    '<div class="mapa-cli__lado" id="mapa-cli-lado"></div></div></div>';
   var estado = $("#mapa-cli-estado");
-  Promise.all([cargarLeaflet(), api("/api/admin/clientes/mapa")]).then(function (r) {
-    var L = r[0], datos = r[1];
+  Promise.all([cargarGalicia(), api("/api/admin/clientes/mapa")]).then(function (r) {
+    var G = r[0], datos = r[1];
     var caja = $("#mapa-cli");
     if (!caja) return;                       // se cambió de vista mientras cargaba
-    var mapa = L.map(caja, { scrollWheelZoom: false }).fitBounds(GALICIA);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-    }).addTo(mapa);
-    var puestos = 0;
-    function poner(p) {
-      L.circleMarker([p.lat, p.lng], {
-        radius: 7, weight: 2, color: "#14161a", fillColor: p.aprox ? "#9aa3b2" : "#F2A81C", fillOpacity: .95
-      }).addTo(mapa).bindPopup(
-        '<a href="#ficha_cliente?id=' + p.id + '"><b>' + esc(p.nombre || "Cliente") + "</b></a>" +
-        (p.donde ? "<br>" + esc(p.donde) : "") +
-        (p.aprox ? '<br><small>Aproximado: solo se encontró el pueblo</small>' : ""));
-      puestos++;
+    var M = 12, NS = "http://www.w3.org/2000/svg";
+    caja.innerHTML =
+      '<svg viewBox="' + (-M) + " " + (-M) + " " + (G.w + 2 * M) + " " + (G.h + 2 * M) + '" role="img" aria-label="Mapa de Galicia con los clientes">' +
+      '<g class="mg-concellos">' + G.concellos.map(function (c, i) {
+        return '<path data-i="' + i + '" d="' + c.d + '"></path>';
+      }).join("") + "</g>" +
+      '<path class="mg-fronteras" d="' + G.fronteras + '"></path>' +
+      '<path class="mg-contorno" d="' + G.contorno + '"></path>' +
+      '<g class="mg-puntos"></g></svg>' +
+      '<div class="mg-tip" id="mg-tip" hidden></div>';
+    var svgEl = $("svg", caja), capa = $(".mg-puntos", caja), tip = $("#mg-tip");
+    var trazos = $$(".mg-concellos path", caja);
+    var puntos = [];
+    // Los puntos miden lo mismo en pantalla sea cual sea el tamaño del mapa.
+    var vbW = G.w + 2 * M, vbH = G.h + 2 * M, radio = 7;
+    function escalar() {
+      var r = svgEl.getBoundingClientRect();
+      var sc = Math.min(r.width / vbW, r.height / vbH) || 1;
+      radio = 6 / sc;
+      $$(".mg-punto", capa).forEach(function (o) {
+        o.setAttribute("r", radio.toFixed(1));
+        o.style.strokeWidth = (2 / sc).toFixed(1);
+      });
     }
-    function contar(pendientes) {
-      var t = puestos + (puestos === 1 ? " cliente" : " clientes");
-      if (pendientes) t += " · situando " + pendientes + " más…";
-      else {
-        var falta = (datos.sin_direccion || 0) + (datos.no_encontrados || 0);
-        if (falta) t += " · " + falta + " sin dirección o sin encontrar";
+    window.addEventListener("resize", function () { if (document.body.contains(caja)) escalar(); });
+
+    function xy(p) { return [(p.lng - G.lon0) * G.k * G.s, (G.lat0 - p.lat) * G.s]; }
+    // El concello de un punto: el trazado que lo contiene.
+    function concelloDe(x, y) {
+      var pt = svgEl.createSVGPoint ? svgEl.createSVGPoint() : null;
+      if (!pt) return -1;
+      pt.x = x; pt.y = y;
+      for (var i = 0; i < trazos.length; i++) {
+        if (trazos[i].isPointInFill && trazos[i].isPointInFill(pt)) return i;
       }
-      estado.textContent = t;
+      return -1;
+    }
+    function poner(p) {
+      var c = xy(p);
+      p.x = c[0]; p.y = c[1];
+      p.concello = concelloDe(p.x, p.y);
+      puntos.push(p);
+      var o = document.createElementNS(NS, "circle");
+      o.setAttribute("cx", p.x.toFixed(1));
+      o.setAttribute("cy", p.y.toFixed(1));
+      o.setAttribute("class", "mg-punto" + (p.aprox ? " mg-punto--aprox" : ""));
+      o.dataset.id = p.id;
+      capa.appendChild(o);
+      escalar();
+    }
+    // Los clientes de un mismo sitio (a pocos píxeles) salen juntos.
+    function cerca(p) {
+      return puntos.filter(function (q) { return Math.hypot(q.x - p.x, q.y - p.y) < radio * 1.5; });
+    }
+    function enTip(html, ev, fijo) {
+      tip.innerHTML = html;
+      tip.hidden = false;
+      tip.classList.toggle("is-fijo", !!fijo);
+      var r = caja.getBoundingClientRect();
+      var x = ev.clientX - r.left, y = ev.clientY - r.top;
+      tip.style.left = Math.min(Math.max(x, 90), r.width - 90) + "px";
+      tip.style.top = y + "px";
+    }
+    function tipPuntos(lista) {
+      return lista.map(function (q) {
+        return '<a href="#ficha_cliente?id=' + q.id + '"><b>' + esc(q.nombre || "Cliente") + "</b></a>" +
+               '<span class="mg-tip__sub">' + esc(q.donde || "") + (q.aprox ? " · aproximado" : "") + "</span>";
+      }).join("");
+    }
+    var fijo = false;
+    caja.addEventListener("mousemove", function (ev) {
+      if (fijo) return;
+      var t = ev.target;
+      if (t.classList && t.classList.contains("mg-punto")) {
+        var p = puntos.filter(function (q) { return String(q.id) === t.dataset.id; })[0];
+        if (p) return enTip(tipPuntos(cerca(p)), ev);
+      }
+      if (t.dataset && t.dataset.i !== undefined && t.parentNode.classList.contains("mg-concellos")) {
+        var c = G.concellos[t.dataset.i];
+        var n = puntos.filter(function (q) { return String(q.concello) === t.dataset.i; }).length;
+        return enTip('<b class="mg-tip__t">' + esc(c.n) + "</b>" +
+                     '<span class="mg-tip__sub">' + esc(c.p) + (n ? " · " + n + (n === 1 ? " cliente" : " clientes") : "") + "</span>", ev);
+      }
+      tip.hidden = true;
+    });
+    caja.addEventListener("mouseleave", function () { if (!fijo) tip.hidden = true; });
+    // Al pinchar un punto la etiqueta se queda, para poder entrar en la ficha.
+    caja.addEventListener("click", function (ev) {
+      var t = ev.target;
+      if (t.closest && t.closest("#mg-tip a")) return;
+      if (t.classList && t.classList.contains("mg-punto")) {
+        var p = puntos.filter(function (q) { return String(q.id) === t.dataset.id; })[0];
+        var lista = cerca(p);
+        if (lista.length === 1) { location.hash = "#ficha_cliente?id=" + p.id; return; }
+        fijo = true;
+        return enTip(tipPuntos(lista), ev, true);
+      }
+      fijo = false;
+      tip.hidden = true;
+    });
+
+    function lado(pendientes) {
+      var por = {};
+      ["A Coruña", "Lugo", "Ourense", "Pontevedra"].forEach(function (k) { por[k] = 0; });
+      var fuera = 0;
+      puntos.forEach(function (q) {
+        if (q.concello >= 0) por[G.concellos[q.concello].p]++;
+        else fuera++;
+      });
+      var falta = (datos.sin_direccion || 0) + (datos.no_encontrados || 0);
+      $("#mapa-cli-lado").innerHTML =
+        '<div class="mapa-cli__total"><b>' + puntos.length + "</b> " + (puntos.length === 1 ? "cliente" : "clientes") + " en el mapa</div>" +
+        Object.keys(por).map(function (k) {
+          return '<div class="mapa-cli__fila"><span>' + esc(k) + "</span><b>" + por[k] + "</b></div>";
+        }).join("") +
+        (fuera ? '<div class="mapa-cli__fila"><span>Fuera de Galicia</span><b>' + fuera + "</b></div>" : "") +
+        '<div class="mapa-cli__nota">' +
+        (pendientes ? "Situando " + pendientes + " más…" :
+         falta ? falta + (falta === 1 ? " cliente" : " clientes") + " sin dirección o sin encontrar" : "Todos situados") +
+        "</div>" +
+        '<div class="mapa-cli__ley"><span><i class="mg-l"></i>Dirección exacta</span>' +
+        '<span><i class="mg-l mg-l--aprox"></i>Solo el pueblo</span></div>';
+      estado.textContent = "";
     }
     datos.puntos.forEach(poner);
-    contar(datos.pendientes);
+    lado(datos.pendientes);
     // Los que faltan se van buscando de pocos en pocos (el buscador de
-    // OpenStreetMap admite una consulta por segundo) y salen según llegan.
+    // direcciones admite una consulta por segundo) y salen según llegan.
     function seguir(pendientes) {
       if (!pendientes || !document.body.contains(caja)) return;
       api("/api/admin/clientes/mapa/buscar", { metodo: "POST" }).then(function (b) {
         if (!document.body.contains(caja)) return;
         b.puntos.forEach(poner);
-        if (b.error) { estado.textContent = puestos + " clientes · " + b.error; return; }
-        if (!b.buscados) { contar(0); return; }
-        contar(b.pendientes);
+        if (b.error) { lado(0); $("#mapa-cli-lado .mapa-cli__nota").textContent = b.error; return; }
+        if (!b.buscados) { lado(0); return; }
+        lado(b.pendientes);
         seguir(b.pendientes);
-      }).catch(function () { contar(0); });
+      }).catch(function () { lado(0); });
     }
     seguir(datos.pendientes);
   }).catch(function (e) {
