@@ -3666,7 +3666,11 @@ function verFichaObra() {
         (din.venta_con_iva != null && CONFIG.opera_con_iva
           ? metrica(eur(din.venta_con_iva), "Presupuestado · con IVA · base " + eur(din.venta), "metrica--azul")
           : metrica(eur(din.venta), "Presupuestado · " + etiquetaIva(), "metrica--azul")) +
-        metrica(eur(din.gastos), "Gastos · " + (pctGasto !== null ? pctGasto + " % de lo presupuestado" : etiquetaIva()), "metrica--rojo") +
+        // Gastos: lo que cuesta de verdad y, operando con IVA, lo que se paga
+        // con el IVA de los tiques (que luego se recupera).
+        (CONFIG.opera_con_iva && din.gastos_con_iva != null
+          ? metrica(eur(din.gastos), "Gastos · sin IVA · total pagado " + eur(din.gastos_con_iva), "metrica--rojo")
+          : metrica(eur(din.gastos), "Gastos · " + etiquetaIva(), "metrica--rojo")) +
         (irpfObra
           ? metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
             metrica(eur(neto), "Margen tras IRPF" + (din.venta ? " · " + Math.round(neto / din.venta * 100) + " %" : ""),
