@@ -5556,7 +5556,9 @@ function editarDocumento(tipo, id, inicial) {
         : "") +
       '<div class="rejilla-2">' +
         // El número no se escribe: lo pone la serie al guardar y luego ya no
-        // cambia. Se enseña para poder leerlo y copiarlo, nada más.
+        // cambia. Se enseña para poder leerlo y copiarlo, nada más. En el
+        // presupuesto ni eso: es interno y va en el título de la ventana.
+        (tipo === "presupuestos" ? "" :
         '<div class="campo"><label for="d-numero">Número</label>' +
           '<input id="d-numero" readonly value="' + esc(doc.numero) +
           '" placeholder="Se pone solo al guardar">' +
@@ -5565,7 +5567,7 @@ function editarDocumento(tipo, id, inicial) {
             (esFactura
               ? "Va detrás de la última factura. La serie tiene que ser correlativa, "
                 + "así que no se toca a mano."
-              : "Sigue la serie y no se toca a mano.") + "</small>") + "</div>" +
+              : "Sigue la serie y no se toca a mano.") + "</small>") + "</div>") +
         '<div class="campo"><label for="d-fecha">Fecha</label><input id="d-fecha" type="date" value="' +
           esc(doc.fecha) + '"></div>' +
       "</div>" +
@@ -5614,7 +5616,8 @@ function editarDocumento(tipo, id, inicial) {
       '<div class="campo" style="margin-top:16px"><label for="d-notas">Notas</label><textarea id="d-notas">' +
         esc(doc.notas) + "</textarea></div>";
 
-    modal(id ? "Editar " + NOMBRE_DOC[tipo].uno : NOMBRE_DOC[tipo].nuevo, cuerpo,
+    modal(id ? "Editar " + NOMBRE_DOC[tipo].uno + (tipo === "presupuestos" && doc.numero ? " " + doc.numero : "")
+             : NOMBRE_DOC[tipo].nuevo, cuerpo,
       '<button class="btn btn--fant" id="d-cancelar">Cancelar</button>' +
       '<button class="btn btn--amber" id="d-guardar">Guardar</button>', true);
 
