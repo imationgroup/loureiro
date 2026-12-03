@@ -928,6 +928,9 @@ MIGRACIONES = [
     # Lo mismo en el presupuesto: el cliente es a quien se le factura y el
     # que firma; el cliente final, la casa donde se hace el trabajo.
     ("presupuestos", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
+    # Una cita de tipo visita, enlazada con la visita (notas y fotos) que se
+    # hizo o se hará en ella.
+    ("citas", "visita_id", "INTEGER REFERENCES visitas(id) ON DELETE SET NULL"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
