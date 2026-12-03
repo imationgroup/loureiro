@@ -46,6 +46,7 @@ from .cie import router as router_cie
 from .documentacion import router as router_documentacion
 from .test_seguridad import router as router_test_seguridad
 from .recomendaciones import router as router_recomendaciones
+from .velvet import router as router_velvet
 from .tareas import rellenar_terminadas, router as router_tareas
 from . import recordatorios
 
@@ -159,6 +160,7 @@ app.include_router(router_tiempos)
 app.include_router(router_cie)
 app.include_router(router_test_seguridad)
 app.include_router(router_recomendaciones)
+app.include_router(router_velvet)
 app.include_router(router_tareas)
 app.include_router(router_tiques)
 app.include_router(router_documentacion)
