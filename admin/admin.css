@@ -1073,3 +1073,17 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
   .fx-alerta{ border-radius:12px; }
   .fx-cat{ grid-template-columns:90px 1fr auto; }
 }
+
+/* Parte Velvet: días, firmas */
+.vv-fila{display:grid;grid-template-columns:minmax(130px,170px) 90px 110px 110px 34px;gap:10px;align-items:start;margin-bottom:10px}
+.vv-fila .campo{margin:0}
+.vv-fila__x{background:none;border:0;cursor:pointer;color:var(--rojo);padding:8px;margin-top:24px}
+.vv-firmas{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:6px}
+.vv-firma__lienzo{display:block;width:100%;height:170px;background:#fff;border:1px dashed var(--line-2);border-radius:8px;touch-action:none;cursor:crosshair}
+.vv-firma__pie{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}
+.vv-firma__pie small{color:var(--muted-2);font-size:.78rem}
+@media (max-width:640px){
+  .vv-fila{grid-template-columns:1fr 1fr;}
+  .vv-fila .vv-fila__x{justify-self:start}
+  .vv-firmas{grid-template-columns:1fr}
+}

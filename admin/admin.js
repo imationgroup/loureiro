@@ -951,7 +951,7 @@ MODULOS.obras_estados = { titulo: "Estados de obra", menu: "Estados", sub: "Pres
 // Submenú de Partes de horas: el parte de trabajo de Velvet International en
 // su impreso (PDF). Solo el administrador.
 MODULOS.tiempos_velvet = { titulo: "Parte Velvet", menu: "Velvet",
-  sub: "Parte de trabajo de Velvet International: rellena y descarga el PDF",
+  sub: "Partes de trabajo de Velvet International: con firmas y fotos, y su PDF",
   icono: ico.doc, especial: "velvet", permiso: "admin" };
 // Submenús de Clientes: de dónde vienen y la lista de canales.
 MODULOS.clientes_origenes = { titulo: "Cómo nos conocen", menu: "Orígenes",
@@ -6246,46 +6246,176 @@ var REC_PRIORIDADES = [
 ];
 
 /* ── Parte Velvet ─────────────────────────────────────────────────────── */
-// El parte de trabajo de Velvet International: un formulario y su PDF, que
-// el servidor escribe sobre el impreso de Velvet (velvet.py). No se guarda en
-// el servidor; lo escrito se conserva mientras no se recargue el panel.
-var VELVET = null;
+// Los partes de trabajo de Velvet International: una lista y un editor con
+// firmas y fotos. Se guardan en el servidor (velvet.py) y el PDF se escribe
+// sobre el impreso de Velvet al descargarlo. Solo el administrador.
+var VELVET_CLIENTE = "Andrés Alonso Martínez";   // cliente por defecto (pedido el 2026-12-03)
 
 function velvetVacio() {
-  return { obra: "", cliente: "", direccion: "", trabajos: "", materiales: "", observaciones: "",
-           filas: [{ fecha: new Date().toISOString().slice(0, 10), operarios: "", entrada: "", salida: "" }] };
+  return { id: null, obra_id: null, cliente: VELVET_CLIENTE, direccion: "", trabajos: "", materiales: "",
+           observaciones: "", firma_cliente: null, firma_operario: null, fotos: [],
+           filas: [{ fecha: isoDia(new Date()), operarios: "", entrada: "", salida: "" }] };
+}
+
+function nombrePdfVelvet(v) {
+  var dia = (v.filas || []).filter(function (f) { return f.fecha; }).map(function (f) { return f.fecha; })[0] ||
+            (v.fecha || isoDia(new Date()));
+  var cli = llano(v.cliente).normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  return "parte-velvet-" + dia + (cli ? "-" + cli : "") + ".pdf";
 }
 
 function verVelvet() {
   if (!esAdmin()) { $("#vista").innerHTML = '<div class="vacia">Solo el administrador.</div>'; return; }
-  VELVET = VELVET || velvetVacio();
   $("#vista-acciones").innerHTML =
-    '<button class="btn btn--fant" id="vv-limpiar">Empezar otro</button>' +
-    '<button class="btn btn--amber" id="vv-pdf">' + svg(ico.descarga) + "Descargar PDF</button>";
+    '<button class="btn btn--amber" id="vv-nuevo">' + svg(ico.mas) + "Nuevo parte</button>";
+  $("#vv-nuevo").addEventListener("click", function () { editarVelvet(null); });
+  api("/api/admin/velvet").then(function (filas) {
+    $("#vista").innerHTML =
+      '<div class="herr"><input type="search" id="buscar" value="' + esc(qUrl()) + '" placeholder="Buscar por cliente, dirección u obra…"></div>' +
+      '<div class="tabla-caja"><div class="tabla-scroll" id="vv-lista"></div></div>';
+    function pintar() {
+      var q = llano($("#buscar").value);
+      var vistas = filas.filter(function (f) {
+        return !q || llano([f.cliente, f.direccion, f.obra, fecha(f.fecha)].join(" ")).indexOf(q) >= 0;
+      });
+      var caja = $("#vv-lista");
+      if (!vistas.length) {
+        caja.innerHTML = '<div class="vacia">' + (filas.length ? "No hay partes con esa búsqueda."
+          : "Todavía no hay partes de Velvet. Pulsa «Nuevo parte».") + "</div>";
+        return;
+      }
+      var marca = function (si, t) {
+        return '<span class="tag ' + (si ? "tag--verde" : "") + '">' + (si ? "✓ " : "") + t + "</span>";
+      };
+      caja.innerHTML = "<table><thead><tr><th>Fecha</th><th>Cliente</th><th>Dirección</th><th>Firmas</th>" +
+        '<th class="num">Fotos</th><th class="num">Acciones</th></tr></thead><tbody>' +
+        vistas.map(function (f) {
+          return '<tr data-abrir="' + f.id + '" style="cursor:pointer"><td>' + (esc(fecha(f.fecha)) || "—") + "</td>" +
+            "<td><b>" + (esc(f.cliente) || "—") + "</b></td>" +
+            "<td>" + (esc(f.direccion) || "—") + (f.obra ? '<div class="fc-sub">' + esc(f.obra) + "</div>" : "") + "</td>" +
+            "<td>" + marca(f.firmado_cliente, "cliente") + " " + marca(f.firmado_operario, "operario") + "</td>" +
+            '<td class="num">' + (f.n_fotos || "—") + "</td>" +
+            '<td class="acciones">' +
+              '<button data-pdf="' + f.id + '" title="Descargar el PDF">' + svg(ico.descarga) + "</button>" +
+              '<button data-editar="' + f.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
+              '<button class="borrar" data-borrar="' + f.id + '" title="Borrar">' + svg(ico.papelera) + "</button>" +
+            "</td></tr>";
+        }).join("") + "</tbody></table>";
+      $$("[data-abrir]", caja).forEach(function (tr) {
+        tr.addEventListener("click", function (e) {
+          if (e.target.closest("button")) return;
+          editarVelvet(Number(tr.dataset.abrir));
+        });
+      });
+      $$("[data-editar]", caja).forEach(function (b) {
+        b.addEventListener("click", function () { editarVelvet(Number(b.dataset.editar)); });
+      });
+      $$("[data-pdf]", caja).forEach(function (b) {
+        b.addEventListener("click", function () {
+          var f = filas.filter(function (x) { return String(x.id) === b.dataset.pdf; })[0];
+          bajarPdf("/api/admin/velvet/" + b.dataset.pdf + "/pdf", nombrePdfVelvet(f));
+        });
+      });
+      $$("[data-borrar]", caja).forEach(function (b) {
+        b.addEventListener("click", function () { borrarVelvet(Number(b.dataset.borrar)); });
+      });
+    }
+    pintar();
+    $("#buscar").addEventListener("input", pintar);
+  }).catch(error);
+}
 
-  Promise.all([cargarRef("obras"), cargarRef("clientes"), cargarRef("profesionales"),
-               api("/api/admin/tiempos")]).then(function (res) {
-    var partes = res[3] || [];
-    var v = VELVET;
-    var area = function (id, t, valor, ayuda) {
-      return '<div class="campo"><label for="' + id + '">' + t + "</label>" +
-             '<textarea id="' + id + '" rows="4">' + esc(valor) + "</textarea>" +
+function borrarVelvet(id) {
+  if (!confirm("¿Borrar este parte, con sus firmas y fotos? No se puede deshacer.")) return;
+  api("/api/admin/velvet/" + id, { metodo: "DELETE" })
+    .then(function () { avisar("Parte borrado"); verVelvet(); })
+    .catch(error);
+}
+
+// Lienzo para firmar con el dedo o el ratón. Guarda la firma como PNG; la
+// que ya había se pinta de fondo y se puede completar o borrar.
+function padFirma(caja, inicial) {
+  var valor = inicial || null;
+  caja.innerHTML = '<canvas class="vv-firma__lienzo" aria-label="Firma"></canvas>' +
+    '<div class="vv-firma__pie"><small>Firma aquí con el dedo o el ratón</small>' +
+    '<button type="button" class="btn btn--fant btn--sm">Borrar firma</button></div>';
+  var cv = $("canvas", caja), ctx = null, dibujando = false, ultimo = null;
+  function preparar() {
+    var r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    cv.width = Math.max(1, Math.round(r.width * dpr));
+    cv.height = Math.max(1, Math.round(r.height * dpr));
+    ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineWidth = 2.4; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = ctx.fillStyle = "#1a1f3a";
+    if (valor) {
+      var img = new Image();
+      img.onload = function () {
+        var s = Math.min(r.width / img.width, r.height / img.height), w = img.width * s, h = img.height * s;
+        ctx.drawImage(img, (r.width - w) / 2, (r.height - h) / 2, w, h);
+      };
+      img.src = valor;
+    }
+  }
+  function punto(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  cv.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+    dibujando = true; ultimo = punto(e);
+    ctx.beginPath(); ctx.arc(ultimo.x, ultimo.y, 1.2, 0, Math.PI * 2); ctx.fill();
+  });
+  cv.addEventListener("pointermove", function (e) {
+    if (!dibujando) return;
+    var p = punto(e);
+    ctx.beginPath(); ctx.moveTo(ultimo.x, ultimo.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    ultimo = p;
+  });
+  function fin() {
+    if (!dibujando) return;
+    dibujando = false;
+    valor = cv.toDataURL("image/png");
+  }
+  cv.addEventListener("pointerup", fin);
+  cv.addEventListener("pointercancel", fin);
+  $("button", caja).addEventListener("click", function () {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    valor = null;
+  });
+  preparar();
+  return { valor: function () { return valor; } };
+}
+
+function editarVelvet(id) {
+  $("#vista").innerHTML = '<div class="vacia">Cargando…</div>';
+  Promise.all([id ? api("/api/admin/velvet/" + id) : Promise.resolve(velvetVacio()),
+               cargarRef("obras"), cargarRef("clientes"), api("/api/admin/tiempos")]).then(function (res) {
+    var v = res[0], partes = res[3] || [];
+    if (!v.filas || !v.filas.length) v.filas = [{ fecha: "", operarios: "", entrada: "", salida: "" }];
+    $("#vista-acciones").innerHTML =
+      '<button class="btn btn--fant" id="vv-volver">← Partes</button>' +
+      '<button class="btn btn--fant" id="vv-pdf">' + svg(ico.descarga) + "Guardar y descargar PDF</button>" +
+      '<button class="btn btn--amber" id="vv-guardar">Guardar</button>';
+    var area = function (id_, t, valor, ayuda) {
+      return '<div class="campo"><label for="' + id_ + '">' + t + "</label>" +
+             '<textarea id="' + id_ + '" rows="4">' + esc(valor || "") + "</textarea>" +
              (ayuda ? '<small style="color:var(--muted-2);font-size:.79rem">' + ayuda + "</small>" : "") + "</div>";
     };
     $("#vista").innerHTML =
       '<div class="aviso aviso--err" id="vv-err" hidden></div>' +
-      '<div class="tarjeta" style="max-width:860px">' +
+      '<div class="tarjeta vv-form" style="max-width:880px">' +
+        '<h3 style="margin:0 0 12px">' + (v.id ? "Parte de trabajo" : "Nuevo parte de trabajo") + "</h3>" +
         '<div class="campo"><label for="vv-obra">Obra</label><select id="vv-obra">' +
-          '<option value="">— sin obra: escribe cliente y dirección —</option>' +
+          '<option value="">— sin obra —</option>' +
           (cache.obras || []).map(function (o) {
-            return '<option value="' + o.id + '"' + (String(o.id) === String(v.obra) ? " selected" : "") + ">" +
+            return '<option value="' + o.id + '"' + (String(o.id) === String(v.obra_id || "") ? " selected" : "") + ">" +
                    esc(o.titulo) + "</option>";
           }).join("") + "</select>" +
-          '<small style="color:var(--muted-2);font-size:.79rem">Al elegirla se ponen su cliente, su dirección ' +
-          "y, en cada día, los profesionales con parte de horas en ella.</small></div>" +
+          '<small style="color:var(--muted-2);font-size:.79rem">Al elegirla se pone su dirección y, en cada día, ' +
+          "cuántos profesionales tienen parte de horas en ella.</small></div>" +
         '<div class="rejilla-2">' +
-          '<div class="campo"><label for="vv-cliente">Cliente</label><input id="vv-cliente" value="' + esc(v.cliente) + '"></div>' +
-          '<div class="campo"><label for="vv-direccion">Dirección</label><input id="vv-direccion" value="' + esc(v.direccion) + '"></div>' +
+          '<div class="campo"><label for="vv-cliente">Cliente</label><input id="vv-cliente" value="' + esc(v.cliente || "") + '"></div>' +
+          '<div class="campo"><label for="vv-direccion">Dirección</label><input id="vv-direccion" value="' + esc(v.direccion || "") + '"></div>' +
         "</div>" +
         '<h3 style="margin:18px 0 8px">Días <span style="color:var(--muted);font-weight:400;font-size:.85rem">(hasta 3)</span></h3>' +
         '<div id="vv-filas"></div>' +
@@ -6293,76 +6423,89 @@ function verVelvet() {
         '<div style="margin-top:18px">' +
           area("vv-trabajos", "Trabajos realizados", v.trabajos) +
           area("vv-materiales", "Materiales utilizados", v.materiales, "Uno por línea, si quieres") +
-          area("vv-observaciones", "Observaciones generales", v.observaciones) +
+          area("vv-observaciones", "Observaciones generales", v.observaciones,
+               "Si el texto es largo, en el PDF la letra se hace más pequeña para que quepa") +
         "</div>" +
-        '<p style="color:var(--muted);font-size:.85rem;margin:6px 0 0">Las firmas del cliente y del operario se ' +
-        "ponen a mano en el papel. Si el texto es largo, la letra se hace más pequeña para que quepa.</p>" +
+        '<div class="vv-firmas">' +
+          '<div><div class="vis-cab__t" style="margin-bottom:6px">Firma y sello cliente</div><div class="vv-firma" id="vv-firma-cliente"></div></div>' +
+          '<div><div class="vis-cab__t" style="margin-bottom:6px">Firma operario</div><div class="vv-firma" id="vv-firma-operario"></div></div>' +
+        "</div>" +
+        '<div class="vis-cab" style="margin-top:18px"><span class="vis-cab__t">Fotos <small>(van en hojas al final del PDF)</small></span>' +
+          '<span class="vis-cab__btns">' +
+          '<label class="btn btn--amber btn--sm">' + svg(ico.camara) + "Hacer foto" +
+            '<input type="file" accept="image/*" capture="environment" class="vv-imagen" hidden></label>' +
+          '<label class="btn btn--fant btn--sm">' + svg(ico.mas) + "Subir imagen" +
+            '<input type="file" accept="image/*" multiple class="vv-imagen" hidden></label></span></div>' +
+        '<div class="fotos" id="vv-fotos"></div>' +
+        (v.id ? '<div style="margin-top:22px;border-top:1px solid var(--line);padding-top:14px">' +
+                '<button type="button" class="btn btn--peligro btn--sm" id="vv-borrar">Borrar este parte</button></div>' : "") +
       "</div>";
 
+    var firmaCliente = padFirma($("#vv-firma-cliente"), v.firma_cliente);
+    var firmaOperario = padFirma($("#vv-firma-operario"), v.firma_operario);
+    var galeria = galeriaFotos({
+      caja: "#vv-fotos", entradas: "#vista .vv-imagen", guardar: "#vv-guardar",
+      existentes: v.fotos, padre: function () { return "velvet/" + v.id; }
+    });
+
     function fila(f, i) {
-      return '<div class="vv-fila" data-i="' + i + '" style="display:grid;grid-template-columns:150px 1fr 110px 110px auto;' +
-             'gap:10px;align-items:end;margin-bottom:10px">' +
-        '<div class="campo" style="margin:0"><label>Fecha</label><input type="date" data-k="fecha" value="' + esc(f.fecha) + '"></div>' +
-        '<div class="campo" style="margin:0"><label>Operarios</label><input data-k="operarios" list="vv-pros" value="' +
-          esc(f.operarios) + '" placeholder="Nombres, separados por comas"></div>' +
-        '<div class="campo" style="margin:0"><label>Entrada</label><input type="time" data-k="entrada" value="' + esc(f.entrada) + '"></div>' +
-        '<div class="campo" style="margin:0"><label>Salida</label><input type="time" data-k="salida" value="' + esc(f.salida) + '"></div>' +
+      return '<div class="vv-fila" data-i="' + i + '">' +
+        '<div class="campo"><label>Fecha</label><input type="date" data-k="fecha" value="' + esc(f.fecha) + '"></div>' +
+        '<div class="campo"><label>Operarios</label><input type="number" min="0" max="99" step="1" inputmode="numeric" ' +
+          'data-k="operarios" value="' + esc(f.operarios) + '" placeholder="Nº"></div>' +
+        '<div class="campo"><label>Entrada</label><input type="time" data-k="entrada" value="' + esc(f.entrada) + '"></div>' +
+        '<div class="campo"><label>Salida</label><input type="time" data-k="salida" value="' + esc(f.salida) + '"></div>' +
         (v.filas.length > 1
-          ? '<button type="button" class="borrar" data-quitar-dia="' + i + '" title="Quitar el día" ' +
-            'style="background:none;border:0;cursor:pointer;color:var(--rojo);padding:8px">' + svg(ico.papelera) + "</button>"
+          ? '<button type="button" class="vv-fila__x" data-quitar-dia="' + i + '" title="Quitar el día">' + svg(ico.papelera) + "</button>"
           : "<span></span>") + "</div>";
     }
     function pintarFilas() {
-      $("#vv-filas").innerHTML = v.filas.map(fila).join("") +
-        '<datalist id="vv-pros">' + (cache.profesionales || []).filter(function (p) { return p.activo !== 0; })
-          .map(function (p) { return '<option value="' + esc(p.nombre) + '"></option>'; }).join("") + "</datalist>";
+      $("#vv-filas").innerHTML = v.filas.map(fila).join("");
       $("#vv-mas").hidden = v.filas.length >= 3;
       $$("[data-quitar-dia]").forEach(function (b) {
         b.addEventListener("click", function () { v.filas.splice(Number(b.dataset.quitarDia), 1); pintarFilas(); });
       });
     }
-    // Los profesionales con parte de horas en la obra ese día.
-    function operariosDe(fecha) {
-      if (!v.obra || !fecha) return "";
-      var nombres = [];
+    // Cuántos profesionales tienen parte de horas en la obra ese día.
+    function operariosDe(dia) {
+      if (!v.obra_id || !dia) return "";
+      var pros = {};
       partes.forEach(function (t) {
-        if (String(t.obra_id) !== String(v.obra) || String(t.fecha || "").slice(0, 10) !== fecha) return;
-        var n = nombreDe("profesionales", t.profesional_id);
-        if (n && nombres.indexOf(n) < 0) nombres.push(n);
+        if (String(t.obra_id) === String(v.obra_id) && String(t.fecha || "").slice(0, 10) === dia && t.profesional_id)
+          pros[t.profesional_id] = 1;
       });
-      return nombres.join(", ");
-    }
-    function rellenarOperarios() {
-      v.filas.forEach(function (f) { if (!f.operarios.trim()) f.operarios = operariosDe(f.fecha); });
+      var n = Object.keys(pros).length;
+      return n ? String(n) : "";
     }
     pintarFilas();
 
     $("#vv-obra").addEventListener("change", function () {
-      v.obra = this.value;
-      var o = (cache.obras || []).filter(function (x) { return String(x.id) === v.obra; })[0];
-      if (o) {
+      v.obra_id = this.value ? Number(this.value) : null;
+      var o = (cache.obras || []).filter(function (x) { return x.id === v.obra_id; })[0];
+      if (!o) return;
+      // La dirección, la de la obra. El cliente se deja (por defecto el de
+      // Velvet); solo se pone el de la obra si estaba vacío.
+      var dir = [[o.direccion, o.numero, o.piso].filter(Boolean).join(" "),
+                 [o.cp, o.ciudad].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+      if (dir) { v.direccion = dir; $("#vv-direccion").value = dir; }
+      if (!v.cliente.trim()) {
         var c = (cache.clientes || []).filter(function (x) { return x.id === o.cliente_id; })[0];
-        v.cliente = c ? nombreCliente(c) : v.cliente;
-        v.direccion = [[o.direccion, o.numero, o.piso].filter(Boolean).join(" "),
-                       [o.cp, o.ciudad].filter(Boolean).join(" ")].filter(Boolean).join(", ") || v.direccion;
-        $("#vv-cliente").value = v.cliente;
-        $("#vv-direccion").value = v.direccion;
-        rellenarOperarios();
-        pintarFilas();
+        if (c) { v.cliente = nombreCliente(c); $("#vv-cliente").value = v.cliente; }
       }
+      v.filas.forEach(function (f) { if (!String(f.operarios || "").trim()) f.operarios = operariosDe(f.fecha); });
+      pintarFilas();
     });
-    $("#vista .tarjeta").addEventListener("input", function (e) {
+    $("#vista .vv-form").addEventListener("input", function (e) {
       var el = e.target;
       if (el.id === "vv-cliente") v.cliente = el.value;
       else if (el.id === "vv-direccion") v.direccion = el.value;
       else if (el.id === "vv-trabajos") v.trabajos = el.value;
       else if (el.id === "vv-materiales") v.materiales = el.value;
       else if (el.id === "vv-observaciones") v.observaciones = el.value;
-      else if (el.dataset.k) {
+      else if (el.dataset.k && el.closest(".vv-fila")) {
         var f = v.filas[Number(el.closest(".vv-fila").dataset.i)];
         f[el.dataset.k] = el.value;
-        // Al cambiar el día, si los operarios estaban vacíos, los de sus partes.
-        if (el.dataset.k === "fecha" && !f.operarios.trim()) {
+        if (el.dataset.k === "fecha" && !String(f.operarios || "").trim()) {
           f.operarios = operariosDe(f.fecha);
           el.closest(".vv-fila").querySelector('[data-k="operarios"]').value = f.operarios;
         }
@@ -6381,38 +6524,51 @@ function verVelvet() {
       v.filas.push(f);
       pintarFilas();
     });
-    $("#vv-limpiar").addEventListener("click", function () { VELVET = velvetVacio(); verVelvet(); });
-    $("#vv-pdf").addEventListener("click", function () {
-      var btn = this, err = $("#vv-err");
+
+    // Guarda el parte y luego sube las fotos nuevas (necesitan su id).
+    function guardar() {
+      var err = $("#vv-err"), btn = $("#vv-guardar"), btnPdf = $("#vv-pdf");
       err.hidden = true;
-      if (!v.cliente.trim()) { err.textContent = "Falta el cliente."; err.hidden = false; return; }
-      btn.disabled = true;
-      fetch(API + "/api/admin/velvet/pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-        body: JSON.stringify({ cliente: v.cliente, direccion: v.direccion, filas: v.filas,
-                               trabajos: v.trabajos, materiales: v.materiales, observaciones: v.observaciones })
-      }).then(function (res) {
-        if (res.status === 401) { salir(true); throw new Error("Sesión caducada"); }
-        if (!res.ok) return res.json().then(
-          function (j) { throw new Error(typeof (j && j.detail) === "string" ? j.detail : "No se pudo generar el PDF"); },
-          function () { throw new Error("No se pudo generar el PDF"); });
-        // El nombre se pone aquí: la API va en otro dominio y su cabecera
-        // Content-Disposition no se puede leer desde el panel.
-        var dia = (v.filas.filter(function (f) { return f.fecha; })[0] || {}).fecha || isoDia(new Date());
-        var cli = llano(v.cliente).normalize("NFD").replace(/[̀-ͯ]/g, "")
-          .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
-        return res.blob().then(function (b) {
-          return { blob: b, nombre: "parte-velvet-" + dia + (cli ? "-" + cli : "") + ".pdf" };
+      btn.disabled = btnPdf.disabled = true; btn.textContent = "Guardando…";
+      var datos = {
+        obra_id: v.obra_id || null, cliente: v.cliente, direccion: v.direccion,
+        filas: v.filas.map(function (f) {
+          return { fecha: f.fecha || "", operarios: String(f.operarios || ""), entrada: f.entrada || "", salida: f.salida || "" };
+        }),
+        trabajos: v.trabajos || "", materiales: v.materiales || "", observaciones: v.observaciones || "",
+        firma_cliente: firmaCliente.valor(), firma_operario: firmaOperario.valor()
+      };
+      return api("/api/admin/velvet" + (v.id ? "/" + v.id : ""), { metodo: v.id ? "PUT" : "POST", datos: datos })
+        .then(function (r) {
+          v.id = r.id;
+          return galeria.subir();
+        })
+        .then(function () {
+          btn.disabled = btnPdf.disabled = false; btn.textContent = "Guardar";
+          if (!$("#vv-borrar")) {
+            // Recién creado: ya se puede borrar.
+            $(".vv-form").insertAdjacentHTML("beforeend",
+              '<div style="margin-top:22px;border-top:1px solid var(--line);padding-top:14px">' +
+              '<button type="button" class="btn btn--peligro btn--sm" id="vv-borrar">Borrar este parte</button></div>');
+            $("#vv-borrar").addEventListener("click", function () { borrarVelvet(v.id); });
+          }
+          avisar("Parte guardado");
+          return v.id;
+        })
+        .catch(function (e) {
+          btn.disabled = btnPdf.disabled = false; btn.textContent = "Guardar";
+          err.textContent = e.message; err.hidden = false;
+          window.scrollTo(0, 0);
+          throw e;
         });
-      }).then(function (r) {
-        var url = URL.createObjectURL(r.blob), a = document.createElement("a");
-        a.href = url; a.download = r.nombre;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      }).catch(function (e) { err.textContent = e.message; err.hidden = false; })
-        .then(function () { btn.disabled = false; });
+    }
+    $("#vv-guardar").addEventListener("click", function () { guardar().catch(function () {}); });
+    $("#vv-pdf").addEventListener("click", function () {
+      guardar().then(function (id_) { bajarPdf("/api/admin/velvet/" + id_ + "/pdf", nombrePdfVelvet(v)); })
+        .catch(function () {});
     });
+    $("#vv-volver").addEventListener("click", verVelvet);
+    if ($("#vv-borrar")) $("#vv-borrar").addEventListener("click", function () { borrarVelvet(v.id); });
   }).catch(error);
 }
 

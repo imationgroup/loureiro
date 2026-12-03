@@ -352,6 +352,34 @@ CREATE TABLE IF NOT EXISTS visitas (
 -- así la copia de seguridad sigue siendo un solo fichero. Llegan ya reducidas
 -- desde el móvil (unos cientos de KB), con una miniatura aparte para que la
 -- galería no tenga que bajarse las grandes.
+-- Partes de trabajo de Velvet International (Partes de horas → Velvet). Se
+-- guardan para poder seguir editándolos; el PDF se hace al descargarlo. Los
+-- días van en JSON ([{fecha, operarios, entrada, salida}], hasta 3) y las
+-- firmas, como data URL PNG del lienzo del panel.
+CREATE TABLE IF NOT EXISTS partes_velvet (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  obra_id         INTEGER REFERENCES obras(id) ON DELETE SET NULL,
+  cliente         TEXT,
+  direccion       TEXT,
+  filas           TEXT NOT NULL DEFAULT '[]',
+  trabajos        TEXT,
+  materiales      TEXT,
+  observaciones   TEXT,
+  firma_cliente   TEXT,
+  firma_operario  TEXT,
+  usuario_id      INTEGER,
+  creado          TEXT NOT NULL DEFAULT (datetime('now')),
+  actualizado     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS parte_velvet_fotos (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  parte_id    INTEGER NOT NULL REFERENCES partes_velvet(id) ON DELETE CASCADE,
+  tipo        TEXT NOT NULL,
+  datos       BLOB NOT NULL,
+  miniatura   BLOB,
+  creado      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS visita_fotos (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   visita_id   INTEGER NOT NULL REFERENCES visitas(id) ON DELETE CASCADE,
