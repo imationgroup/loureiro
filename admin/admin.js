@@ -2559,22 +2559,59 @@ function mapaClientes(el) {
       '<path class="mg-fronteras" d="' + G.fronteras + '"></path>' +
       '<path class="mg-contorno" d="' + G.contorno + '"></path>' +
       '<g class="mg-puntos"></g></svg>' +
+      '<div class="mg-zoom"><button type="button" data-zoom="1" title="Acercar" aria-label="Acercar">+</button>' +
+      '<button type="button" data-zoom="-1" title="Alejar" aria-label="Alejar">−</button>' +
+      '<button type="button" data-zoom="0" title="Ver Galicia entera" aria-label="Ver Galicia entera">⟲</button></div>' +
       '<div class="mg-tip" id="mg-tip" hidden></div>';
     var svgEl = $("svg", caja), capa = $(".mg-puntos", caja), tip = $("#mg-tip");
     var trazos = $$(".mg-concellos path", caja);
     var puntos = [];
     // Los puntos miden lo mismo en pantalla sea cual sea el tamaño del mapa.
     var vbW = G.w + 2 * M, vbH = G.h + 2 * M, radio = 7;
+    // Lo que se ve del dibujo (el viewBox): la rueda lo acerca o aleja
+    // alrededor del ratón y arrastrar lo mueve. Galicia entera es lo más lejos.
+    // La vista tiene la forma de la caja, para que al acercar se use entera.
+    function completa() {
+      var r = svgEl.getBoundingClientRect(), a = (r.width / r.height) || vbW / vbH;
+      var w = a > vbW / vbH ? vbH * a : vbW, h = w / a;
+      return { x: -M - (w - vbW) / 2, y: -M - (h - vbH) / 2, w: w, h: h };
+    }
+    var vb = completa();
+    function pintarVista() {
+      var F = completa();
+      vb.w = Math.min(F.w, Math.max(F.w / 16, vb.w));
+      vb.h = vb.w * F.h / F.w;
+      // Que no se pierda Galicia de vista: el centro, dentro del dibujo.
+      vb.x = Math.min(G.w + M - vb.w / 2, Math.max(-M - vb.w / 2, vb.x));
+      vb.y = Math.min(G.h + M - vb.h / 2, Math.max(-M - vb.h / 2, vb.y));
+      if (vb.w >= F.w) vb = F;
+      svgEl.setAttribute("viewBox", [vb.x, vb.y, vb.w, vb.h].map(function (n) { return n.toFixed(2); }).join(" "));
+      escalar();
+    }
+    function aDibujo(clientX, clientY) {
+      var pt = svgEl.createSVGPoint();
+      pt.x = clientX; pt.y = clientY;
+      return pt.matrixTransform(svgEl.getScreenCTM().inverse());
+    }
+    function acercar(f, cx, cy) {
+      var F = completa();
+      var nw = Math.min(F.w, Math.max(F.w / 16, vb.w * f));
+      f = nw / vb.w;
+      vb.x = cx - (cx - vb.x) * f;
+      vb.y = cy - (cy - vb.y) * f;
+      vb.w = nw;
+      pintarVista();
+    }
     function escalar() {
       var r = svgEl.getBoundingClientRect();
-      var sc = Math.min(r.width / vbW, r.height / vbH) || 1;
+      var sc = Math.min(r.width / vb.w, r.height / vb.h) || 1;
       radio = 6 / sc;
       $$(".mg-punto", capa).forEach(function (o) {
         o.setAttribute("r", radio.toFixed(1));
         o.style.strokeWidth = (2 / sc).toFixed(1);
       });
     }
-    window.addEventListener("resize", function () { if (document.body.contains(caja)) escalar(); });
+    window.addEventListener("resize", function () { if (document.body.contains(caja)) pintarVista(); });
 
     function xy(p) { return [(p.lng - G.lon0) * G.k * G.s, (G.lat0 - p.lat) * G.s]; }
     // El concello de un punto: el trazado que lo contiene.
@@ -2621,7 +2658,7 @@ function mapaClientes(el) {
     }
     var fijo = false;
     caja.addEventListener("mousemove", function (ev) {
-      if (fijo) return;
+      if (fijo || arrastre) return;
       var t = ev.target;
       if (t.classList && t.classList.contains("mg-punto")) {
         var p = puntos.filter(function (q) { return String(q.id) === t.dataset.id; })[0];
@@ -2637,8 +2674,48 @@ function mapaClientes(el) {
     });
     caja.addEventListener("mouseleave", function () { if (!fijo) tip.hidden = true; });
     // Al pinchar un punto la etiqueta se queda, para poder entrar en la ficha.
+    // Rueda: acerca o aleja con el punto del ratón quieto.
+    svgEl.addEventListener("wheel", function (ev) {
+      ev.preventDefault();
+      var d = aDibujo(ev.clientX, ev.clientY);
+      acercar(Math.exp(ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0018)), d.x, d.y);
+      tip.hidden = true;
+      fijo = false;
+    }, { passive: false });
+    // Arrastrar: mueve el mapa. Si se ha movido, el clic no abre nada.
+    var arrastre = null, movido = false;
+    svgEl.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      arrastre = { x: ev.clientX, y: ev.clientY, vx: vb.x, vy: vb.y };
+      movido = false;
+    });
+    window.addEventListener("pointermove", function (ev) {
+      if (!arrastre) return;
+      var dx = ev.clientX - arrastre.x, dy = ev.clientY - arrastre.y;
+      if (!movido && Math.hypot(dx, dy) < 4) return;
+      if (!movido) { movido = true; caja.classList.add("is-arrastrando"); tip.hidden = true; fijo = false; }
+      var r = svgEl.getBoundingClientRect();
+      var sc = Math.min(r.width / vb.w, r.height / vb.h) || 1;
+      vb.x = arrastre.vx - dx / sc;
+      vb.y = arrastre.vy - dy / sc;
+      pintarVista();
+    });
+    window.addEventListener("pointerup", function () {
+      if (!arrastre) return;
+      arrastre = null;
+      caja.classList.remove("is-arrastrando");
+    });
+    $(".mg-zoom", caja).addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-zoom]");
+      if (!b) return;
+      ev.stopPropagation();
+      var z = Number(b.dataset.zoom);
+      if (!z) { vb = completa(); pintarVista(); return; }
+      acercar(z > 0 ? 0.6 : 1 / 0.6, vb.x + vb.w / 2, vb.y + vb.h / 2);
+    });
     caja.addEventListener("click", function (ev) {
       var t = ev.target;
+      if (movido) { movido = false; return; }
       if (t.closest && t.closest("#mg-tip a")) return;
       if (t.classList && t.classList.contains("mg-punto")) {
         var p = puntos.filter(function (q) { return String(q.id) === t.dataset.id; })[0];
@@ -2674,6 +2751,7 @@ function mapaClientes(el) {
         '<span><i class="mg-l mg-l--aprox"></i>Solo el pueblo</span></div>';
       estado.textContent = "";
     }
+    pintarVista();
     datos.puntos.forEach(poner);
     lado(datos.pendientes);
     // Los que faltan se van buscando de pocos en pocos (el buscador de
