@@ -82,6 +82,9 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         "venta": round(o["venta"] or 0, 2),
         "venta_con_iva": round(total_obra, 2),
         "gastos": round(gastos, 2),
+        # Lo que sale de caja, con el IVA de los tiques, aunque luego se recupere.
+        "gastos_con_iva": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE obra_id = ?",
+                                           (id_,)) or 0, 2),
         "facturado": round(db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE obra_id = ?", (id_,)) or 0, 2),
         "por_pagar": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE obra_id = ? AND pagado = 0",
                                       (id_,)) or 0, 2),
