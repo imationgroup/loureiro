@@ -1092,3 +1092,14 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .pendiente-btn{display:block;width:100%;text-align:left;background:none;border:0;padding:6px 8px;margin:-6px -8px;
   border-radius:10px;cursor:pointer;color:inherit;font:inherit}
 .pendiente-btn:hover{background:rgba(255,255,255,.04)}
+
+/* Documentación: vídeo incrustado y notas del equipo. */
+.doc-video{position:relative;width:100%;max-width:720px;aspect-ratio:16/9;margin:0 0 10px;border-radius:12px;overflow:hidden;background:#000}
+.doc-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.doc-notas{margin-top:26px}
+.doc-nota{padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin:0 0 10px}
+.doc-nota__pie{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:.8rem;color:var(--muted)}
+.doc-nota__pie .borrar{background:none;border:0;cursor:pointer;color:var(--rojo);padding:2px;display:inline-flex}
+.doc-nota__pie .borrar svg{width:15px;height:15px}
+.doc-nota__vacia{color:var(--muted);font-size:.9rem}
+.doc-notas .campo{margin-top:14px}

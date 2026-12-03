@@ -697,6 +697,17 @@ CREATE TABLE IF NOT EXISTS usuarios (
 );
 
 -- ── Estatutos: cómo funciona la empresa, por escrito ─────────────────
+-- Notas del equipo en un documento de Documentación (el documento viene con
+-- la aplicación y no se edita; lo aprendido en obra se apunta aquí).
+CREATE TABLE IF NOT EXISTS documentacion_notas (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug        TEXT NOT NULL,
+  texto       TEXT NOT NULL,
+  usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  creado      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_documentacion_notas ON documentacion_notas(slug);
+
 -- Secciones que escribe el administrador y lee todo el equipo. El texto se
 -- guarda en crudo, sin HTML: lo pinta el panel.
 CREATE TABLE IF NOT EXISTS estatutos (
