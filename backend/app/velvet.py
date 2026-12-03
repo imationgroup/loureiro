@@ -13,6 +13,7 @@ arriba; `_y` las pasa al origen de abajo que usa el PDF.
 import io
 import os
 import re
+import unicodedata
 from datetime import date
 
 from fastapi import APIRouter, Depends, Response
@@ -216,7 +217,9 @@ def generar(p: Parte) -> bytes:
 
 def nombre_fichero(p: Parte) -> str:
     dia = next((f.fecha for f in p.filas if f.fecha), "") or date.today().isoformat()
-    cliente = re.sub(r"[^\w-]+", "-", (p.cliente or "").strip(), flags=re.UNICODE).strip("-")[:40]
+    # Solo ASCII: la cabecera HTTP no admite cualquier carácter.
+    llano = unicodedata.normalize("NFKD", p.cliente or "").encode("ascii", "ignore").decode()
+    cliente = re.sub(r"[^A-Za-z0-9]+", "-", llano).strip("-")[:40]
     return "parte-velvet-" + dia + ("-" + cliente if cliente else "") + ".pdf"
 
 
