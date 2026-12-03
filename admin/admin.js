@@ -181,7 +181,7 @@ function lugarObra(o) {
 
 // Configuración del panel, la misma para toda la empresa (Configuración, solo
 // el administrador la cambia). Se carga al entrar.
-var CONFIG = { opera_con_iva: true, presupuestos_con_iva: true };
+var CONFIG = { opera_con_iva: true, presupuestos_con_iva: true, irpf_pct: 0 };
 function cargarConfiguracion() {
   return api("/api/admin/configuracion")
     .then(function (c) { CONFIG = c; })
@@ -191,6 +191,24 @@ function cargarConfiguracion() {
 // (el IVA es de Hacienda) y con IVA si no (lo que pone el tique es lo que sale
 // de caja). Lo calcula el servidor; aquí solo se dice en las etiquetas.
 function etiquetaIva() { return CONFIG.opera_con_iva ? "sin IVA" : "con IVA"; }
+
+// IRPF (Configuración): un porcentaje del beneficio, no de lo facturado. El
+// IRPF de un autónomo grava el rendimiento neto (ingresos − gastos); la
+// retención de las facturas es un adelanto de ese impuesto, no otro aparte.
+// Si el margen es negativo, no hay IRPF.
+function pctIrpf() { return Number(CONFIG.irpf_pct) || 0; }
+function irpfDe(margen) {
+  return margen > 0 && pctIrpf() > 0 ? Math.round(margen * pctIrpf()) / 100 : 0;
+}
+function margenNeto(margen) { return margen - irpfDe(margen); }
+// Texto debajo del margen de una obra: el % y lo que se lleva el IRPF.
+function notaMargen(margen, venta) {
+  var neto = margenNeto(margen), irpf = irpfDe(margen), partes = [];
+  if (venta) partes.push(Math.round(neto / venta * 100) + "%");
+  if (irpf) partes.push("IRPF −" + eur(irpf));
+  return partes.length ? '<div style="font-size:.76rem;color:var(--muted)">' + partes.join(" · ") + "</div>" : "";
+}
+function etiquetaMargen() { return pctIrpf() ? "Margen tras IRPF" : "Margen"; }
 function puedeVer(k) {
   if (!YO) return false;
   if (MODULOS[k] && MODULOS[k].permiso) k = MODULOS[k].permiso;
@@ -2561,7 +2579,8 @@ function verDashboard() {
 
   api("/api/admin/dashboard?periodo=" + periodo).then(function (d) {
     if (d.miembro) return panelMiembro(d, periodo);
-    var c = d.contadores, margen = (d.periodo.ingresos || 0) - (d.periodo.gastos || 0);
+    var c = d.contadores, margenBruto = (d.periodo.ingresos || 0) - (d.periodo.gastos || 0);
+    var margen = margenNeto(margenBruto);
     var del = esAnio ? "del año" : "del mes";
 
     var h = '<div class="metricas">' +
@@ -2571,7 +2590,9 @@ function verDashboard() {
       // Resultados según la configuración del IVA; lo pendiente, siempre con IVA.
       metrica(eur(d.periodo.ingresos), "Ingresos " + del + " · " + etiquetaIva(), "metrica--verde") +
       metrica(eur(d.periodo.gastos), "Gastos " + del + " · " + etiquetaIva(), "metrica--rojo") +
-      metrica(eur(margen), "Margen " + del + " · " + etiquetaIva(), margen >= 0 ? "metrica--verde" : "metrica--rojo") +
+      metrica(eur(margen), etiquetaMargen() + " " + del + " · " + etiquetaIva() +
+              (irpfDe(margenBruto) ? " · IRPF " + eur(irpfDe(margenBruto)) : ""),
+              margen >= 0 ? "metrica--verde" : "metrica--rojo") +
       (c.stock_bajo === null ? ""
         : metrica(c.stock_bajo, "Artículos bajo mínimo", c.stock_bajo ? "metrica--rojo" : "")) +
       "</div>";
@@ -2614,9 +2635,9 @@ function verDashboard() {
 
     // Obras y solicitudes recientes
     h += '<div class="paneles" style="margin-top:16px">';
-    h += '<div class="tarjeta"><h3>Últimas obras <span>margen ' + etiquetaIva() + "</span></h3>" + (d.obras_recientes.length
+    h += '<div class="tarjeta"><h3>Últimas obras <span>' + etiquetaMargen().toLowerCase() + " " + etiquetaIva() + "</span></h3>" + (d.obras_recientes.length
       ? '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' + d.obras_recientes.map(function (o) {
-          var m2 = (o.importe_venta || 0) - (o.costes || 0);
+          var m2 = margenNeto((o.importe_venta || 0) - (o.costes || 0));
           return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
                  lugarObra(o) + "</div></td>" +
                  '<td><span class="tag">' + esc(o.estado) + "</span></td>" +
@@ -2827,8 +2848,7 @@ function verObras() {
         '<div class="tabla-caja"><div class="tabla-scroll" id="obras-tabla"></div></div>';
 
       function fila(o) {
-        var margen = (o.importe_venta || 0) - (o.costes || 0);
-        var pct = o.importe_venta ? Math.round(margen / o.importe_venta * 100) : null;
+        var bruto = (o.importe_venta || 0) - (o.costes || 0), margen = margenNeto(bruto);
         return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" +
              "</td>" + (veClientes() ? "<td>" + (esc(o.cliente) || "—") + "</td>" : "") +
              (esAdmin() ? "<td>" + (esc(nombreDe("equipo", o.usuario_id)) || "—") + "</td>" : "") +
@@ -2854,8 +2874,9 @@ function verObras() {
                  : "Con IVA, como en la lista de Gastos") + '">' + eur(o.costes) + "</a>"
                : eur(o.costes)) +
              '</td><td class="num">' + enlaceObra("facturas", o.id, eur(o.facturado), "Ver las facturas de esta obra") + "</td>" +
-             '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"><b>' + eur(margen) + "</b>" +
-             (pct !== null ? '<div style="font-size:.76rem;color:var(--muted)">' + pct + "%</div>" : "") + "</td>" +
+             '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"' +
+               (irpfDe(bruto) ? ' title="Antes de IRPF: ' + eur(bruto) + '"' : "") + "><b>" + eur(margen) + "</b>" +
+             notaMargen(bruto, o.importe_venta) + "</td>" +
              '<td class="acciones"><button data-ver="' + o.id + '" title="Resumen de la obra">' + svg(ico.ojo) + "</button>" +
              '<button data-editar="' + o.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
              '<button class="borrar" data-borrar="' + o.id + '" title="Borrar">' + svg(ico.papelera) + "</button></td></tr>";
@@ -2873,12 +2894,16 @@ function verObras() {
 
         // Resumen de lo que se ve: presupuestado, gastos y margen.
         var sum = function (c) { return vistas.reduce(function (a, o) { return a + (Number(o[c]) || 0); }, 0); };
-        var venta = sum("importe_venta"), gastos = sum("costes"), margen = venta - gastos;
+        var venta = sum("importe_venta"), gastos = sum("costes"), bruto = venta - gastos;
+        // El IRPF va sobre el beneficio de todas juntas: lo que pierde una
+        // obra resta de lo que ganan las demás, como en la declaración.
+        var irpf = irpfDe(bruto), margen = bruto - irpf;
         $("#obras-resumen").innerHTML = '<div class="metricas">' +
           metrica(eur(venta), "Presupuestado " + etiquetaIva() + " · " + vistas.length + " obra" + (vistas.length === 1 ? "" : "s"), "metrica--azul") +
           (conHoras ? metrica(duracion(sum("segundos")), "Horas imputadas", "") : "") +
           metrica(eur(gastos), "Gastos " + etiquetaIva(), "metrica--rojo") +
-          metrica(eur(margen), "Margen" + (venta ? " · " + Math.round(margen / venta * 100) + " %" : ""),
+          (pctIrpf() ? metrica(eur(irpf), "IRPF " + pctIrpf() + " % del margen de " + eur(bruto), "") : "") +
+          metrica(eur(margen), etiquetaMargen() + (venta ? " · " + Math.round(margen / venta * 100) + " %" : ""),
                   margen >= 0 ? "metrica--verde" : "metrica--rojo") +
           "</div>";
 
@@ -2892,7 +2917,7 @@ function verObras() {
           "<th>Estado</th><th>Profesionales</th>" + (conNotas ? "<th>Notas</th>" : "") +
           (conHoras ? '<th class="num">Horas</th>' : "") +
           '<th class="num">Presupuestado</th><th class="num">Gastos ' + etiquetaIva() + '</th><th class="num">Facturado</th>' +
-          '<th class="num">Margen</th><th class="num">Acciones</th></tr></thead><tbody>' +
+          '<th class="num">' + etiquetaMargen() + '</th><th class="num">Acciones</th></tr></thead><tbody>' +
           vistas.map(fila).join("") + "</tbody></table>";
 
         $$("[data-editar]", caja).forEach(function (b) {
@@ -3415,13 +3440,13 @@ function verFichaCliente() {
       // Obras.
       if (d.obras) {
         h += seccion("Obras", obras.length, obras.map(function (o) {
-          var margen = (o.importe_venta || 0) - (o.costes || 0);
+          var margen = margenNeto((o.importe_venta || 0) - (o.costes || 0));
           return '<tr data-obra="' + o.id + '"><td><b>' + esc(o.titulo) + "</b>" +
             "</td>" +
             '<td><span class="tag ' + claseEstadoObra(o.estado, cache["listas/obra-estados"]) + '">' + esc(o.estado) + "</span></td>" +
             '<td class="num">' + eur(o.importe_venta) + '</td><td class="num">' + eur(o.costes) + "</td>" +
             '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"><b>' + eur(margen) + "</b></td></tr>";
-        }), "<th>Obra</th><th>Estado</th><th class='num'>Presupuestado</th><th class='num'>Gastos " + etiquetaIva() + "</th><th class='num'>Margen</th>");
+        }), "<th>Obra</th><th>Estado</th><th class='num'>Presupuestado</th><th class='num'>Gastos " + etiquetaIva() + "</th><th class='num'>" + etiquetaMargen() + "</th>");
       }
       // Presupuestos y facturas.
       [["presupuestos", "Presupuestos"], ["facturas", "Facturas"]].forEach(function (t) {
@@ -3613,6 +3638,7 @@ function verFichaObra() {
       $("#vista-acciones").innerHTML = '<div class="fc-acciones">' + acc + "</div>";
 
       var margen = din.venta - din.gastos;
+      var irpfObra = irpfDe(margen), neto = margen - irpfObra;
       var pctGasto = din.venta ? Math.round(din.gastos / din.venta * 100) : null;
       var conFacturas = d.facturas !== null;
       var asignados = d.equipo.filter(function (e) { return e.asignado; });
@@ -3637,8 +3663,13 @@ function verFichaObra() {
       h += '<div class="metricas">' +
         metrica(eur(din.venta), "Presupuestado · " + etiquetaIva(), "metrica--azul") +
         metrica(eur(din.gastos), "Gastos · " + (pctGasto !== null ? pctGasto + " % de lo presupuestado" : etiquetaIva()), "metrica--rojo") +
-        metrica(eur(margen), "Margen" + (din.venta ? " · " + Math.round(margen / din.venta * 100) + " %" : ""),
-                margen >= 0 ? "metrica--verde" : "metrica--rojo") +
+        (irpfObra
+          ? metrica(eur(margen), "Margen antes de IRPF", margen >= 0 ? "" : "metrica--rojo") +
+            metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
+            metrica(eur(neto), "Margen tras IRPF" + (din.venta ? " · " + Math.round(neto / din.venta * 100) + " %" : ""),
+                    neto >= 0 ? "metrica--verde" : "metrica--rojo")
+          : metrica(eur(margen), "Margen" + (din.venta ? " · " + Math.round(margen / din.venta * 100) + " %" : ""),
+                    margen >= 0 ? "metrica--verde" : "metrica--rojo")) +
         (conFacturas ? metrica(eur(din.por_cobrar), "Por cobrar · con IVA", din.vencido > 0 ? "metrica--rojo" : din.por_cobrar > 0 ? "" : "metrica--verde") : "") +
         metrica(duracion(d.horas.segundos), "Horas · " + plural(d.horas.partes, "parte", "partes") + " en " + plural(d.horas.dias, "día", "días"), "") +
         "</div>";
@@ -7915,6 +7946,18 @@ function verConfiguracion() {
       '<label class="check"><input type="checkbox" id="cf-presu"' + (c.presupuestos_con_iva ? " checked" : "") + ">" +
       "<span><b>Los presupuestos llevan IVA</b></span></label>" +
       '<div id="cf-presu-texto"></div>' +
+      "</div>" +
+      '<div class="tarjeta" style="max-width:760px;margin-top:16px"><h3>IRPF</h3>' +
+      '<div class="campo" style="max-width:260px"><label for="cf-irpf">Porcentaje de IRPF que pagas</label>' +
+        '<div style="display:flex;gap:8px;align-items:center">' +
+        '<input id="cf-irpf" type="number" min="0" max="60" step="0.5" inputmode="decimal" value="' + esc(c.irpf_pct || 0) + '">' +
+        '<span>%</span><button class="btn btn--amber btn--sm" id="cf-irpf-guardar">Guardar</button></div></div>' +
+      "<p>Se descuenta del <b>margen</b> de cada obra (presupuestado menos gastos, " +
+      "contados como diga el ajuste del IVA): el IRPF grava lo que ganas, no lo que facturas. La retención del " +
+      "15 % que llevan algunas facturas es un adelanto de este mismo impuesto, no un gasto más. " +
+      "Si una obra pierde dinero, no lleva IRPF. Con 0 % no se descuenta nada.</p>" +
+      '<p style="color:var(--muted)">Ejemplo con el 20 %: presupuestado 10.000 €, gastos 6.000 € → margen ' +
+      "4.000 €, IRPF 800 €, margen tras IRPF 3.200 €.</p>" +
       "</div>";
 
     function explicar() {
@@ -7950,6 +7993,20 @@ function verConfiguracion() {
         })
         .catch(function (err) { presu.checked = !v; avisar(err.message, "err"); })
         .finally(function () { presu.disabled = false; });
+    });
+
+    $("#cf-irpf-guardar").addEventListener("click", function () {
+      var inp = $("#cf-irpf"), btn = this, v = Number(String(inp.value).replace(",", "."));
+      if (!(v >= 0 && v <= 60)) { avisar("El IRPF tiene que estar entre 0 y 60 %", "err"); return; }
+      btn.disabled = true;
+      api("/api/admin/configuracion", { metodo: "PUT", datos: { irpf_pct: v } })
+        .then(function (r) {
+          CONFIG = r;
+          inp.value = r.irpf_pct;
+          avisar(r.irpf_pct ? "Guardado: el margen descuenta un " + r.irpf_pct + " % de IRPF." : "Guardado: sin IRPF.");
+        })
+        .catch(function (err) { avisar(err.message, "err"); })
+        .finally(function () { btn.disabled = false; });
     });
 
     var casilla = $("#cf-iva");
