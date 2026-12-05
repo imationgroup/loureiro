@@ -4173,6 +4173,8 @@ function verFichaObra() {
       $("#vista-acciones").innerHTML = '<div class="fc-acciones">' + acc + "</div>";
 
       var margen = din.venta - din.gastos;
+      // Con facturas, la venta es lo facturado (de ahí margen e IRPF).
+      var deFact = din.venta_de === "facturas", nomVenta = deFact ? "Facturado" : "Presupuestado";
       var irpfObra = irpfDe(margen), neto = margen - irpfObra;
       var pctGasto = din.venta ? Math.round(din.gastos / din.venta * 100) : null;
       var conFacturas = d.facturas !== null;
@@ -4180,7 +4182,7 @@ function verFichaObra() {
 
       // Avisos.
       var al = [];
-      if (margen < 0) al.push({ c: "rojo", t: "Pierde dinero: los gastos pasan de lo presupuestado en <b>" + eur(-margen) + "</b>" });
+      if (margen < 0) al.push({ c: "rojo", t: "Pierde dinero: los gastos pasan de lo " + nomVenta.toLowerCase() + " en <b>" + eur(-margen) + "</b>" });
       else if (o.activa && pctGasto !== null && pctGasto >= 85) al.push({ c: "amber", t: "Gastado el <b>" + pctGasto + " %</b> de lo presupuestado" });
       if (!din.venta) al.push({ c: "amber", t: "Sin importe presupuestado: no se puede saber el margen" });
       if (conFacturas && din.vencido > 0) al.push({ c: "rojo", i: "recibo", t: "Facturas vencidas sin cobrar: <b>" + eur(din.vencido) + "</b>" });
@@ -4199,8 +4201,8 @@ function verFichaObra() {
         // Lo presupuestado, siempre con IVA (lo que paga el cliente). Si se
         // opera con IVA, el margen sale de la base, que se indica debajo.
         (din.venta_con_iva != null && CONFIG.opera_con_iva
-          ? metrica(eur(din.venta_con_iva), "Presupuestado · con IVA · base " + eur(din.venta), "metrica--azul")
-          : metrica(eur(din.venta), "Presupuestado · " + etiquetaIva(), "metrica--azul")) +
+          ? metrica(eur(din.venta_con_iva), nomVenta + " · con IVA · base " + eur(din.venta), "metrica--azul")
+          : metrica(eur(din.venta), nomVenta + " · " + etiquetaIva(), "metrica--azul")) +
         // Gastos: lo que cuesta de verdad y, operando con IVA, lo que se paga
         // con el IVA de los tiques (que luego se recupera).
         (CONFIG.opera_con_iva && din.gastos_con_iva != null
@@ -4220,7 +4222,7 @@ function verFichaObra() {
       var maxCat = Math.max.apply(null, d.gastos_categoria.map(function (g) { return g.importe || 0; }).concat([1]));
       var cobrable = din.a_cobrar != null ? din.a_cobrar : (din.cobrado || 0) + (din.por_cobrar || 0);
       h += '<div class="paneles"><div class="tarjeta"><h3>Dinero <span>' + etiquetaIva() + "</span></h3>" +
-        barraFicha("Gastado de lo presupuestado", din.gastos, din.venta,
+        barraFicha("Gastado de lo " + nomVenta.toLowerCase(), din.gastos, din.venta,
                    eur(din.gastos) + " de " + eur(din.venta) + (margen >= 0 ? " · quedan " + eur(margen) : " · " + eur(-margen) + " de más")) +
         (conFacturas
           ? barraFicha("Facturado", din.facturado, din.venta, eur(din.facturado) + " de " + eur(din.venta), "azul") +
