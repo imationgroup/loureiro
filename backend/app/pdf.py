@@ -27,7 +27,6 @@ from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from . import db
-from .iva import presupuestos_con_iva
 from .empresa import EMPRESA
 
 
@@ -97,9 +96,12 @@ def _localidad(cliente) -> str | None:
     return linea or None
 
 
-def _identidad() -> str:
-    """Razón social · NIF · web, sin dejar un hueco si el NIF no está puesto."""
-    nif = f"NIF {EMPRESA['nif']}" if EMPRESA["nif"] else None
+def _identidad(con_nif: bool = True) -> str:
+    """Razón social · NIF · web, sin dejar un hueco si el NIF no está puesto.
+
+    El presupuesto va sin NIF (ver TIPOS): es una oferta, no un documento fiscal.
+    """
+    nif = f"NIF {EMPRESA['nif']}" if con_nif and EMPRESA["nif"] else None
     return " · ".join(x for x in [EMPRESA["nombre"], nif, EMPRESA["web"]] if x)
 
 
@@ -131,9 +133,12 @@ def _cabecera(c, tipo, p):
     c.drawString(MARGEN + 14 * mm, y - 6 * mm, EMPRESA["marca"])
     c.setFillColor(GRIS)
     c.setFont("Helvetica", 7.5)
+    # El presupuesto sale sin el NIF ni la dirección de la empresa: basta con
+    # saber a quién llamar. Proforma y factura los llevan.
+    fiscal = tipo != "presupuestos"
     datos = [EMPRESA["nombre"],
-             f"NIF: {EMPRESA['nif']}" if EMPRESA["nif"] else None,
-             EMPRESA["direccion"],
+             f"NIF: {EMPRESA['nif']}" if fiscal and EMPRESA["nif"] else None,
+             EMPRESA["direccion"] if fiscal else None,
              f"{EMPRESA['telefono']} · {EMPRESA['email']}"]
     for i, l in enumerate(x for x in datos if x):
         c.drawString(MARGEN + 14 * mm, y - 10.5 * mm - i * 3.6 * mm, l)
@@ -343,7 +348,8 @@ def _pie(c, tipo, p):
         avisos = [
             f"Presupuesto válido {validez} días desde la fecha de emisión. "
             "Los precios incluyen mano de obra y materiales salvo indicación expresa.",
-            "Este documento no supone contrato hasta su aceptación por escrito. " + _identidad(),
+            "Este documento no supone contrato hasta su aceptación por escrito. "
+            + _identidad(con_nif=False),
         ]
     elif tipo == "proformas":
         # Una proforma tiene que decir que no es una factura: si no, el
@@ -496,7 +502,7 @@ def _pagina_firma(c, doc, firma, dias_desistimiento=None):
     p = _parrafo(
         "Documento firmado electrónicamente conforme al Reglamento (UE) 910/2014 (eIDAS). "
         "Loureiro Soluciones conserva este documento, la firma y los datos de conexión "
-        "como prueba de la aceptación. " + _identidad(), 7.5, GRIS)
+        "como prueba de la aceptación. " + _identidad(con_nif=False), 7.5, GRIS)
     _, h = p.wrap(ancho, 30 * mm)
     p.drawOn(c, MARGEN, y - h)
 
@@ -559,7 +565,10 @@ def documento_pdf(tipo: str, id_: int, firma: dict | None = None,
 
     # Hueco que se deja libre al pie de cada página para los totales y el
     # pie. Crece con el número de filas de IVA.
-    sin_iva = tipo == "presupuestos" and not presupuestos_con_iva()
+    # El presupuesto no dice nada del IVA: ni columna, ni desglose. Cada línea
+    # sale con su precio tal como se escribió (IVA dentro) y el total es la
+    # suma. Proforma y factura sí lo desglosan.
+    sin_iva = tipo == "presupuestos"
     reserva = 44 * mm + len(_filas_totales(lineas, sin_iva)[0]) * 5.5 * mm
     ancho_util = ANCHO - 2 * MARGEN
 
