@@ -4988,7 +4988,7 @@ function verTrabajos() {
     function obraDe(p) {
       return obras.filter(function (o) { return o.id === p.obra_id || o.presupuesto_id === p.id; })[0] || null;
     }
-    function trabajo(v, p, o) {
+    function trabajo(v, p, o, nDe) {
       if (p) usadoP[p.id] = true;
       if (o) usadaO[o.id] = true;
       var fs = o ? facturas.filter(function (f) { return f.obra_id === o.id && f.estado !== "anulada"; }) : [];
@@ -4998,17 +4998,22 @@ function verTrabajos() {
       var visitaPendiente = v && !p && String(v.fecha || "").slice(0, 10) > isoDia(new Date());
       var paso = fs.length ? 4 : o ? 3 : (p || (v && !visitaPendiente)) ? 2 : 1;
       var cerrado = fs.length > 0 && fs.every(function (f) { return f.estado === "cobrada"; });
-      return { v: v, p: p, o: o, fs: fs, paso: paso, cerrado: cerrado,
+      return { v: v, p: p, o: o, fs: fs, paso: paso, cerrado: cerrado, nDe: nDe || "",
                titulo: (v && tituloVisita(v)) || (o && o.titulo) || (p && "Presupuesto " + (p.numero || p.id)),
                cliente: (v && clientesVisita(v)) || (p && p.cliente) || clienteObra(o) || "",
                fecha: (fs[0] && fs[0].fecha) || (o && (o.fecha_inicio || o.creado)) || (p && p.fecha) || (v && v.fecha) || "" };
     }
     var lista = [];
     visitas.forEach(function (v) {
-      var suyos = presus.filter(function (p) { return p.visita_id === v.id && p.estado !== "cancelado"; });
-      // El que manda es el que ya tiene obra; si no, el último.
-      var p = suyos.filter(function (x) { return obraDe(x); })[0] || suyos[0] || null;
-      lista.push(trabajo(v, p, p && obraDe(p)));
+      // De una visita pueden salir varios presupuestos (el baño y la cocina,
+      // o una opción cara y otra barata): cada uno es su propio trabajo y
+      // sigue solo hasta la obra y la factura.
+      var suyos = presus.filter(function (p) { return p.visita_id === v.id && p.estado !== "cancelado"; })
+        .sort(function (a, b) { return a.id - b.id; });
+      if (!suyos.length) lista.push(trabajo(v, null, null));
+      suyos.forEach(function (p, i) {
+        lista.push(trabajo(v, p, obraDe(p), suyos.length > 1 ? "Presupuesto " + (i + 1) + " de " + suyos.length : ""));
+      });
     });
     // Lo de antes del flujo (presupuestos sin visita, obras sin presupuesto)
     // también sale, para que no se pierda nada de vista.
@@ -5048,9 +5053,15 @@ function verTrabajos() {
       if (t.paso === 2 && t.p && puedeVer("obras"))
         return '<button class="btn btn--amber btn--sm" data-sig="obra">' + svg(ico.obra) + "Crear obra</button>";
       if (t.paso === 1) return '<span class="tag tag--amber">Visita el ' + esc(fecha(t.v.fecha)) + "</span>";
-      if (t.paso === 2 && t.v && puedeVer("presupuestos"))
+      if (t.paso === 2 && !t.p && t.v && puedeVer("presupuestos"))
         return '<button class="btn btn--amber btn--sm" data-sig="presupuesto">' + svg(ico.doc) + "Hacer presupuesto</button>";
       return "";
+    }
+    // Con la visita ya presupuestada aún se puede sacar otro de ella.
+    function otroPresu(t) {
+      return t.v && t.p && puedeVer("presupuestos")
+        ? '<button class="btn btn--fant btn--sm" data-otro title="Otro presupuesto de la misma visita">' +
+          svg(ico.mas) + "Otro presupuesto</button>" : "";
     }
     function pintar() {
       actualizarUrl({ q: $("#buscar").value });
@@ -5068,7 +5079,8 @@ function verTrabajos() {
       caja.innerHTML = vis.map(function (t) {
         var f = t.fs[0];
         return '<div class="tr-item" data-t="' + lista.indexOf(t) + '">' +
-          '<div class="tr-item__cab"><b>' + esc(t.titulo) + "</b><small>" + esc(t.cliente) + "</small></div>" +
+          '<div class="tr-item__cab"><b>' + esc(t.titulo) + "</b><small>" + esc(t.cliente) +
+            (t.nDe ? " · " + esc(t.nDe) : "") + "</small></div>" +
           '<div class="tr-pasos">' +
             pastilla(1, "Visita", t.paso > 1, t.paso === 1,
                      t.v ? ' data-abre="v"' : null, t.v ? fecha(t.v.fecha) : (t.paso > 1 ? "sin visita" : "")) +
@@ -5078,7 +5090,7 @@ function verTrabajos() {
             pastilla(4, "Factura", t.cerrado, t.paso === 4 && !t.cerrado, f ? ' data-abre="f"' : null,
                      f ? (f.numero || "") + " · " + f.estado : "") +
           "</div>" +
-          '<div class="tr-item__sig">' + siguiente(t) + "</div></div>";
+          '<div class="tr-item__sig">' + siguiente(t) + otroPresu(t) + "</div></div>";
       }).join("");
       $$(".tr-item", caja).forEach(function (el) {
         var t = lista[Number(el.dataset.t)];
@@ -5090,6 +5102,12 @@ function verTrabajos() {
             else if (a === "o") abrirFichaObra(t.o.id);
             else editarDocumento("facturas", t.fs[0].id);
           });
+        });
+        var otro = $("[data-otro]", el);
+        if (otro) otro.addEventListener("click", function () {
+          VOLVER = "trabajos";
+          editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
+            cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id });
         });
         var sig = $("[data-sig]", el);
         if (sig) sig.addEventListener("click", function () {
@@ -5234,7 +5252,8 @@ function abrirVisita(id, inicial) {
       (id
         ? '<div class="vis-cab" style="margin-top:20px"><span class="vis-cab__t">Presupuestos de esta visita</span>' +
           (puedeVer("presupuestos")
-            ? '<button type="button" class="btn btn--fant btn--sm" id="v-presu">' + svg(ico.doc) + "Hacer presupuesto</button>"
+            ? '<button type="button" class="btn btn--fant btn--sm" id="v-presu">' + svg(ico.doc) +
+              (v.presupuestos.length ? "Otro presupuesto" : "Hacer presupuesto") + "</button>"
             : "") + "</div>" +
           '<div style="font-size:.88rem;color:var(--muted)">' +
           (v.presupuestos.length ? chipsPresupuestos(v.presupuestos) : "Todavía ninguno.") + "</div>"

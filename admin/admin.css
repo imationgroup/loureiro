@@ -1182,7 +1182,7 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .tr-paso.is-on{ color:var(--txt); border-color:var(--amber); background:var(--amber-soft); }
 .tr-paso.is-on b{ background:var(--amber); border-color:var(--amber); color:var(--grafito); }
 .tr-paso:not(:disabled):hover{ border-color:var(--line-2); color:var(--txt); }
-.tr-item__sig{ justify-self:end; }
+.tr-item__sig{ justify-self:end; display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; align-items:center; }
 #tr-tabs em{ font-style:normal; opacity:.65; font-size:.78rem; }
 
 .eo-lista{ display:flex; flex-direction:column; gap:6px; max-height:52vh; overflow:auto; }
