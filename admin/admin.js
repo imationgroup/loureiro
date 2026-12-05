@@ -225,6 +225,9 @@ function puedeVer(k) {
   // Las proformas se quitaron del panel (pedido el 2026-12-05): el flujo va
   // de la obra a la factura. Las que hubiera siguen en la base, sin tocarlas.
   if (k === "proformas") return false;
+  // Almacén y estatutos, igual (pedido el 2026-12-05): fuera del panel, con
+  // sus datos intactos en la base.
+  if (k === "stock" || k === "estatutos") return false;
   if (k === "trabajos") return ["visitas", "presupuestos", "obras", "facturas"].some(puedeVer);
   if (esAdmin()) return true;
   // Gastos lo tiene todo el mundo: cualquier miembro imputa gastos a las obras
@@ -1070,8 +1073,8 @@ var ORDEN_MENU = [
                             "profesionales"] },
   { sep: "Economía", items: [{ k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
                              { k: "costes", hijos: ["gastos_categorias", "gastos_estados"] }, "contabilidad"] },
-  { sep: "Recursos", items: ["stock", "proveedores"] },
-  { sep: "Empresa", items: ["estatutos", "documentacion", "equipo", { k: "configuracion", hijos: ["obras_estados"] }] }
+  { sep: "Recursos", items: ["proveedores"] },
+  { sep: "Empresa", items: ["documentacion", "equipo", { k: "configuracion", hijos: ["obras_estados"] }] }
 ];
 
 /* ── Caché de referencias (para los desplegables) ─────────────────────── */
@@ -2926,8 +2929,6 @@ function verDashboard() {
       metrica(eur(margen), etiquetaMargen() + " " + del + " · " + etiquetaIva() +
               (irpfDe(margenBruto) ? " · IRPF " + eur(irpfDe(margenBruto)) : ""),
               margen >= 0 ? "metrica--verde" : "metrica--rojo") +
-      (c.stock_bajo === null ? ""
-        : metrica(c.stock_bajo, "Artículos bajo mínimo", c.stock_bajo ? "metrica--rojo" : "")) +
       "</div>";
 
     h += '<div class="paneles--3 paneles">';
@@ -8741,7 +8742,7 @@ function formSeccion(s) {
 // Módulos que se pueden dar a un miembro, en el orden del menú.
 var MODULOS_EQUIPO = ["agenda", "solicitudes", "visitas", "obras", "tiempos", "notas", "clientes",
   "profesionales", "presupuestos", "facturas", "certificados",
-  "contabilidad", "stock", "proveedores", "estatutos"];
+  "contabilidad", "proveedores"];
 
 /* ── Configuración ────────────────────────────────────────────────────── */
 // Cómo funciona el panel para toda la empresa. Solo el administrador.
@@ -8884,7 +8885,7 @@ function verMiembros() {
     $("#vista").innerHTML = h + "</tbody></table></div></div>" +
       '<p style="color:var(--muted-2);font-size:.84rem;line-height:1.55;margin-top:14px">Cada miembro entra solo en las ' +
       "pestañas que le marques y en ellas ve solo lo que lleva él: sus citas, clientes, obras, presupuestos, facturas, " +
-      "gastos y las solicitudes que le repartas. Almacén, proveedores y profesionales son de la empresa: quien los " +
+      "gastos y las solicitudes que le repartas. Proveedores y profesionales son de la empresa: quien los " +
       "tenga los ve enteros. Tú, como administrador, lo ves todo.</p>";
 
     var buscar = function (id) { return gente.filter(function (x) { return String(x.id) === String(id); })[0]; };
