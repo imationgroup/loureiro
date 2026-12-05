@@ -44,16 +44,27 @@ def linea(alias: str = "l") -> str:
     return base if con_iva() else f"({base} * (1 + {alias}.iva / 100.0))"
 
 
-def venta(alias: str = "o") -> str:
-    """SQL de lo presupuestado en una obra.
+def facturado_obra(alias: str = "o", total: bool = False) -> str:
+    """SQL de lo facturado en una obra (facturas no anuladas): la base o,
+    con total=True, con IVA. NULL si la obra no tiene ninguna factura."""
+    imp_l = "l.cantidad * l.precio" + (" * (1 + l.iva / 100.0)" if total else "")
+    return (f"(SELECT SUM({imp_l}) FROM factura_lineas l JOIN facturas fx ON fx.id = l.factura_id "
+            f"WHERE fx.obra_id = {alias}.id AND fx.estado != 'anulada')")
 
-    La obra guarda la base de su presupuesto. Sin IVA cuenta el total, que se
-    saca de las líneas del presupuesto; las obras sin presupuesto (las de
-    antes, con el importe escrito a mano) se quedan con su importe.
+
+def venta(alias: str = "o") -> str:
+    """SQL de lo que se vende en una obra, de lo que salen margen e IRPF.
+
+    Con facturas mandan ellas: si se factura distinto de lo presupuestado
+    (extras, rebajas), el margen sale de lo facturado (pedido el 2026-12-05).
+    Sin facturas, lo presupuestado: la obra guarda la base de su presupuesto;
+    sin IVA cuenta el total, que se saca de las líneas del presupuesto; las
+    obras sin presupuesto (las de antes) se quedan con su importe.
     """
     if con_iva():
-        return f"{alias}.importe_venta"
-    return (f"COALESCE((SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0)) "
+        return f"COALESCE({facturado_obra(alias)}, {alias}.importe_venta)"
+    return (f"COALESCE({facturado_obra(alias, True)}, "
+            f"(SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0)) "
             f"FROM presupuesto_lineas l WHERE l.presupuesto_id = {alias}.presupuesto_id), "
             f"{alias}.importe_venta)")
 

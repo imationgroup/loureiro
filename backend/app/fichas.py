@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from . import db
 from .auth import es_admin, exigir, filtro_responsable, obras_suyas, puede, sesion_actual, ve_clientes
 from .documentos import total_obra_con_iva, totales
-from .iva import imp, venta
+from .iva import facturado_obra, imp, venta
 from .tiempos import MANO_DE_OBRA
 from .agenda import de_profesional, nombres_profesionales
 
@@ -74,9 +74,12 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
     # Lo presupuestado con IVA, lo que paga el cliente: el total del
     # presupuesto, o el importe escrito a mano (la base) con el 21 %.
     total_obra = total_obra_con_iva(o)
+    # Con facturas, «venta» (y con ella margen e IRPF) es lo facturado.
+    fact_total = db.escalar(f"SELECT {facturado_obra('o', True)} FROM obras o WHERE o.id = ?", (id_,), None)
     res["dinero"] = {
         "venta": round(o["venta"] or 0, 2),
-        "venta_con_iva": round(total_obra, 2),
+        "venta_de": "facturas" if fact_total is not None else "presupuesto",
+        "venta_con_iva": round(fact_total if fact_total is not None else total_obra, 2),
         "gastos": round(gastos, 2),
         # Lo que sale de caja, con el IVA de los tiques, aunque luego se recupere.
         "gastos_con_iva": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE obra_id = ?",
