@@ -2406,6 +2406,10 @@ function abrirFormulario(clave, registro, inicial) {
         });
         if (copiado) avisar("Dirección copiada de la ficha de " + nombreCliente(cli));
       });
+      // Nueva y con el cliente ya puesto (Crear obra desde un presupuesto):
+      // la dirección se copia sin esperar a que alguien toque el cliente.
+      if (selCli && selCli.value && !registro && libre("direccion"))
+        selCli.dispatchEvent(new Event("change"));
     }
     // Al elegir la obra de una cita, su dirección. Solo si el campo está
     // vacío o lo rellenó la obra elegida antes: lo escrito a mano se respeta.
