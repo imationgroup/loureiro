@@ -376,6 +376,11 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     for campo in t.obligatorios:
         if not str(d.get(campo, "")).strip():
             raise HTTPException(422, f"Falta el campo obligatorio: {campo}")
+    # El flujo es visita → presupuesto → obra → factura: una obra nueva sale
+    # siempre de un presupuesto. Las de antes de esta regla se quedan como
+    # están; solo se exige al crear.
+    if t.nombre == "obras" and not d.get("presupuesto_id"):
+        raise HTTPException(422, "Una obra sale siempre de un presupuesto: elige de cuál.")
     if not d:
         raise HTTPException(422, "No hay datos que guardar")
     for col, porDefecto in t.defectos.items():
