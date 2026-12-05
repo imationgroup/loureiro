@@ -1197,3 +1197,9 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
   .tr-item__sig{ justify-self:start; }
   .flujo a{ font-size:.75rem; }
 }
+
+/* Sugerencias de los buscadores (ver sugerirPintar en admin.js) */
+.sugiere{ position:fixed; z-index:9999; overflow:auto; background:var(--ink-3); border:1px solid var(--line-2);
+  border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.35); padding:4px; }
+.sugiere__op{ padding:8px 10px; border-radius:7px; cursor:pointer; font-size:.9rem; color:var(--txt); }
+.sugiere__op:hover, .sugiere__op.is-on{ background:var(--amber-soft); color:var(--amber); }

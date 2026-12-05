@@ -15,12 +15,116 @@ var API = location.hostname === "127.0.0.1" || location.hostname === "localhost"
 var $  = function (s, r) { return (r || document).querySelector(s); };
 var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
-// Texto listo para comparar con lo que alguien escribe: los euros que pinta
-// el navegador llevan un espacio duro antes del €, y eso nadie lo teclea.
+// Texto listo para comparar con lo que alguien escribe. Todos los buscadores
+// pasan por aquí, así que da igual mayúsculas o minúsculas, acentos, la ñ o
+// la ç, y los signos (puntos, guiones, comas, el €): «jose garcia» encuentra
+// a «José García-Pérez». Se compara siempre «contiene» (pedido el 2026-12-05).
 function llano(s) {
   return String(s === null || s === undefined ? "" : s)
-    .replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim();
 }
+
+/* ── Sugerencias de los buscadores ─────────────────────────────────────
+   Los campos con lista (cliente, obra, presupuesto…) son <input list> con su
+   <datalist>. El desplegable del navegador distingue acentos y en algunos
+   móviles solo busca por el principio, así que se sustituye por uno propio que
+   usa llano(): «contiene», sin mayúsculas, acentos ni signos. Las opciones se
+   siguen leyendo del <datalist>, que es lo que pinta y actualiza cada vista. */
+var SUGIERE = { input: null, caja: null, ops: [], i: -1 };
+function sugerirCerrar() {
+  if (SUGIERE.caja) SUGIERE.caja.hidden = true;
+  SUGIERE.input = null; SUGIERE.ops = []; SUGIERE.i = -1;
+}
+function sugerirElegir(valor) {
+  var inp = SUGIERE.input;
+  sugerirCerrar();
+  if (!inp) return;
+  inp.value = valor;
+  inp.dispatchEvent(new Event("input", { bubbles: true }));
+  inp.dispatchEvent(new Event("change", { bubbles: true }));
+}
+function sugerirPintar(inp) {
+  var dl = document.getElementById(inp.dataset.lista);
+  if (!dl) return sugerirCerrar();
+  var q = llano(inp.value);
+  var ops = $$("option", dl).map(function (o) { return o.value; })
+    .filter(function (v) { return !q || llano(v).indexOf(q) >= 0; });
+  // Ya elegido: no se vuelve a ofrecer lo mismo encima.
+  if (ops.length === 1 && ops[0] === inp.value) ops = [];
+  ops = ops.slice(0, 60);
+  if (!SUGIERE.caja) {
+    SUGIERE.caja = document.createElement("div");
+    SUGIERE.caja.className = "sugiere";
+    SUGIERE.caja.setAttribute("role", "listbox");
+    document.body.appendChild(SUGIERE.caja);
+    // mousedown, no click: el clic llegaría tarde, con el campo ya sin foco.
+    SUGIERE.caja.addEventListener("mousedown", function (e) {
+      var b = e.target.closest("[data-v]");
+      e.preventDefault();
+      if (b) sugerirElegir(SUGIERE.ops[Number(b.dataset.v)]);
+    });
+  }
+  SUGIERE.input = inp; SUGIERE.ops = ops; SUGIERE.i = -1;
+  if (!ops.length) { SUGIERE.caja.hidden = true; return; }
+  SUGIERE.caja.innerHTML = ops.map(function (v, i) {
+    return '<div class="sugiere__op" role="option" data-v="' + i + '">' + esc(v) + "</div>";
+  }).join("");
+  // Debajo del campo; encima si abajo no cabe y arriba hay más sitio.
+  var r = inp.getBoundingClientRect();
+  var abajo = window.innerHeight - r.bottom, haciaAbajo = abajo > 220 || abajo >= r.top;
+  var c = SUGIERE.caja.style;
+  c.left = r.left + "px";
+  c.width = Math.max(r.width, 220) + "px";
+  c.top = haciaAbajo ? (r.bottom + 2) + "px" : "";
+  c.bottom = haciaAbajo ? "" : (window.innerHeight - r.top + 2) + "px";
+  c.maxHeight = Math.max(140, Math.min(320, (haciaAbajo ? abajo : r.top) - 12)) + "px";
+  SUGIERE.caja.hidden = false;
+}
+function sugerirMarcar(paso) {
+  var n = SUGIERE.ops.length;
+  if (!n || !SUGIERE.caja || SUGIERE.caja.hidden) return false;
+  SUGIERE.i = (SUGIERE.i + paso + n) % n;
+  $$(".sugiere__op", SUGIERE.caja).forEach(function (el, i) {
+    el.classList.toggle("is-on", i === SUGIERE.i);
+    if (i === SUGIERE.i) el.scrollIntoView({ block: "nearest" });
+  });
+  return true;
+}
+// Al enfocar un campo con lista se le quita la del navegador (su id pasa a
+// data-lista) y desde ahí manda la nuestra.
+document.addEventListener("focusin", function (e) {
+  var inp = e.target;
+  if (!(inp instanceof HTMLInputElement)) return;
+  if (inp.getAttribute("list")) {
+    inp.dataset.lista = inp.getAttribute("list");
+    inp.removeAttribute("list");
+    inp.setAttribute("autocomplete", "off");
+  }
+  if (inp.dataset.lista) sugerirPintar(inp);
+});
+// Solo lo que teclea la persona: el «input» que lanza sugerirElegir no
+// vuelve a abrir la lista.
+document.addEventListener("input", function (e) {
+  if (e.isTrusted && e.target.dataset && e.target.dataset.lista) sugerirPintar(e.target);
+});
+document.addEventListener("keydown", function (e) {
+  if (!SUGIERE.input || e.target !== SUGIERE.input) return;
+  if (e.key === "ArrowDown" && sugerirMarcar(1)) e.preventDefault();
+  else if (e.key === "ArrowUp" && sugerirMarcar(-1)) e.preventDefault();
+  else if (e.key === "Enter" && SUGIERE.i >= 0 && !SUGIERE.caja.hidden) {
+    e.preventDefault();
+    sugerirElegir(SUGIERE.ops[SUGIERE.i]);
+  } else if (e.key === "Escape" && !SUGIERE.caja.hidden) {
+    e.stopPropagation();
+    SUGIERE.caja.hidden = true;
+  }
+}, true);
+document.addEventListener("focusout", function (e) { if (e.target === SUGIERE.input) sugerirCerrar(); });
+window.addEventListener("resize", sugerirCerrar);
+document.addEventListener("scroll", function (e) {
+  if (SUGIERE.caja && !SUGIERE.caja.contains(e.target)) sugerirCerrar();
+}, true);
 
 function esc(v) {
   if (v === null || v === undefined) return "";
@@ -1526,11 +1630,11 @@ function verTabla(clave) {
 function clientesQueEncajan(lista, texto) {
   var q = llano(texto);
   if (!q) return null;
-  var todos = cache[lista] || [];
-  var exacto = todos.filter(function (c) { return llano(nombreCliente(c)) === q; });
-  var caben = exacto.length ? exacto
-    : todos.filter(function (c) { return llano(nombreCliente(c)).indexOf(q) >= 0; });
-  return caben.map(function (c) { return String(c.id); });
+  // Todos los que contienen lo escrito, aunque uno se llame exactamente así:
+  // «Ana» deja a «Ana», a «Ana Pérez» y a «Mariana».
+  return (cache[lista] || []).filter(function (c) {
+    return llano(nombreCliente(c)).indexOf(q) >= 0;
+  }).map(function (c) { return String(c.id); });
 }
 
 // Lo que se busca en una fila: sus datos y además los nombres que enseña la
