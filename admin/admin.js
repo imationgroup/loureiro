@@ -5085,10 +5085,11 @@ function verTrabajos() {
             pastilla(1, "Visita", t.paso > 1, t.paso === 1,
                      t.v ? ' data-abre="v"' : null, t.v ? fecha(t.v.fecha) : (t.paso > 1 ? "sin visita" : "")) +
             pastilla(2, "Presupuesto", t.paso > 2, t.paso === 2,
-                     t.p ? ' data-abre="p"' : null, t.p ? (t.p.numero || "") + " · " + t.p.estado : t.paso === 2 ? "pendiente" : "") +
+                     t.p ? ' data-abre="p"' : null, t.p ? (t.p.numero || "") + " · " + t.p.estado + " · " + eur(t.p.total) : t.paso === 2 ? "pendiente" : "") +
             pastilla(3, "Obra", t.paso > 3, t.paso === 3, t.o ? ' data-abre="o"' : null, t.o ? (t.o.estado || "") : "") +
             pastilla(4, "Factura", t.cerrado, t.paso === 4 && !t.cerrado, f ? ' data-abre="f"' : null,
-                     f ? (f.numero || "") + " · " + f.estado : "") +
+                     f ? (t.fs.length > 1 ? plural(t.fs.length, "factura", "facturas") : (f.numero || "") + " · " + f.estado) +
+                       " · " + eur(t.fs.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0)) : "") +
           "</div>" +
           '<div class="tr-item__sig">' + siguiente(t) + otroPresu(t) + "</div></div>";
       }).join("");
