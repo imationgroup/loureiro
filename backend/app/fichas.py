@@ -89,6 +89,16 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         SELECT COALESCE(NULLIF(TRIM(categoria), ''), 'otros') AS categoria, SUM({i}) AS importe,
                COUNT(*) AS n
         FROM costes WHERE obra_id = ? GROUP BY 1 ORDER BY importe DESC""", (id_,))
+    # Cada apunte que suma en «Gastos», para poder ver de dónde sale la cifra.
+    res["gastos_lista"] = db.filas(f"""
+        SELECT x.id, x.fecha, x.concepto, COALESCE(NULLIF(TRIM(x.categoria), ''), 'otros') AS categoria,
+               x.tiempo_id, x.pagado, x.factura_ref, ROUND({imp('x')}, 2) AS importe,
+               {CON_IVA.replace('importe', 'x.importe').replace('iva', 'x.iva')} AS con_iva,
+               COALESCE(pv.nombre, pr.nombre) AS quien
+        FROM costes x
+        LEFT JOIN proveedores pv ON pv.id = x.proveedor_id
+        LEFT JOIN profesionales pr ON pr.id = x.profesional_id
+        WHERE x.obra_id = ? ORDER BY x.fecha DESC, x.id DESC""", (id_,))
 
     # Facturas y presupuesto: solo con esos módulos. Lo cobrado y lo pendiente,
     # con IVA, de las facturas que no están anuladas.

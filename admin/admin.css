@@ -232,6 +232,7 @@ a{color:var(--amber);text-underline-offset:3px}
 .metrica b{display:block;font-family:var(--ff-h);font-size:1.85rem;font-weight:800;letter-spacing:-.03em;line-height:1.1}
 .metrica span{display:block;font-size:.82rem;color:var(--muted);margin-top:5px}
 .metrica--enlace{display:block;color:inherit;text-decoration:none;transition:border-color .15s}
+button.metrica--enlace{font:inherit;text-align:left;width:100%;cursor:pointer}
 .metrica--enlace:hover,.metrica--enlace:focus-visible{border-color:var(--amber)}
 .herr--chips{margin-top:-6px}
 .paneles{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:6px}
