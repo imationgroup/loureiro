@@ -111,12 +111,12 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         vivas = [x for x in fac if x["estado"] != "anulada"]
         hoy = date.today().isoformat()
         res["facturas"] = fac
-        # Lo que se le cobra al cliente, con IVA: el presupuesto de la obra (o
-        # su importe escrito a mano, con el 21 %), o lo facturado si es más,
-        # por los extras. Mientras no esté cobrado, todo eso está por cobrar,
-        # haya factura o no.
+        # Lo que se le cobra al cliente, con IVA. Sin ninguna factura todavía,
+        # el presupuesto de la obra (o su importe escrito a mano, con el 21 %).
+        # En cuanto hay facturas mandan ellas: si una se rebaja (de 1.500 a
+        # 100 €), lo por cobrar baja con ella (pedido el 2026-12-05).
         cobrado = sum(x["total"] for x in vivas if x["estado"] == "cobrada")
-        a_cobrar = max(total_obra, sum(x["total"] for x in vivas))
+        a_cobrar = sum(x["total"] for x in vivas) if vivas else total_obra
         res["dinero"].update({
             "cobrado": round(cobrado, 2),
             "a_cobrar": round(a_cobrar, 2),
