@@ -222,6 +222,9 @@ function puedeVer(k) {
   // La documentación la lee todo el mundo: son instrucciones de trabajo, no
   // datos de nadie.
   if (k === "documentacion" || k === "guia") return true;
+  // Las proformas se quitaron del panel (pedido el 2026-12-05): el flujo va
+  // de la obra a la factura. Las que hubiera siguen en la base, sin tocarlas.
+  if (k === "proformas") return false;
   if (k === "trabajos") return ["visitas", "presupuestos", "obras", "facturas"].some(puedeVer);
   if (esAdmin()) return true;
   // Gastos lo tiene todo el mundo: cualquier miembro imputa gastos a las obras
@@ -1065,8 +1068,7 @@ var ORDEN_MENU = [
   { sep: "Gestión", items: [{ k: "tiempos", hijos: ["tiempos_velvet"] }, "notas",
                             { k: "clientes", hijos: ["clientes_origen", "clientes_origenes"] },
                             "profesionales"] },
-  { sep: "Economía", items: ["proformas",
-                             { k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
+  { sep: "Economía", items: [{ k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
                              { k: "costes", hijos: ["gastos_categorias", "gastos_estados"] }, "contabilidad"] },
   { sep: "Recursos", items: ["stock", "proveedores"] },
   { sep: "Empresa", items: ["estatutos", "documentacion", "equipo", { k: "configuracion", hijos: ["obras_estados"] }] }
@@ -8738,7 +8740,7 @@ function formSeccion(s) {
 /* ── Equipo: quién entra al panel y a qué ─────────────────────────────── */
 // Módulos que se pueden dar a un miembro, en el orden del menú.
 var MODULOS_EQUIPO = ["agenda", "solicitudes", "visitas", "obras", "tiempos", "notas", "clientes",
-  "profesionales", "presupuestos", "proformas", "facturas", "certificados",
+  "profesionales", "presupuestos", "facturas", "certificados",
   "contabilidad", "stock", "proveedores", "estatutos"];
 
 /* ── Configuración ────────────────────────────────────────────────────── */
@@ -9022,7 +9024,7 @@ function formMiembro(p) {
       }).join("") + "</div>" +
       ayuda("El Panel lo tiene siempre, con sus propios números. En cada pestaña verá solo lo que lleva él. " +
             "Gastos y Tareas los tiene siempre. Sin «Clientes» no ve nada de ningún cliente en ninguna parte, y " +
-            "Solicitudes, Visitas, Presupuestos, Proformas, Facturas, Certificados, Contabilidad y Tareas " +
+            "Solicitudes, Visitas, Presupuestos, Facturas, Certificados, Contabilidad y Tareas " +
             "no se le abren aunque estén marcados.") +
     "</div>" +
     // Qué proveedores ve: en Proveedores, en el desplegable de los gastos y
