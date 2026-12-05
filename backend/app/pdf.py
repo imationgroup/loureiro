@@ -388,7 +388,7 @@ def _bloques(texto):
             yield lineas[0], " ".join(lineas[1:])
 
 
-def _pagina_condiciones(c, texto, dias_desistimiento=None):
+def _pagina_condiciones(c, texto):
     y = _titulo_pagina(c, "CONDICIONES DE CONTRATACIÓN")
     ancho = ANCHO - 2 * MARGEN
     for titulo, cuerpo in _bloques(texto):
@@ -405,30 +405,10 @@ def _pagina_condiciones(c, texto, dias_desistimiento=None):
             p.drawOn(c, MARGEN, y - h)
             y -= h + 5 * mm
 
-    if dias_desistimiento:
-        # Con un cliente particular, el derecho de desistimiento no se puede
-        # quitar por contrato: lo que se puede es cobrar lo ejecutado si pidió
-        # empezar dentro del plazo. Informar de esto es obligatorio, y no
-        # hacerlo alarga el plazo del cliente hasta doce meses.
-        y -= 4 * mm
-        c.setFillColor(SUAVE)
-        alto_caja = 34 * mm
-        c.rect(MARGEN, y - alto_caja, ANCHO - 2 * MARGEN, alto_caja, stroke=0, fill=1)
-        p = _parrafo(
-            f"<b>Derecho de desistimiento.</b> Si eres consumidor y firmas fuera de nuestro "
-            f"establecimiento o a distancia, dispones de <b>{dias_desistimiento} días naturales</b> "
-            "para desistir del contrato sin dar explicaciones, comunicándolo a "
-            f"{EMPRESA['email']} o al {EMPRESA['telefono']}. Si pides expresamente que los "
-            "trabajos empiecen dentro de ese plazo y después desistes, abonarás la parte "
-            "proporcional de lo ya ejecutado y los gastos justificados en que se haya incurrido.",
-            8, INK)
-        _, h = p.wrap(ANCHO - 2 * MARGEN - 10 * mm, alto_caja)
-        p.drawOn(c, MARGEN + 5 * mm, y - 5 * mm - h)
-        y -= alto_caja + 4 * mm
     return y
 
 
-def _pagina_firma(c, doc, firma, dias_desistimiento=None):
+def _pagina_firma(c, doc, firma):
     """Hoja de la firma: quién firmó, qué firmó y con qué pruebas."""
     y = _titulo_pagina(c, "ACEPTACIÓN Y FIRMA DEL CLIENTE")
     ancho = ANCHO - 2 * MARGEN
@@ -450,16 +430,6 @@ def _pagina_firma(c, doc, firma, dias_desistimiento=None):
     _, h = p.wrap(ancho, 40 * mm)
     p.drawOn(c, MARGEN, y - h)
     y -= h + 8 * mm
-
-    if firma.get("firma_inicio_inmediato"):
-        p = _parrafo(
-            "El cliente <b>solicita expresamente</b> que los trabajos comiencen antes de que "
-            f"termine el plazo de desistimiento de {dias_desistimiento or 14} días naturales, "
-            "sabiendo que, si desiste después, deberá abonar la parte proporcional de lo ya "
-            "ejecutado y los gastos justificados en que se haya incurrido.", 8.5, GRIS)
-        _, h = p.wrap(ancho, 30 * mm)
-        p.drawOn(c, MARGEN, y - h)
-        y -= h + 8 * mm
 
     # La firma dibujada
     imagen = firma.get("firma_imagen") or ""
@@ -485,7 +455,6 @@ def _pagina_firma(c, doc, firma, dias_desistimiento=None):
         ("Dirección IP desde la que se firmó", firma.get("firma_ip") or ""),
         ("Navegador", (firma.get("firma_agente") or "")[:80]),
         ("Huella del documento firmado (SHA-256)", firma.get("firma_huella") or ""),
-        ("Inicio inmediato solicitado", "Sí" if firma.get("firma_inicio_inmediato") else "No"),
     ]
     tabla = Table([[_parrafo(k, 7.5, GRIS), _parrafo(v, 7.5, INK)] for k, v in pruebas],
                   colWidths=[62 * mm, ancho - 62 * mm])
@@ -531,8 +500,7 @@ def _comprobar(tipo, doc):
 
 
 def documento_pdf(tipo: str, id_: int, firma: dict | None = None,
-                  condiciones_texto: str | None = None,
-                  dias_desistimiento: int | None = 14) -> tuple[bytes | None, str | None]:
+                  condiciones_texto: str | None = None) -> tuple[bytes | None, str | None]:
     """Devuelve (bytes del PDF, nombre de fichero sugerido).
 
     Con `condiciones_texto` se añade la hoja de condiciones, y con `firma` la
@@ -609,10 +577,10 @@ def documento_pdf(tipo: str, id_: int, firma: dict | None = None,
     c.showPage()
 
     if condiciones_texto:
-        _pagina_condiciones(c, condiciones_texto, dias_desistimiento)
+        _pagina_condiciones(c, condiciones_texto)
         c.showPage()
     if firma:
-        _pagina_firma(c, doc, firma, dias_desistimiento)
+        _pagina_firma(c, doc, firma)
         c.showPage()
     c.save()
 

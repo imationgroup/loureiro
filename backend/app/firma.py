@@ -17,14 +17,9 @@ La firma electrónica simple es válida (Reglamento eIDAS 910/2014, art. 25).
 Lo que decide su peso ante un juez es la prueba que la acompaña, que es
 justo lo que se guarda aquí.
 
-Con un cliente particular el contrato firmado fuera del establecimiento o a
-distancia lleva **14 días naturales de desistimiento** que no se pueden
-quitar por contrato (RDL 1/2007, arts. 102 y ss.). Por eso la página de
-firma informa de ese derecho y ofrece la casilla de **solicitud expresa de
-inicio inmediato**: si el cliente la marca y luego desiste, debe abonar lo
-ya ejecutado y los gastos en que se haya incurrido (art. 108.3). Sin esa
-casilla marcada, desistir dentro de plazo no cuesta nada, y por eso se
-guarda si la marcó o no.
+Ni la página de firma ni el PDF hablan del derecho de desistimiento: se
+quitó a petición de la empresa (2026-12-05). La columna
+firma_inicio_inmediato se conserva por las firmas anteriores.
 """
 
 import hashlib
@@ -47,7 +42,6 @@ router = APIRouter(prefix="/api/admin", tags=["firma"])
 publico = APIRouter(prefix="/api", tags=["firma"])
 
 WEB = (os.getenv("WEB_PUBLICA") or "https://loureirosoluciones.es").rstrip("/")
-DIAS_DESISTIMIENTO = 14
 
 CLAVE_CONDICIONES = "condiciones_presupuesto"
 
@@ -283,7 +277,6 @@ def _datos_publicos(doc: dict) -> dict:
         # Sin IVA, la página no lo desglosa: como el PDF (ver iva.py).
         "con_iva": presupuestos_con_iva(),
         "condiciones": condiciones(),
-        "dias_desistimiento": DIAS_DESISTIMIENTO,
         "empresa": {k: empresa.EMPRESA[k] for k in ("nombre", "nif", "direccion", "telefono", "email")},
         "firmado_el": doc.get("firmado_el"),
         "firmante_nombre": doc.get("firmante_nombre"),

@@ -130,16 +130,9 @@ function pintar() {
       '<button type="button" class="fi__borrar" id="fi-limpiar">Borrar y repetir</button></div></div>' +
     '<label class="fi__check"><input type="checkbox" id="fi-acepta">' +
       "<span>He leído y acepto este presupuesto y las condiciones de contratación.</span></label>" +
-    '<label class="fi__check"><input type="checkbox" id="fi-inicio">' +
-      "<span>Quiero que empecéis los trabajos <b>antes</b> de que pasen " + esc(d.dias_desistimiento) +
-      " días naturales. Sé que, si luego me echo atrás, tendré que abonar lo ya hecho y los gastos " +
-      "justificados.</span></label>" +
     '<button class="btn btn--amber btn--full fi__enviar" id="fi-enviar">Firmar el presupuesto</button>' +
     '<p class="fi__legal">Al firmar se guardan la fecha y hora, tu dirección IP y el documento tal ' +
-      "como lo firmas, como prueba de la aceptación. Si eres consumidor, dispones de " +
-      esc(d.dias_desistimiento) + " días naturales para desistir del contrato comunicándolo a " +
-      esc(d.empresa.email) + "; si pides que empecemos antes de ese plazo y luego desistes, " +
-      "abonarás la parte ya ejecutada y los gastos justificados.</p>" +
+      "como lo firmas, como prueba de la aceptación.</p>" +
     "</div>";
 
   $("#fi-doc").innerHTML = h;
@@ -213,8 +206,7 @@ function enviar() {
     nombre: nombre,
     nif: $("#fi-nif").value.trim(),
     imagen: lienzo.toDataURL("image/png"),
-    acepta: true,
-    inicio_inmediato: $("#fi-inicio").checked
+    acepta: true
   }).then(function (r) {
     $("#fi-doc").innerHTML =
       '<div class="fi__aviso fi__aviso--ok"><b>Presupuesto ' + esc(r.numero) + " firmado.</b><br>" +
