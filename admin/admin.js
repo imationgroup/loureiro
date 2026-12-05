@@ -3384,7 +3384,8 @@ function verObras() {
       function fila(o) {
         var bruto = (o.importe_venta || 0) - (o.costes || 0), margen = margenNeto(bruto);
         return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" +
-             "</td>" + (veClientes() ? "<td>" + (esc(o.cliente) || "—") + "</td>" : "") +
+             "</td>" + (veClientes() ? "<td>" + (o.cliente && o.cliente_id && puedeVer("clientes")
+               ? enlaceFicha("ficha_cliente", o.cliente_id, esc(o.cliente)) : esc(o.cliente) || "—") + "</td>" : "") +
              (esAdmin() ? "<td>" + (esc(nombreDe("equipo", o.usuario_id)) || "—") + "</td>" : "") +
              '<td><span class="tag ' + claseEstadoObra(o.estado, res[5]) + '">' + esc(o.estado) + "</span></td>" +
              '<td><button class="btn btn--sm ' + (o.n_profesionales ? "btn--fant" : "btn--amber") +
@@ -3878,9 +3879,13 @@ function verFichaCliente() {
   if (!FICHA_ID) return ir("clientes");
   FICHA.ficha_cliente = FICHA_ID;
   Promise.all([api("/api/admin/clientes/" + FICHA_ID + "/ficha"), cargarRef("clientes"), cargarRef("obras"),
-               puedeVer("obras") ? cargarRef("listas/obra-estados") : null, esAdmin() ? cargarRef("equipo") : null])
+               puedeVer("obras") ? cargarRef("listas/obra-estados") : null, esAdmin() ? cargarRef("equipo") : null,
+               puedeVer("trabajos") ? cargarTrabajos().catch(function () { return []; }) : null])
     .then(function (res) {
       var d = res[0], c = d.cliente;
+      // Sus trabajos (como pagador o como cliente final) y en qué paso están.
+      var trabajos = (res[5] || []).filter(function (t) { return t.ids.indexOf(String(c.id)) >= 0; });
+      var enCurso = trabajos.filter(function (t) { return !t.cerrado; });
       actualizarUrl({ id: c.id });
       $("#vista-titulo").textContent = nombreCliente(c);
       $("#vista-sub").textContent = ["Ficha de cliente", c.nif, c.ciudad].filter(Boolean).join(" · ");
@@ -3933,12 +3938,32 @@ function verFichaCliente() {
       h += '<div class="metricas">';
       if (d.obras) h += metrica(activas.length + " / " + obras.length, "Obras en marcha / en total", "");
       if (d.presupuestos) h += metrica(eur(presupuestado), "Presupuestado (" + presus.length + ")", "metrica--azul");
+      // Cuántos presupuestos acaban en sí: los aceptados o firmados de los
+      // que ya tienen respuesta o se han enviado.
+      var decididos = presus.filter(function (p) { return p.estado !== "borrador"; });
+      var aceptados = presus.filter(function (p) { return p.estado === "aceptado" || p.estado === "firmado" || p.firmado_el || p.obra_id; });
+      if (d.presupuestos && decididos.length)
+        h += metrica(aceptados.length + " de " + decididos.length, "Presupuestos aceptados · " +
+                     Math.round(aceptados.length / decididos.length * 100) + " %", "");
+      // Lo que ha dejado el cliente: la suma del margen de sus obras.
+      if (d.obras && obras.length) {
+        var benef = obras.reduce(function (a, o) { return a + margenNeto((o.importe_venta || 0) - (o.costes || 0)); }, 0);
+        h += metrica(eur(benef), etiquetaMargen() + " de sus obras", benef >= 0 ? "metrica--verde" : "metrica--rojo");
+      }
       if (d.cuentas) {
         h += metrica(eur(d.cuentas.facturado), "Facturado", "") +
              metrica(eur(d.cuentas.cobrado), "Pagado", "metrica--verde") +
              metrica(eur(d.cuentas.pendiente), "Debe", d.cuentas.pendiente > 0 ? "metrica--rojo" : "metrica--verde");
       }
       h += "</div>";
+
+      // Trabajos: en qué paso está cada uno y qué toca ahora.
+      if (res[5]) {
+        h += '<div class="tarjeta fc-bloque"><h3>Trabajos <span>' + (enCurso.length ? enCurso.length + " en curso · " : "") +
+          trabajos.length + " en total</span></h3>" +
+          (trabajos.length ? '<div class="tr-lista" id="fc-trabajos"></div>'
+            : '<div class="vacia">Sin trabajos todavía. Empieza con «Visita».</div>') + "</div>";
+      }
 
       // Datos y mapa.
       var dir = direccionCompleta(c);
@@ -3980,7 +4005,7 @@ function verFichaCliente() {
             '<td><span class="tag ' + claseEstadoObra(o.estado, cache["listas/obra-estados"]) + '">' + esc(o.estado) + "</span></td>" +
             '<td class="num">' + eur(o.importe_venta) + '</td><td class="num">' + eur(o.costes) + "</td>" +
             '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"><b>' + eur(margen) + "</b></td></tr>";
-        }), "<th>Obra</th><th>Estado</th><th class='num'>Presupuestado</th><th class='num'>Gastos " + etiquetaIva() + "</th><th class='num'>" + etiquetaMargen() + "</th>");
+        }), "<th>Obra</th><th>Estado</th><th class='num'>Venta</th><th class='num'>Gastos " + etiquetaIva() + "</th><th class='num'>" + etiquetaMargen() + "</th>");
       }
       // Presupuestos y facturas.
       [["presupuestos", "Presupuestos"], ["facturas", "Facturas"]].forEach(function (t) {
@@ -4017,6 +4042,7 @@ function verFichaCliente() {
           }).join("") + "</div>" : '<div class="vacia">Sin notas. Pulsa «Nota» arriba para añadir una.</div>') + "</div>";
       }
       $("#vista").innerHTML = h;
+      if ($("#fc-trabajos")) pintarTrabajos($("#fc-trabajos"), enCurso.concat(trabajos.filter(function (t) { return t.cerrado; })), "ficha_cliente");
       pintarFotos($("#vista"));
 
       // Manejadores.
@@ -5013,15 +5039,13 @@ function facturaDeObra(o) {
   }).catch(error);
 }
 
-// Vista «Trabajos»: un renglón por trabajo y, en cada uno, los cuatro pasos.
 var TRABAJOS_FILTRO = "";
-function verTrabajos() {
-  $("#vista-acciones").innerHTML = puedeVer("visitas")
-    ? '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nueva visita</button>" : "";
-  if ($("#btn-nuevo")) $("#btn-nuevo").addEventListener("click", function () { abrirVisita(null); });
+// Los trabajos: una fila por presupuesto (o por visita sin presupuesto), con
+// su obra y sus facturas. Lo usan la vista «Trabajos» y la ficha de cliente.
+function cargarTrabajos() {
   invalidar();
   var vacio = function () { return Promise.resolve([]); };
-  Promise.all([
+  return Promise.all([
     puedeVer("visitas") ? api("/api/admin/visitas") : vacio(),
     puedeVer("presupuestos") || puedeVer("obras") ? api("/api/admin/documentos/presupuestos") : vacio(),
     puedeVer("obras") ? cargarRef("obras") : vacio(),
@@ -5043,7 +5067,12 @@ function verTrabajos() {
       var visitaPendiente = v && !p && String(v.fecha || "").slice(0, 10) > isoDia(new Date());
       var paso = fs.length ? 4 : o ? 3 : (p || (v && !visitaPendiente)) ? 2 : 1;
       var cerrado = fs.length > 0 && fs.every(function (f) { return f.estado === "cobrada"; });
-      return { v: v, p: p, o: o, fs: fs, paso: paso, cerrado: cerrado, nDe: nDe || "",
+      // Todos los clientes del trabajo (el que paga y el de la casa): la
+      // ficha de cualquiera de ellos lo enseña.
+      var ids = [v && v.cliente_id, v && v.cliente_final_id, p && p.cliente_id, p && p.cliente_final_id, o && o.cliente_id]
+        .filter(Boolean).map(String);
+      return { v: v, p: p, o: o, fs: fs, paso: paso, cerrado: cerrado, nDe: nDe || "", ids: ids,
+               clienteId: (v && v.cliente_id) || (p && p.cliente_id) || (o && o.cliente_id) || null,
                titulo: (v && tituloVisita(v)) || (o && o.titulo) || (p && "Presupuesto " + (p.numero || p.id)),
                cliente: (v && clientesVisita(v)) || (p && p.cliente) || clienteObra(o) || "",
                fecha: (fs[0] && fs[0].fecha) || (o && (o.fecha_inicio || o.creado)) || (p && p.fecha) || (v && v.fecha) || "" };
@@ -5068,7 +5097,93 @@ function verTrabajos() {
     });
     obras.forEach(function (o) { if (!usadaO[o.id]) lista.push(trabajo(null, null, o)); });
     lista.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+    return lista;
+  });
+}
 
+// Pinta los trabajos en «caja»: los cuatro pasos y el botón del siguiente.
+// «volver» es la vista a la que se vuelve al guardar lo que se abra.
+function pintarTrabajos(caja, vis, volver) {
+  function pastilla(n, txt, hecho, actual, attrs, detalle) {
+    return '<button type="button" class="tr-paso' + (hecho ? " is-hecho" : "") + (actual ? " is-on" : "") + '"' +
+      (attrs || " disabled") + "><b>" + (hecho ? "✓" : n) + "</b><span>" + esc(txt) +
+      (detalle ? "<small>" + esc(detalle) + "</small>" : "") + "</span></button>";
+  }
+  function siguiente(t) {
+    if (t.cerrado) return '<span class="tag tag--verde">Cobrado</span>';
+    if (t.paso === 4) return '<span class="tag tag--amber">Pendiente de cobro</span>';
+    if (t.paso === 3 && puedeVer("facturas"))
+      return '<button class="btn btn--amber btn--sm" data-sig="factura">' + svg(ico.recibo) + "Hacer factura</button>";
+    if (t.paso === 2 && t.p && puedeVer("obras"))
+      return '<button class="btn btn--amber btn--sm" data-sig="obra">' + svg(ico.obra) + "Crear obra</button>";
+    if (t.paso === 1) return '<span class="tag tag--amber">Visita el ' + esc(fecha(t.v.fecha)) + "</span>";
+    if (t.paso === 2 && !t.p && t.v && puedeVer("presupuestos"))
+      return '<button class="btn btn--amber btn--sm" data-sig="presupuesto">' + svg(ico.doc) + "Hacer presupuesto</button>";
+    return "";
+  }
+  // Con la visita ya presupuestada aún se puede sacar otro de ella.
+  function otroPresu(t) {
+    return t.v && t.p && puedeVer("presupuestos")
+      ? '<button class="btn btn--fant btn--sm" data-otro title="Otro presupuesto de la misma visita">' +
+        svg(ico.mas) + "Otro presupuesto</button>" : "";
+  }
+  caja.innerHTML = vis.map(function (t, i) {
+    var f = t.fs[0];
+    // El cliente lleva a su ficha (salvo si ya se está en ella).
+    var cli = esc(t.cliente);
+    if (t.clienteId && puedeVer("clientes") && volver !== "ficha_cliente") cli = enlaceFicha("ficha_cliente", t.clienteId, cli);
+    return '<div class="tr-item" data-t="' + i + '">' +
+      '<div class="tr-item__cab"><b>' + esc(t.titulo) + "</b><small>" + cli +
+        (t.nDe ? " · " + esc(t.nDe) : "") + "</small></div>" +
+      '<div class="tr-pasos">' +
+        pastilla(1, "Visita", t.paso > 1, t.paso === 1,
+                 t.v ? ' data-abre="v"' : null, t.v ? fecha(t.v.fecha) : (t.paso > 1 ? "sin visita" : "")) +
+        pastilla(2, "Presupuesto", t.paso > 2, t.paso === 2,
+                 t.p ? ' data-abre="p"' : null, t.p ? (t.p.numero || "") + " · " + t.p.estado + " · " + eur(t.p.total) : t.paso === 2 ? "pendiente" : "") +
+        pastilla(3, "Obra", t.paso > 3, t.paso === 3, t.o ? ' data-abre="o"' : null, t.o ? (t.o.estado || "") : "") +
+        pastilla(4, "Factura", t.cerrado, t.paso === 4 && !t.cerrado, f ? ' data-abre="f"' : null,
+                 f ? (t.fs.length > 1 ? plural(t.fs.length, "factura", "facturas") : (f.numero || "") + " · " + f.estado) +
+                   " · " + eur(t.fs.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0)) : "") +
+      "</div>" +
+      '<div class="tr-item__sig">' + siguiente(t) + otroPresu(t) + "</div></div>";
+  }).join("");
+  activarEnlacesFicha(caja);
+  $$(".tr-item", caja).forEach(function (el) {
+    var t = vis[Number(el.dataset.t)];
+    $$("[data-abre]", el).forEach(function (b) {
+      b.addEventListener("click", function () {
+        var a = b.dataset.abre;
+        VOLVER = volver;
+        if (a === "v") abrirVisita(t.v.id);
+        else if (a === "p") editarDocumento("presupuestos", t.p.id);
+        else if (a === "o") abrirFichaObra(t.o.id);
+        else editarDocumento("facturas", t.fs[0].id);
+      });
+    });
+    var otro = $("[data-otro]", el);
+    if (otro) otro.addEventListener("click", function () {
+      VOLVER = volver;
+      editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
+        cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id });
+    });
+    var sig = $("[data-sig]", el);
+    if (sig) sig.addEventListener("click", function () {
+      VOLVER = volver;
+      if (sig.dataset.sig === "presupuesto")
+        editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
+          cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id });
+      else if (sig.dataset.sig === "obra") obraDePresupuesto(t.p);
+      else facturaDeObra(t.o);
+    });
+  });
+}
+
+// Vista «Trabajos»: un renglón por trabajo y, en cada uno, los cuatro pasos.
+function verTrabajos() {
+  $("#vista-acciones").innerHTML = puedeVer("visitas")
+    ? '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nueva visita</button>" : "";
+  if ($("#btn-nuevo")) $("#btn-nuevo").addEventListener("click", function () { abrirVisita(null); });
+  cargarTrabajos().then(function (lista) {
     var TABS = [["", "Todos"], ["1", "1 · Visita"], ["2", "2 · Presupuesto"], ["3", "3 · Obra"],
                 ["4", "4 · Factura"], ["fin", "Cobrados"]];
     function encaja(t, f) {
@@ -5084,30 +5199,6 @@ function verTrabajos() {
       }).join("") + "</div>" +
       '<input type="search" id="buscar" value="' + esc(qUrl()) + '" placeholder="Buscar por cliente, título o número…"></div>' +
       '<div class="tr-lista" id="tr-lista"></div>';
-
-    function pastilla(n, txt, hecho, actual, attrs, detalle) {
-      return '<button type="button" class="tr-paso' + (hecho ? " is-hecho" : "") + (actual ? " is-on" : "") + '"' +
-        (attrs || " disabled") + "><b>" + (hecho ? "✓" : n) + "</b><span>" + esc(txt) +
-        (detalle ? "<small>" + esc(detalle) + "</small>" : "") + "</span></button>";
-    }
-    function siguiente(t) {
-      if (t.cerrado) return '<span class="tag tag--verde">Cobrado</span>';
-      if (t.paso === 4) return '<span class="tag tag--amber">Pendiente de cobro</span>';
-      if (t.paso === 3 && puedeVer("facturas"))
-        return '<button class="btn btn--amber btn--sm" data-sig="factura">' + svg(ico.recibo) + "Hacer factura</button>";
-      if (t.paso === 2 && t.p && puedeVer("obras"))
-        return '<button class="btn btn--amber btn--sm" data-sig="obra">' + svg(ico.obra) + "Crear obra</button>";
-      if (t.paso === 1) return '<span class="tag tag--amber">Visita el ' + esc(fecha(t.v.fecha)) + "</span>";
-      if (t.paso === 2 && !t.p && t.v && puedeVer("presupuestos"))
-        return '<button class="btn btn--amber btn--sm" data-sig="presupuesto">' + svg(ico.doc) + "Hacer presupuesto</button>";
-      return "";
-    }
-    // Con la visita ya presupuestada aún se puede sacar otro de ella.
-    function otroPresu(t) {
-      return t.v && t.p && puedeVer("presupuestos")
-        ? '<button class="btn btn--fant btn--sm" data-otro title="Otro presupuesto de la misma visita">' +
-          svg(ico.mas) + "Otro presupuesto</button>" : "";
-    }
     function pintar() {
       actualizarUrl({ q: $("#buscar").value });
       var q = llano($("#buscar").value);
@@ -5121,50 +5212,7 @@ function verTrabajos() {
           ? "No hay trabajos en este paso." : "Todavía no hay trabajos. Empieza con «Nueva visita».") + "</div></div>";
         return;
       }
-      caja.innerHTML = vis.map(function (t) {
-        var f = t.fs[0];
-        return '<div class="tr-item" data-t="' + lista.indexOf(t) + '">' +
-          '<div class="tr-item__cab"><b>' + esc(t.titulo) + "</b><small>" + esc(t.cliente) +
-            (t.nDe ? " · " + esc(t.nDe) : "") + "</small></div>" +
-          '<div class="tr-pasos">' +
-            pastilla(1, "Visita", t.paso > 1, t.paso === 1,
-                     t.v ? ' data-abre="v"' : null, t.v ? fecha(t.v.fecha) : (t.paso > 1 ? "sin visita" : "")) +
-            pastilla(2, "Presupuesto", t.paso > 2, t.paso === 2,
-                     t.p ? ' data-abre="p"' : null, t.p ? (t.p.numero || "") + " · " + t.p.estado + " · " + eur(t.p.total) : t.paso === 2 ? "pendiente" : "") +
-            pastilla(3, "Obra", t.paso > 3, t.paso === 3, t.o ? ' data-abre="o"' : null, t.o ? (t.o.estado || "") : "") +
-            pastilla(4, "Factura", t.cerrado, t.paso === 4 && !t.cerrado, f ? ' data-abre="f"' : null,
-                     f ? (t.fs.length > 1 ? plural(t.fs.length, "factura", "facturas") : (f.numero || "") + " · " + f.estado) +
-                       " · " + eur(t.fs.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0)) : "") +
-          "</div>" +
-          '<div class="tr-item__sig">' + siguiente(t) + otroPresu(t) + "</div></div>";
-      }).join("");
-      $$(".tr-item", caja).forEach(function (el) {
-        var t = lista[Number(el.dataset.t)];
-        $$("[data-abre]", el).forEach(function (b) {
-          b.addEventListener("click", function () {
-            var a = b.dataset.abre;
-            if (a === "v") abrirVisita(t.v.id);
-            else if (a === "p") editarDocumento("presupuestos", t.p.id);
-            else if (a === "o") abrirFichaObra(t.o.id);
-            else editarDocumento("facturas", t.fs[0].id);
-          });
-        });
-        var otro = $("[data-otro]", el);
-        if (otro) otro.addEventListener("click", function () {
-          VOLVER = "trabajos";
-          editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
-            cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id });
-        });
-        var sig = $("[data-sig]", el);
-        if (sig) sig.addEventListener("click", function () {
-          VOLVER = "trabajos";
-          if (sig.dataset.sig === "presupuesto")
-            editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
-              cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id });
-          else if (sig.dataset.sig === "obra") obraDePresupuesto(t.p);
-          else facturaDeObra(t.o);
-        });
-      });
+      pintarTrabajos(caja, vis, "trabajos");
     }
     $$("#tr-tabs [data-f]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -5576,8 +5624,11 @@ function verDocumentos(clave) {
           h += "<tr><td><b>" + (esc(d.numero) || "#" + d.id) + "</b>" +
                '<div style="font-size:.78rem;color:var(--muted-2)">' + d.n_lineas +
                " línea" + (d.n_lineas === 1 ? "" : "s") + "</div></td>" +
-               "<td>" + (esc(d.cliente) || "—") +
-               (d.cliente_final ? '<div style="font-size:.78rem;color:var(--muted-2)">para ' + esc(d.cliente_final) + "</div>" : "") +
+               "<td>" + (d.cliente && d.cliente_id && puedeVer("clientes")
+                 ? enlaceFicha("ficha_cliente", d.cliente_id, esc(d.cliente)) : esc(d.cliente) || "—") +
+               (d.cliente_final ? '<div style="font-size:.78rem;color:var(--muted-2)">para ' +
+                 (d.cliente_final_id && puedeVer("clientes")
+                   ? enlaceFicha("ficha_cliente", d.cliente_final_id, esc(d.cliente_final)) : esc(d.cliente_final)) + "</div>" : "") +
                "</td><td>" + (esc(d.obra) || "—") + "</td>" +
                (esAdmin() ? "<td>" + (esc(nombreDe("equipo", d.usuario_id)) || "—") + "</td>" : "") +
                "<td>" + esc(fecha(d.fecha)) + "</td>" +
@@ -5629,6 +5680,7 @@ function verDocumentos(clave) {
                "</td></tr>";
         });
         $("#docs-tabla").innerHTML = h + "</tbody></table>";
+        activarEnlacesFicha($("#docs-tabla"));
         enganchar();
       }
 
