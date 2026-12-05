@@ -1123,8 +1123,23 @@ function soloDelCliente(lista, cid, sel) {
   if (!cid) return lista;
   return lista.filter(function (o) {
     var de = o.cliente_id === undefined ? (o.fila || {}).cliente_id : o.cliente_id;
-    return !de || String(de) === String(cid) || String(o.id) === String(sel);
+    // También lo del cliente final: la factura va a su nombre (ver finalDe).
+    return !de || String(de) === String(cid) || String(finalDe(o.fila || o)) === String(cid) ||
+           String(o.id) === String(sel);
   });
+}
+// El cliente final (la casa donde se trabaja) de una visita, un presupuesto
+// o una obra. La obra no lo guarda: lo dice su presupuesto. Desde el
+// 2026-12-05 la factura sale por defecto a nombre del cliente final, y lo que
+// es suyo tiene que seguir ofreciéndose con él elegido.
+function finalDe(f) {
+  if (!f) return null;
+  if (f.cliente_final_id) return f.cliente_final_id;
+  if (f.presupuesto_id && f.titulo !== undefined) {
+    var p = (cache["documentos/presupuestos"] || []).filter(function (x) { return x.id === f.presupuesto_id; })[0];
+    return p ? p.cliente_final_id || null : null;
+  }
+  return null;
 }
 
 function pintarDatalist(id, ops) {
@@ -4842,8 +4857,11 @@ function nuevaFactura() {
   }).catch(error);
 }
 function facturaDeObra(o) {
-  editarDocumento("facturas", null, { obra_id: o.id, cliente_id: o.cliente_id || null,
-                                      presupuesto_id: o.presupuesto_id || null });
+  // A nombre del cliente final de la obra si lo tiene (el de su presupuesto).
+  cargarRef("documentos/presupuestos").then(function () {
+    editarDocumento("facturas", null, { obra_id: o.id, cliente_id: finalDe(o) || o.cliente_id || null,
+                                        presupuesto_id: o.presupuesto_id || null });
+  }).catch(error);
 }
 
 // Vista «Trabajos»: un renglón por trabajo y, en cada uno, los cuatro pasos.
@@ -6380,7 +6398,8 @@ function editarDocumento(tipo, id, inicial) {
         }).concat(propias);
         // El cliente lo manda siempre el presupuesto: una factura con las líneas
         // de un presupuesto y el nombre de otro cliente está mal emitida, y es
-        // un fallo que no se ve hasta que la recibe quien no era.
+        // un fallo que no se ve hasta que la recibe quien no era. Es su cliente
+        // final si lo tiene, y si no el cliente (lo decide el servidor).
         if (r.cabecera.cliente_id) {
           $("#d-cliente").value = r.cabecera.cliente_id;
           pegado.cliente = $("#d-cliente").value;
@@ -6418,21 +6437,24 @@ function editarDocumento(tipo, id, inicial) {
       var obra = (cache.obras || []).filter(function (o) {
         return String(o.id) === selObra.value;
       })[0];
-      var sobra = cid && obra && obra.cliente_id && String(obra.cliente_id) !== String(cid);
+      var sobra = cid && obra && obra.cliente_id && String(obra.cliente_id) !== String(cid) &&
+                  String(finalDe(obra)) !== String(cid);
       selObra.innerHTML = opciones("obras", sobra ? "" : selObra.value, cid);
 
       var quitado = sobra ? ["la obra"] : [];
       var selVisita = $("#d-visita");
       if (selVisita) {
         var visita = (cache.visitas || []).filter(function (o) { return String(o.id) === selVisita.value; })[0];
-        var sobraVisita = cid && visita && visita.cliente_id && String(visita.cliente_id) !== String(cid);
+        var sobraVisita = cid && visita && visita.cliente_id && String(visita.cliente_id) !== String(cid) &&
+                          String(visita.cliente_final_id) !== String(cid);
         selVisita.innerHTML = opcionesVisita(sobraVisita ? "" : selVisita.value, cid);
         if (sobraVisita) quitado.push("la visita");
       }
       if (inpPresu) {
         var elegido = buscaElegida(CAMPO_PRESUPUESTO, inpPresu.value);
         if (cid && elegido && elegido.fila.cliente_id &&
-            String(elegido.fila.cliente_id) !== String(cid)) {
+            String(elegido.fila.cliente_id) !== String(cid) &&
+            String(elegido.fila.cliente_final_id) !== String(cid)) {
           inpPresu.value = "";
           elegido = null;
           quitado.push("el presupuesto");

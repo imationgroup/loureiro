@@ -582,7 +582,10 @@ def _copiar(origen: str, id_: int, destino: str, estado_origen: str, u: dict) ->
 
     etiqueta = "el presupuesto" if origen == "presupuestos" else "la proforma"
     cab = {
-        "cliente_id": doc["cliente_id"],
+        # La factura sale a nombre del cliente final (la casa donde se hizo el
+        # trabajo) si el presupuesto lo tiene; si no, del cliente. Pedido el
+        # 2026-12-05. Las proformas no lo llevan: ahí sigue el cliente.
+        "cliente_id": doc.get("cliente_final_id") or doc["cliente_id"],
         "obra_id": doc["obra_id"],
         "presupuesto_id": id_ if origen == "presupuestos" else doc.get("presupuesto_id"),
         "notas": f"Generada desde {etiqueta} {doc['numero'] or doc['id']}",
@@ -633,7 +636,8 @@ def desde_presupuesto(tipo: str, id_: int, u: dict = Depends(sesion_actual)):
     return {
         "presupuesto": {"id": p["id"], "numero": p["numero"], "estado": p["estado"]},
         "cabecera": {
-            "cliente_id": p["cliente_id"],
+            # Cliente final si lo hay; si no, el cliente (ver _copiar).
+            "cliente_id": p.get("cliente_final_id") or p["cliente_id"],
             "obra_id": p["obra_id"],
             # Las notas del presupuesto son las condiciones que se hablaron con
             # el cliente; si no puso ninguna, al menos queda de dónde sale.
