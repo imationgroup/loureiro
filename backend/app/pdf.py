@@ -114,6 +114,24 @@ def _parrafo(txt, tam=8.5, color=INK, alineacion=0, negrita=False):
 def _cabecera(c, tipo, p):
     y = ALTO - MARGEN
 
+    # El presupuesto va sin logo ni datos de contacto arriba: solo la marca.
+    # El teléfono va en el pie (ver _pie).
+    if tipo == "presupuestos":
+        c.setFillColor(INK)
+        c.setFont("Helvetica-Bold", 14)
+        c.drawString(MARGEN, y - 6 * mm, EMPRESA["marca"])
+    else:
+        _cabecera_empresa(c, y)
+    _bloque_documento(c, tipo, p, y)
+
+    c.setStrokeColor(LINEA)
+    c.setLineWidth(0.8)
+    c.line(MARGEN, y - 27 * mm, ANCHO - MARGEN, y - 27 * mm)
+    return y - 27 * mm
+
+
+def _cabecera_empresa(c, y):
+    """Isotipo, marca y datos de la empresa (proforma y factura)."""
     # Isotipo: la misma casa de trazo del sitio, dibujada a mano porque son
     # cuatro líneas y así no hay que arrastrar un fichero de imagen.
     u = 11 * mm / 40.0
@@ -133,16 +151,15 @@ def _cabecera(c, tipo, p):
     c.drawString(MARGEN + 14 * mm, y - 6 * mm, EMPRESA["marca"])
     c.setFillColor(GRIS)
     c.setFont("Helvetica", 7.5)
-    # El presupuesto sale sin el NIF ni la dirección de la empresa: basta con
-    # saber a quién llamar. Proforma y factura los llevan.
-    fiscal = tipo != "presupuestos"
     datos = [EMPRESA["nombre"],
-             f"NIF: {EMPRESA['nif']}" if fiscal and EMPRESA["nif"] else None,
-             EMPRESA["direccion"] if fiscal else None,
+             f"NIF: {EMPRESA['nif']}" if EMPRESA["nif"] else None,
+             EMPRESA["direccion"],
              f"{EMPRESA['telefono']} · {EMPRESA['email']}"]
     for i, l in enumerate(x for x in datos if x):
         c.drawString(MARGEN + 14 * mm, y - 10.5 * mm - i * 3.6 * mm, l)
 
+
+def _bloque_documento(c, tipo, p, y):
     # Bloque del documento, arriba a la derecha. "FACTURA PROFORMA" es largo:
     # el cuerpo se reduce hasta que cabe sin pisar los datos de la empresa.
     titulo, tam = TIPOS[tipo]["titulo"], 20
@@ -164,11 +181,6 @@ def _cabecera(c, tipo, p):
     else:
         c.drawRightString(ANCHO - MARGEN, y - 20 * mm,
                           f"Validez: {p.get('validez') or 30} días")
-
-    c.setStrokeColor(LINEA)
-    c.setLineWidth(0.8)
-    c.line(MARGEN, y - 27 * mm, ANCHO - MARGEN, y - 27 * mm)
-    return y - 27 * mm
 
 
 def _bloque_cliente(c, y, tipo, cliente, obra):
@@ -349,7 +361,7 @@ def _pie(c, tipo, p):
             f"Presupuesto válido {validez} días desde la fecha de emisión. "
             "Los precios incluyen mano de obra y materiales salvo indicación expresa.",
             "Este documento no supone contrato hasta su aceptación por escrito. "
-            + _identidad(con_nif=False),
+            + " · ".join(x for x in [_identidad(con_nif=False), EMPRESA["telefono"]] if x),
         ]
     elif tipo == "proformas":
         # Una proforma tiene que decir que no es una factura: si no, el
