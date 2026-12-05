@@ -5716,7 +5716,6 @@ function verFirma(d) {
           fila("Navegador", f.agente) +
           fila("Huella del documento", f.huella) +
           fila("Huella del PDF firmado", f.hash_pdf) +
-          fila("Pidió empezar antes de los 14 días", f.inicio_inmediato ? "Sí" : "No") +
           "</tbody></table></div></div>" +
           '<p style="color:var(--muted-2);font-size:.84rem;line-height:1.55;margin-top:14px">Estas son ' +
           "las pruebas de la aceptación. El PDF que se descarga es exactamente el que firmó el cliente.</p>"
@@ -5746,11 +5745,7 @@ function editarCondiciones() {
       '<p style="color:var(--muted);line-height:1.55">Este texto sale en todos los presupuestos, ' +
       "en su hoja de condiciones, y es lo que acepta el cliente al firmar. La primera línea de cada " +
       "párrafo hace de título; deja una línea en blanco entre bloques.</p>" +
-      '<div class="campo"><textarea id="cd-texto" style="min-height:320px">' + esc(r.texto) + "</textarea></div>" +
-      '<p style="color:var(--muted-2);font-size:.84rem;line-height:1.55">Al presupuesto se le añade ' +
-      "además, por ley, el aviso del derecho de desistimiento de 14 días para clientes particulares. " +
-      "Eso no se puede quitar, pero el cliente puede pedir que empecéis antes y entonces sí responde " +
-      "de los gastos si se echa atrás.</p>",
+      '<div class="campo"><textarea id="cd-texto" style="min-height:320px">' + esc(r.texto) + "</textarea></div>",
       '<button class="btn btn--fant" id="cd-no">Cancelar</button>' +
       '<button class="btn btn--amber" id="cd-si">Guardar</button>', true);
     $("#cd-no").addEventListener("click", cerrarModal);

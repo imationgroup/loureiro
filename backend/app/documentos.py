@@ -541,11 +541,10 @@ def descargar_pdf(tipo: str, id_: int, u: dict = Depends(sesion_actual)):
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{numero}-firmado.pdf"'})
     try:
-        from .firma import DIAS_DESISTIMIENTO, condiciones
+        from .firma import condiciones
         datos, nombre = pdf.documento_pdf(
             tipo, id_,
-            condiciones_texto=condiciones() if tipo == "presupuestos" else None,
-            dias_desistimiento=DIAS_DESISTIMIENTO)
+            condiciones_texto=condiciones() if tipo == "presupuestos" else None)
     except pdf.DocumentoIncompleto as e:
         raise HTTPException(422, str(e))
     if datos is None:
