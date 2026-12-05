@@ -1496,7 +1496,9 @@ def _pendientes(u: dict) -> dict:
                                            (o["id"],)))
         facturado += db.escalar("""SELECT SUM(importe * (1 + iva / 100.0)) FROM ingresos
                                    WHERE obra_id = ? AND factura_id IS NULL""", (o["id"],))
-        resto = round(total_obra_con_iva(o) - facturado, 2)
+        # Con alguna factura ya hecha mandan las facturas (salen arriba si
+        # están pendientes); el presupuesto solo cuenta si no hay ninguna.
+        resto = round(total_obra_con_iva(o), 2) if not facturado else 0
         if resto > 0:
             cobro.append({"tipo": "obra", "id": o["id"], "obra_id": o["id"], "obra": o["titulo"],
                           "cliente": o["cliente"], "fecha": (o["fecha_fin_real"] or "")[:10],
