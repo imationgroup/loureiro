@@ -222,6 +222,7 @@ function puedeVer(k) {
   // La documentación la lee todo el mundo: son instrucciones de trabajo, no
   // datos de nadie.
   if (k === "documentacion" || k === "guia") return true;
+  if (k === "trabajos") return ["visitas", "presupuestos", "obras", "facturas"].some(puedeVer);
   if (esAdmin()) return true;
   // Gastos lo tiene todo el mundo: cualquier miembro imputa gastos a las obras
   // en las que trabaja. El módulo marcado en Equipo da además los de empresa.
@@ -1038,6 +1039,14 @@ MODULOS.documentacion = { titulo: "Documentación", sub: "Informes y guías de t
 // El informe abierto. Como la ficha de cliente: no sale en el menú, se llega
 // desde la lista y el documento que se lee va en GUIA_SLUG.
 MODULOS.guia = { titulo: "Documentación", sub: "", icono: ico.manual, especial: "guia" };
+// Una sola entrada para todo el flujo de trabajo (ver PASOS): la vista de
+// trabajos y, debajo y en orden, las cuatro listas.
+MODULOS.trabajos = { titulo: "Trabajos", sub: "Visita → presupuesto → obra → factura, siempre en este orden",
+                     icono: ico.obra, especial: "trabajos" };
+MODULOS.visitas.menu = "Visita";
+MODULOS.presupuestos.menu = "Presupuesto";
+MODULOS.obras.menu = "Obra";
+MODULOS.facturas.menu = "Factura";
 
 // Responsable: quién lleva cada cosa. Solo lo ve y lo cambia el administrador;
 // lo que crea un miembro es suyo sin preguntar.
@@ -1051,15 +1060,16 @@ MODULOS.guia = { titulo: "Documentación", sub: "", icono: ico.manual, especial:
 });
 
 var ORDEN_MENU = [
-  { sep: null, items: ["dashboard", "tareas", { k: "agenda", hijos: ["agenda_estados"] }, "solicitudes", "visitas"] },
-  { sep: "Gestión", items: [{ k: "obras", hijos: ["obras_estados"] }, { k: "tiempos", hijos: ["tiempos_velvet"] }, "notas",
+  { sep: null, items: ["dashboard", "tareas", { k: "agenda", hijos: ["agenda_estados"] }, "solicitudes"] },
+  { sep: "Flujo de trabajo", items: [{ k: "trabajos", hijos: ["visitas", "presupuestos", "obras", "facturas"], siempre: true }] },
+  { sep: "Gestión", items: [{ k: "tiempos", hijos: ["tiempos_velvet"] }, "notas",
                             { k: "clientes", hijos: ["clientes_origen", "clientes_origenes"] },
                             "profesionales"] },
-  { sep: "Economía", items: ["presupuestos", "proformas", "facturas",
+  { sep: "Economía", items: ["proformas",
                              { k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
                              { k: "costes", hijos: ["gastos_categorias", "gastos_estados"] }, "contabilidad"] },
   { sep: "Recursos", items: ["stock", "proveedores"] },
-  { sep: "Empresa", items: ["estatutos", "documentacion", "equipo", "configuracion"] }
+  { sep: "Empresa", items: ["estatutos", "documentacion", "equipo", { k: "configuracion", hijos: ["obras_estados"] }] }
 ];
 
 /* ── Caché de referencias (para los desplegables) ─────────────────────── */
@@ -1164,17 +1174,19 @@ function pintarMenu() {
   var h = "";
   ORDEN_MENU.forEach(function (grupo) {
     var items = grupo.items.map(function (x) { return typeof x === "string" ? { k: x, hijos: [] } : x; })
-      .filter(function (x) { return puedeVer(x.k); });
+      .filter(function (x) { return puedeVer(x.k) || (x.siempre && x.hijos.some(puedeVer)); });
     if (!items.length) return;
     if (grupo.sep) h += '<div class="sep">' + esc(grupo.sep) + "</div>";
     items.forEach(function (x) {
       var m = MODULOS[x.k], hijos = x.hijos.filter(puedeVer);
-      var abierto = x.k === vistaActual || hijos.indexOf(vistaActual) >= 0;
+      var abierto = x.siempre || x.k === vistaActual || hijos.indexOf(vistaActual) >= 0;
       h += '<a href="#' + x.k + '" data-vista="' + x.k + '"' + (x.k === vistaActual ? ' class="is-on"' : "") + ">" +
            svg(m.icono) + "<span>" + esc(m.titulo) + "</span>" +
-           (hijos.length ? svg(abierto ? ico.arriba : ico.abajo, "lat__flecha") : "") + "</a>";
+           (hijos.length && !x.siempre ? svg(abierto ? ico.arriba : ico.abajo, "lat__flecha") : "") + "</a>";
       if (abierto) hijos.forEach(function (k) {
-        h += '<a href="#' + k + '" class="lat__sub' + (k === vistaActual ? " is-on" : "") + '" data-vista="' + k + '">' +
+        var paso = x.siempre && pasoDe(k);
+        h += '<a href="#' + k + '" class="lat__sub' + (paso ? " lat__paso" : "") + (k === vistaActual ? " is-on" : "") + '" data-vista="' + k + '">' +
+             (paso ? '<b class="lat__num">' + paso.n + "</b>" : "") +
              "<span>" + esc(MODULOS[k].menu || MODULOS[k].titulo) + "</span></a>";
       });
     });
@@ -1216,7 +1228,9 @@ function ir(k) {
     ? "Tu resumen: tus obras, tus horas y lo que has ganado" : m.sub;
   $("#vista-acciones").innerHTML = "";
   $("#vista").innerHTML = '<div class="vacia">Cargando…</div>';
+  pintarFlujo(k);
 
+  if (m.especial === "trabajos") return verTrabajos();
   if (m.especial === "dashboard") return verDashboard();
   if (m.especial === "equipo") return verMiembros();
   if (m.especial === "configuracion") return verConfiguracion();
@@ -3160,7 +3174,7 @@ function verObras() {
                (p >= actual ? " disabled" : "") + ">›</button></div>" : "") +
       "</div>" +
       '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nueva obra</button>";
-    $("#btn-nuevo").addEventListener("click", function () { abrirFormulario("obras", null); });
+    $("#btn-nuevo").addEventListener("click", nuevaObra);
     $$("#vista-acciones [data-periodo]").forEach(function (b) {
       b.addEventListener("click", function () {
         est.periodo = b.dataset.periodo;
@@ -3851,7 +3865,7 @@ function verFichaCliente() {
         abrirVisita(null, { cliente_id: c.id });
       }));
       if ($("#fc-presu")) $("#fc-presu").addEventListener("click", desdeFicha(function () {
-        editarDocumento("presupuestos", null, { cliente_id: c.id });
+        nuevoPresupuesto(c.id);
       }));
       if ($("#fc-ruta")) $("#fc-ruta").addEventListener("click", function () { abrirMaps(c); });
       if ($("#fc-resena")) $("#fc-resena").addEventListener("click", function () {
@@ -4683,6 +4697,298 @@ function chipsPresupuestos(lista) {
   }).join(" ");
 }
 
+/* ── Flujo de trabajo: visita → presupuesto → obra → factura ─────────────
+   Es siempre el mismo y siempre en este orden (pedido el 2026-12-05): no hay
+   presupuesto sin visita, ni obra sin presupuesto, ni factura sin obra. Las
+   cuatro listas cuelgan de una sola entrada del menú, «Trabajos», que además
+   enseña cada trabajo con el paso en el que está. El servidor exige el orden
+   al crear; lo de antes de la regla se queda como estaba. */
+var PASOS = [
+  { k: "visitas", n: 1, txt: "Visita" },
+  { k: "presupuestos", n: 2, txt: "Presupuesto" },
+  { k: "obras", n: 3, txt: "Obra" },
+  { k: "facturas", n: 4, txt: "Factura" }
+];
+function clienteObra(o) {
+  return o && o.cliente_id && veClientes() && cache.clientes ? nombreDe("clientes", o.cliente_id) : "";
+}
+function pasoDe(k) { return PASOS.filter(function (p) { return p.k === k; })[0] || null; }
+
+// La barra 1-2-3-4 de arriba de cada lista del flujo: dónde estás y qué
+// tiene que haber antes. Cada paso lleva a su lista.
+function pintarFlujo(k) {
+  var caja = $("#flujo");
+  if (!caja) return;
+  var actual = pasoDe(k);
+  if (!actual && k !== "trabajos") { caja.innerHTML = ""; caja.hidden = true; return; }
+  var REGLA = {
+    visitas: "Todo trabajo empieza con una visita: toma de datos, notas y fotos.",
+    presupuestos: "Un presupuesto sale siempre de una visita.",
+    obras: "Una obra sale siempre de un presupuesto.",
+    facturas: "Una factura sale siempre de una obra.",
+    trabajos: "Cada trabajo, con el paso en el que está. Se avanza en orden: visita, presupuesto, obra y factura."
+  };
+  caja.hidden = false;
+  caja.innerHTML = '<ol class="flujo">' + PASOS.map(function (p) {
+    var cls = actual ? (p.n < actual.n ? "is-hecho" : p.n === actual.n ? "is-on" : "") : "";
+    return '<li class="' + cls + '"><a href="#' + p.k + '" data-vista="' + p.k + '">' +
+      "<b>" + p.n + "</b><span>" + esc(p.txt) + "</span></a></li>";
+  }).join("") + "</ol>" +
+  '<p class="flujo__regla">' + esc(REGLA[k]) + "</p>";
+  $$("[data-vista]", caja).forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      ir(a.dataset.vista);
+    });
+  });
+}
+
+// Elegir de qué paso anterior sale lo nuevo. Sin eso no se crea nada: es la
+// forma de que el orden se cumpla también desde las listas sueltas.
+function elegirOrigen(titulo, explica, filas, vacio, alElegir) {
+  if (!filas.length) {
+    modal(titulo, '<p style="color:var(--muted)">' + vacio + "</p>",
+      '<button class="btn btn--amber" id="eo-ok">Entendido</button>');
+    $("#eo-ok").addEventListener("click", cerrarModal);
+    return;
+  }
+  modal(titulo,
+    '<p style="color:var(--muted);margin-top:0">' + explica + "</p>" +
+    '<div class="campo"><input type="search" id="eo-buscar" placeholder="Buscar…" aria-label="Buscar"></div>' +
+    '<div class="eo-lista" id="eo-lista"></div>',
+    '<button class="btn btn--fant" id="eo-no">Cancelar</button>');
+  $("#eo-no").addEventListener("click", cerrarModal);
+  function pintar(q) {
+    q = llano(q);
+    var vis = filas.filter(function (f) { return !q || llano(f.txt + " " + (f.sub || "")).indexOf(q) >= 0; });
+    $("#eo-lista").innerHTML = vis.length ? vis.map(function (f) {
+      return '<button type="button" class="eo-item" data-i="' + filas.indexOf(f) + '"><b>' + esc(f.txt) + "</b>" +
+        (f.sub ? "<small>" + esc(f.sub) + "</small>" : "") + "</button>";
+    }).join("") : '<div class="vacia">Nada coincide.</div>';
+    $$("[data-i]", $("#eo-lista")).forEach(function (b) {
+      b.addEventListener("click", function () { cerrarModal(); alElegir(filas[Number(b.dataset.i)].fila); });
+    });
+  }
+  pintar("");
+  $("#eo-buscar").addEventListener("input", function () { pintar(this.value); });
+}
+
+// 2 · Presupuesto: de una visita (de ese cliente, si viene de su ficha).
+function nuevoPresupuesto(clienteId) {
+  api("/api/admin/visitas").then(function (visitas) {
+    if (clienteId) visitas = visitas.filter(function (v) {
+      return String(v.cliente_id) === String(clienteId) || String(v.cliente_final_id) === String(clienteId);
+    });
+    // Primero las que aún no tienen presupuesto, que son las que esperan.
+    visitas = visitas.slice().sort(function (a, b) {
+      return (a.presupuestos.length ? 1 : 0) - (b.presupuestos.length ? 1 : 0);
+    });
+    elegirOrigen("Nuevo presupuesto: ¿de qué visita?",
+      "Un presupuesto sale siempre de una visita. Elige la visita y se rellena con su cliente.",
+      visitas.map(function (v) {
+        return { fila: v, txt: tituloVisita(v) + " · " + clientesVisita(v),
+                 sub: fecha(v.fecha) + (v.presupuestos.length ? " · ya tiene " + plural(v.presupuestos.length, "presupuesto", "presupuestos") : " · sin presupuesto") };
+      }),
+      "No hay ninguna visita" + (clienteId ? " de este cliente" : "") +
+        ". Primero haz la visita (Trabajos › 1 · Visita) y desde ella el presupuesto.",
+      function (v) {
+        editarDocumento("presupuestos", null, { cliente_id: v.cliente_id,
+          cliente_final_id: v.cliente_final_id || null, visita_id: v.id });
+      });
+  }).catch(error);
+}
+
+// 3 · Obra: de un presupuesto que aún no la tiene.
+function nuevaObra() {
+  invalidar();
+  cargarRef("documentos/presupuestos").then(function (presus) {
+    var libres = presus.filter(function (p) { return p.estado !== "cancelado" && !p.obra_id; });
+    elegirOrigen("Nueva obra: ¿de qué presupuesto?",
+      "Una obra sale siempre de un presupuesto. Solo se ofrecen los que aún no tienen obra.",
+      libres.map(function (p) {
+        return { fila: p, txt: (p.numero || "#" + p.id) + " · " + (p.cliente || "sin cliente"),
+                 sub: fecha(p.fecha) + " · " + p.estado + " · " + eur(p.total) };
+      }),
+      "No hay presupuestos sin obra. Primero haz el presupuesto (Trabajos › 2 · Presupuesto).",
+      obraDePresupuesto);
+  }).catch(error);
+}
+function obraDePresupuesto(p) {
+  abrirFormulario("obras", null, { presupuesto_id: p.id, cliente_id: p.cliente_id || null,
+                                   importe_venta: p.base });
+}
+
+// 4 · Factura: de una obra. Si la obra tiene presupuesto, se traen sus líneas.
+function nuevaFactura() {
+  invalidar();
+  Promise.all([cargarRef("obras"), api("/api/admin/documentos/facturas")].concat(veClientes() ? [cargarRef("clientes")] : [])).then(function (res) {
+    var facturadas = {};
+    res[1].forEach(function (f) { if (f.obra_id && f.estado !== "anulada") facturadas[f.obra_id] = true; });
+    var obras = res[0].slice().sort(function (a, b) {
+      return (facturadas[a.id] ? 1 : 0) - (facturadas[b.id] ? 1 : 0);
+    });
+    elegirOrigen("Nueva factura: ¿de qué obra?",
+      "Una factura sale siempre de una obra. Si la obra tiene presupuesto, se traen sus líneas.",
+      obras.map(function (o) {
+        return { fila: o, txt: o.titulo + (clienteObra(o) ? " · " + clienteObra(o) : ""),
+                 sub: (o.estado || "") + (facturadas[o.id] ? " · ya tiene factura" : " · sin facturar") };
+      }),
+      "No hay obras. Primero crea la obra (Trabajos › 3 · Obra).",
+      facturaDeObra);
+  }).catch(error);
+}
+function facturaDeObra(o) {
+  editarDocumento("facturas", null, { obra_id: o.id, cliente_id: o.cliente_id || null,
+                                      presupuesto_id: o.presupuesto_id || null });
+}
+
+// Vista «Trabajos»: un renglón por trabajo y, en cada uno, los cuatro pasos.
+var TRABAJOS_FILTRO = "";
+function verTrabajos() {
+  $("#vista-acciones").innerHTML = puedeVer("visitas")
+    ? '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nueva visita</button>" : "";
+  if ($("#btn-nuevo")) $("#btn-nuevo").addEventListener("click", function () { abrirVisita(null); });
+  invalidar();
+  var vacio = function () { return Promise.resolve([]); };
+  Promise.all([
+    puedeVer("visitas") ? api("/api/admin/visitas") : vacio(),
+    puedeVer("presupuestos") || puedeVer("obras") ? api("/api/admin/documentos/presupuestos") : vacio(),
+    puedeVer("obras") ? cargarRef("obras") : vacio(),
+    puedeVer("facturas") ? api("/api/admin/documentos/facturas") : vacio(),
+    veClientes() ? cargarRef("clientes") : vacio()
+  ]).then(function (res) {
+    var visitas = res[0], presus = res[1], obras = res[2], facturas = res[3];
+    var usadoP = {}, usadaO = {};
+    function obraDe(p) {
+      return obras.filter(function (o) { return o.id === p.obra_id || o.presupuesto_id === p.id; })[0] || null;
+    }
+    function trabajo(v, p, o) {
+      if (p) usadoP[p.id] = true;
+      if (o) usadaO[o.id] = true;
+      var fs = o ? facturas.filter(function (f) { return f.obra_id === o.id && f.estado !== "anulada"; }) : [];
+      // El paso en el que está el trabajo, el que toca ahora. Con la visita
+      // hecha, lo que toca es el presupuesto; si la visita es para otro día,
+      // aún se está en la visita.
+      var visitaPendiente = v && !p && String(v.fecha || "").slice(0, 10) > isoDia(new Date());
+      var paso = fs.length ? 4 : o ? 3 : (p || (v && !visitaPendiente)) ? 2 : 1;
+      var cerrado = fs.length > 0 && fs.every(function (f) { return f.estado === "cobrada"; });
+      return { v: v, p: p, o: o, fs: fs, paso: paso, cerrado: cerrado,
+               titulo: (v && tituloVisita(v)) || (o && o.titulo) || (p && "Presupuesto " + (p.numero || p.id)),
+               cliente: (v && clientesVisita(v)) || (p && p.cliente) || clienteObra(o) || "",
+               fecha: (fs[0] && fs[0].fecha) || (o && (o.fecha_inicio || o.creado)) || (p && p.fecha) || (v && v.fecha) || "" };
+    }
+    var lista = [];
+    visitas.forEach(function (v) {
+      var suyos = presus.filter(function (p) { return p.visita_id === v.id && p.estado !== "cancelado"; });
+      // El que manda es el que ya tiene obra; si no, el último.
+      var p = suyos.filter(function (x) { return obraDe(x); })[0] || suyos[0] || null;
+      lista.push(trabajo(v, p, p && obraDe(p)));
+    });
+    // Lo de antes del flujo (presupuestos sin visita, obras sin presupuesto)
+    // también sale, para que no se pierda nada de vista.
+    presus.forEach(function (p) {
+      if (usadoP[p.id] || p.estado === "cancelado" || p.visita_id) return;
+      lista.push(trabajo(null, p, obraDe(p)));
+    });
+    obras.forEach(function (o) { if (!usadaO[o.id]) lista.push(trabajo(null, null, o)); });
+    lista.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+
+    var TABS = [["", "Todos"], ["1", "1 · Visita"], ["2", "2 · Presupuesto"], ["3", "3 · Obra"],
+                ["4", "4 · Factura"], ["fin", "Cobrados"]];
+    function encaja(t, f) {
+      if (!f) return true;
+      if (f === "fin") return t.cerrado;
+      return !t.cerrado && String(t.paso) === f;
+    }
+    $("#vista").innerHTML =
+      '<div class="herr"><div class="periodo__rapidos" id="tr-tabs">' + TABS.map(function (x) {
+        var n = lista.filter(function (t) { return encaja(t, x[0]); }).length;
+        return '<button type="button" data-f="' + x[0] + '"' + (x[0] === TRABAJOS_FILTRO ? ' class="is-on"' : "") + ">" +
+          esc(x[1]) + " <em>" + n + "</em></button>";
+      }).join("") + "</div>" +
+      '<input type="search" id="buscar" value="' + esc(qUrl()) + '" placeholder="Buscar por cliente, título o número…"></div>' +
+      '<div class="tr-lista" id="tr-lista"></div>';
+
+    function pastilla(n, txt, hecho, actual, attrs, detalle) {
+      return '<button type="button" class="tr-paso' + (hecho ? " is-hecho" : "") + (actual ? " is-on" : "") + '"' +
+        (attrs || " disabled") + "><b>" + (hecho ? "✓" : n) + "</b><span>" + esc(txt) +
+        (detalle ? "<small>" + esc(detalle) + "</small>" : "") + "</span></button>";
+    }
+    function siguiente(t) {
+      if (t.cerrado) return '<span class="tag tag--verde">Cobrado</span>';
+      if (t.paso === 4) return '<span class="tag tag--amber">Pendiente de cobro</span>';
+      if (t.paso === 3 && puedeVer("facturas"))
+        return '<button class="btn btn--amber btn--sm" data-sig="factura">' + svg(ico.recibo) + "Hacer factura</button>";
+      if (t.paso === 2 && t.p && puedeVer("obras"))
+        return '<button class="btn btn--amber btn--sm" data-sig="obra">' + svg(ico.obra) + "Crear obra</button>";
+      if (t.paso === 1) return '<span class="tag tag--amber">Visita el ' + esc(fecha(t.v.fecha)) + "</span>";
+      if (t.paso === 2 && t.v && puedeVer("presupuestos"))
+        return '<button class="btn btn--amber btn--sm" data-sig="presupuesto">' + svg(ico.doc) + "Hacer presupuesto</button>";
+      return "";
+    }
+    function pintar() {
+      actualizarUrl({ q: $("#buscar").value });
+      var q = llano($("#buscar").value);
+      var vis = lista.filter(function (t) {
+        return encaja(t, TRABAJOS_FILTRO) && (!q || llano([t.titulo, t.cliente, t.p && t.p.numero, t.o && t.o.titulo]
+          .concat(t.fs.map(function (f) { return f.numero; })).join(" ")).indexOf(q) >= 0);
+      });
+      var caja = $("#tr-lista");
+      if (!vis.length) {
+        caja.innerHTML = '<div class="tabla-caja"><div class="vacia">' + (lista.length
+          ? "No hay trabajos en este paso." : "Todavía no hay trabajos. Empieza con «Nueva visita».") + "</div></div>";
+        return;
+      }
+      caja.innerHTML = vis.map(function (t) {
+        var f = t.fs[0];
+        return '<div class="tr-item" data-t="' + lista.indexOf(t) + '">' +
+          '<div class="tr-item__cab"><b>' + esc(t.titulo) + "</b><small>" + esc(t.cliente) + "</small></div>" +
+          '<div class="tr-pasos">' +
+            pastilla(1, "Visita", t.paso > 1, t.paso === 1,
+                     t.v ? ' data-abre="v"' : null, t.v ? fecha(t.v.fecha) : (t.paso > 1 ? "sin visita" : "")) +
+            pastilla(2, "Presupuesto", t.paso > 2, t.paso === 2,
+                     t.p ? ' data-abre="p"' : null, t.p ? (t.p.numero || "") + " · " + t.p.estado : t.paso === 2 ? "pendiente" : "") +
+            pastilla(3, "Obra", t.paso > 3, t.paso === 3, t.o ? ' data-abre="o"' : null, t.o ? (t.o.estado || "") : "") +
+            pastilla(4, "Factura", t.cerrado, t.paso === 4 && !t.cerrado, f ? ' data-abre="f"' : null,
+                     f ? (f.numero || "") + " · " + f.estado : "") +
+          "</div>" +
+          '<div class="tr-item__sig">' + siguiente(t) + "</div></div>";
+      }).join("");
+      $$(".tr-item", caja).forEach(function (el) {
+        var t = lista[Number(el.dataset.t)];
+        $$("[data-abre]", el).forEach(function (b) {
+          b.addEventListener("click", function () {
+            var a = b.dataset.abre;
+            if (a === "v") abrirVisita(t.v.id);
+            else if (a === "p") editarDocumento("presupuestos", t.p.id);
+            else if (a === "o") abrirFichaObra(t.o.id);
+            else editarDocumento("facturas", t.fs[0].id);
+          });
+        });
+        var sig = $("[data-sig]", el);
+        if (sig) sig.addEventListener("click", function () {
+          VOLVER = "trabajos";
+          if (sig.dataset.sig === "presupuesto")
+            editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
+              cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id });
+          else if (sig.dataset.sig === "obra") obraDePresupuesto(t.p);
+          else facturaDeObra(t.o);
+        });
+      });
+    }
+    $$("#tr-tabs [data-f]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        TRABAJOS_FILTRO = b.dataset.f;
+        $$("#tr-tabs [data-f]").forEach(function (x) { x.classList.toggle("is-on", x === b); });
+        pintar();
+      });
+    });
+    $("#buscar").addEventListener("input", pintar);
+    pintar();
+  }).catch(error);
+}
+
 function verVisitas() {
   $("#vista-acciones").innerHTML =
     '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nueva visita</button>";
@@ -4986,6 +5292,10 @@ function verDocumentos(clave) {
   $("#btn-nuevo").addEventListener("click", function () {
     var oid = (FILTRO[clave] || {}).obra;
     var obra = oid && oid !== "sin" && (cache.obras || []).filter(function (o) { return String(o.id) === String(oid); })[0];
+    // El orden del flujo: el presupuesto sale de una visita y la factura de
+    // una obra. Con la lista ya filtrada por una obra, la factura es de esa.
+    if (tipo === "presupuestos") return nuevoPresupuesto();
+    if (tipo === "facturas") return obra ? facturaDeObra(obra) : nuevaFactura();
     editarDocumento(tipo, null, obra ? { obra_id: obra.id, cliente_id: obra.cliente_id || null } : null);
   });
 
@@ -5110,7 +5420,11 @@ function verDocumentos(clave) {
                (tipo === "presupuestos" && puedeVer("proformas")
                  ? '<button data-proforma="' + d.id + '" title="Crear proforma">' + svg(ico.proforma) + "</button>"
                  : "") +
-               (tipo !== "facturas" && puedeVer("facturas")
+               (tipo === "presupuestos" && !d.obra_id && d.estado !== "cancelado" && puedeVer("obras")
+                 ? '<button data-crearobra="' + d.id + '" title="Paso 3: crear la obra de este presupuesto">' + svg(ico.obra) + "</button>"
+                 : "") +
+               // Se factura una obra: sin obra no hay botón (paso 3 antes del 4).
+               (tipo !== "facturas" && d.obra_id && puedeVer("facturas")
                  ? '<button data-facturar="' + d.id + '" title="Convertir en factura">' + svg(ico.recibo) + "</button>"
                  : "") +
                '<button data-editar="' + d.id + '" title="' +
@@ -5136,6 +5450,11 @@ function verDocumentos(clave) {
         });
         $$("[data-visita]").forEach(function (b) {
           b.addEventListener("click", function () { abrirVisita(Number(b.dataset.visita)); });
+        });
+        $$("[data-crearobra]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            obraDePresupuesto(docs.filter(function (x) { return String(x.id) === b.dataset.crearobra; })[0]);
+          });
         });
         $$("[data-aceptar]").forEach(function (b) {
           b.addEventListener("click", function () {
@@ -5930,7 +6249,7 @@ function editarDocumento(tipo, id, inicial) {
           '<div class="rejilla-2">' +
             '<div class="campo"><label for="d-obra">Obra</label><select id="d-obra">' +
               opciones("obras", doc.obra_id, doc.cliente_id) + "</select></div>" +
-            '<div class="campo"><label for="d-visita">Visita</label><select id="d-visita">' +
+            '<div class="campo"><label for="d-visita">Visita *</label><select id="d-visita">' +
               opcionesVisita(doc.visita_id, doc.cliente_id) + "</select></div>" +
           "</div>"
         : '<div class="rejilla-2">' +
@@ -6080,6 +6399,12 @@ function editarDocumento(tipo, id, inicial) {
       }).catch(function (e) { avisar(e.message, "err"); });
     });
 
+    // Una factura nueva que llega ya con el presupuesto de su obra (desde
+    // «Trabajos» o «Nueva factura») se trae sus líneas sin tener que tocar nada.
+    if (!id && inpPresu && inpPresu.value && inicial && inicial.presupuesto_id) {
+      inpPresu.dispatchEvent(new Event("change"));
+    }
+
     // Con un cliente elegido, la obra y el presupuesto que se ofrecen son los
     // suyos: buscar entre los de toda la empresa es buscar de más. Y si lo que
     // había puesto era de otro cliente se quita, porque una factura a nombre de
@@ -6165,6 +6490,11 @@ function editarDocumento(tipo, id, inicial) {
         var elegido = buscaElegida(CAMPO_PRESUPUESTO, inpPresu.value);
         cabecera.presupuesto_id = elegido ? elegido.id : null;
       }
+      // El orden del flujo, también aquí (el servidor lo exige igual).
+      var faltaPaso = !id && (tipo === "presupuestos" && !cabecera.visita_id
+        ? "Un presupuesto sale siempre de una visita: elige de cuál."
+        : esFactura && !cabecera.obra_id ? "Una factura sale siempre de una obra: elige de cuál." : "");
+      if (faltaPaso) { var ef = $("#d-err"); ef.textContent = faltaPaso; ef.hidden = false; return; }
       if (esFactura) cabecera.vencimiento = $("#d-venc").value || null;
       else cabecera.validez = Number($("#d-validez").value) || 30;
       if (esAdmin()) cabecera.usuario_id = $("#d-resp").value ? Number($("#d-resp").value) : null;

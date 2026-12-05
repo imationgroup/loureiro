@@ -407,6 +407,16 @@ def _guardar_lineas(con, d, doc_id, lineas):
             (doc_id, l.concepto, l.cantidad, l.unidad, l.precio, l.iva, i))
 
 
+# El flujo de trabajo va siempre en este orden: visita → presupuesto → obra →
+# factura. Cada paso nuevo tiene que colgar del anterior; lo que ya existía
+# antes de la regla se queda como está (solo se mira al crear).
+def _exigir_paso_anterior(tipo: str, cab: dict):
+    if tipo == "presupuestos" and not cab.get("visita_id"):
+        raise HTTPException(422, "Un presupuesto sale siempre de una visita: elige de cuál.")
+    if tipo == "facturas" and not cab.get("obra_id"):
+        raise HTTPException(422, "Una factura sale siempre de una obra: elige de cuál.")
+
+
 @router.post("/documentos/{tipo}", status_code=201)
 def crear(tipo: str, doc: Documento, u: dict = Depends(sesion_actual)):
     d = _doc(tipo)
@@ -420,6 +430,7 @@ def crear(tipo: str, doc: Documento, u: dict = Depends(sesion_actual)):
     fijar_responsable(u, doc.cabecera, cab, creando=True)
     comprobar_referencias(u, cab)
     _cancelacion(tipo, cab)
+    _exigir_paso_anterior(tipo, cab)
     with db.tx() as con:
         if tipo in SERIES:
             anio = int(str(cab.get("fecha") or date.today().isoformat())[:4])
@@ -641,6 +652,8 @@ def facturar(tipo: str, id_: int, u: dict = Depends(sesion_actual)):
         raise HTTPException(404, "Solo se facturan presupuestos y proformas")
     exigir(u, tipo)
     exigir(u, "facturas")
+    if not _visible(tipo, u, id_).get("obra_id"):
+        raise HTTPException(422, "Antes de facturar hay que crear la obra de este presupuesto.")
     nueva = _copiar(tipo, id_, "facturas",
                     "aceptado" if tipo == "presupuestos" else "facturada", u)
     sincronizar_ingreso(nueva)
