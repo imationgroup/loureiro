@@ -3259,6 +3259,44 @@ function metricaEnlace(valor, etiqueta, clase, href) {
          "</b><span>" + esc(etiqueta) + " →</span></a>";
 }
 
+// Una métrica que se pulsa y abre algo en la misma pantalla (no navega).
+function metricaBoton(valor, etiqueta, clase, id) {
+  return '<button type="button" class="metrica metrica--enlace ' + (clase || "") + '" id="' + id + '"><b>' +
+         esc(valor) + "</b><span>" + esc(etiqueta) + " →</span></button>";
+}
+
+// De dónde sale la cifra de «Gastos» de una obra: cada apunte que suma.
+function desgloseGastos(o, din, filas) {
+  var conIva = CONFIG.opera_con_iva;
+  var cuerpo = filas.length
+    ? '<p style="margin:0 0 12px;color:var(--muted);font-size:.9rem">Es la suma de estos ' +
+        plural(filas.length, "gasto", "gastos") + " apuntados a la obra" +
+        (conIva ? ", sin IVA (el IVA de los tiques se recupera)." : ", con IVA.") +
+        " Los de <b>mano de obra</b> salen solos de los partes de horas.</p>" +
+      '<div class="tabla-caja"><table class="tabla"><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th>' +
+        '<th>De quién</th><th class="num">Importe</th>' + (conIva ? '<th class="num">Con IVA</th>' : "") +
+        "<th>Pagado</th></tr></thead><tbody>" +
+      filas.map(function (g) {
+        var cat = String(g.categoria || "");
+        return "<tr><td>" + esc(fecha(g.fecha)) + "</td><td>" + esc(g.concepto) +
+          (g.tiempo_id ? ' <span class="tag tag--azul">parte de horas</span>' : "") +
+          (g.factura_ref ? "<br><small>" + esc(g.factura_ref) + "</small>" : "") + "</td><td>" +
+          esc(cat.charAt(0).toUpperCase() + cat.slice(1)) + "</td><td>" + esc(g.quien || "—") +
+          '</td><td class="num">' + eur(g.importe) + "</td>" +
+          (conIva ? '<td class="num">' + eur(g.con_iva) + "</td>" : "") +
+          "<td>" + (g.pagado ? '<span class="tag tag--verde">Sí</span>' : '<span class="tag tag--amber">No</span>') +
+          "</td></tr>";
+      }).join("") +
+      '</tbody><tfoot><tr><th colspan="4" style="text-align:left">Total</th><th class="num">' + eur(din.gastos) + "</th>" +
+        (conIva ? '<th class="num">' + eur(din.gastos_con_iva) + "</th>" : "") + "<th></th></tr></tfoot></table></div>"
+    : '<div class="vacia">Esta obra todavía no tiene gastos apuntados.</div>';
+  modal("Gastos de " + o.titulo, cuerpo,
+    (puedeVer("costes") ? '<a class="btn btn--fant" href="#costes?obra=' + o.id + '" id="gd-lista">Abrir en Gastos para editarlos</a>' : "") +
+    '<button class="btn btn--amber" id="gd-ok">Cerrar</button>', true);
+  $("#gd-ok").addEventListener("click", cerrarModal);
+  if ($("#gd-lista")) $("#gd-lista").addEventListener("click", cerrarModal);
+}
+
 /* ── Obras: tabla con rentabilidad y asignación ───────────────────────── */
 // Verde si el estado cuenta como obra activa; rojo si es una cancelada.
 function claseEstadoObra(nombre, estados) {
@@ -4166,8 +4204,8 @@ function verFichaObra() {
         // Gastos: lo que cuesta de verdad y, operando con IVA, lo que se paga
         // con el IVA de los tiques (que luego se recupera).
         (CONFIG.opera_con_iva && din.gastos_con_iva != null
-          ? metrica(eur(din.gastos), "Gastos · sin IVA · total pagado " + eur(din.gastos_con_iva), "metrica--rojo")
-          : metrica(eur(din.gastos), "Gastos · " + etiquetaIva(), "metrica--rojo")) +
+          ? metricaBoton(eur(din.gastos), "Gastos · sin IVA · total pagado " + eur(din.gastos_con_iva), "metrica--rojo", "fo-gastos")
+          : metricaBoton(eur(din.gastos), "Gastos · " + etiquetaIva(), "metrica--rojo", "fo-gastos")) +
         (irpfObra
           ? metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
             metrica(eur(neto), "Margen tras IRPF" + (din.venta ? " · " + Math.round(neto / din.venta * 100) + " %" : ""),
@@ -4312,6 +4350,7 @@ function verFichaObra() {
         abrirFormulario("tiempos", null, { obra_id: o.id });
       }));
       $("#fo-gasto").addEventListener("click", deFicha(function () { abrirFormulario("costes", null, { obra_id: o.id }); }));
+      $("#fo-gastos").addEventListener("click", function () { desgloseGastos(o, din, d.gastos_lista || []); });
       if ($("#fo-ruta")) $("#fo-ruta").addEventListener("click", function (e) { e.preventDefault(); abrirMaps(o); });
       if ($("#fo-notas")) $("#fo-notas").addEventListener("click", function (e) {
         if (e.ctrlKey || e.metaKey || e.button !== 0) return;
