@@ -1905,7 +1905,7 @@ function campoHTML(campo, valor, esNuevo) {
     var yaEsta = ops.filter(function (o) { return String(o.id) === String(v); })[0];
     h += '<input id="c-' + campo.c + '" data-busca="' + campo.c + '"' +
          // Si además filtra obras, lo engancha el mismo código que en Gastos.
-         (campo.filtraObras ? ' data-filtra-obras="' + esc(campo.filtraObras) + '" data-lista="' + esc(campo.de) + '"' : "") +
+         (campo.filtraObras ? ' data-filtra-obras="' + esc(campo.filtraObras) + '" data-clientes="' + esc(campo.de) + '"' : "") +
          ' list="lista-' + campo.c + '" autocomplete="off"' +
          ' placeholder="' + esc(campo.placeholder || "Escribe para buscar…") + '"' +
          ' value="' + esc(yaEsta ? yaEsta.txt : "") + '">' +
@@ -1973,7 +1973,10 @@ function campoHTML(campo, valor, esNuevo) {
     // No se guarda (no lleva data-c): solo sirve para encontrar la obra. Se
     // escribe y el desplegable de obras se queda con las de ese cliente.
     h += '<input id="c-' + campo.c + '" data-filtra-obras="' + esc(campo.para) + '"' +
-         ' data-lista="' + esc(campo.de) + '" list="lista-' + campo.c + '" autocomplete="off"' +
+         // La lista de clientes va en data-clientes y no en data-lista: ese lo
+         // pisa el desplegable de sugerencias al enfocar el campo (guarda ahí
+         // el id del datalist) y el filtro se quedaba sin clientes.
+         ' data-clientes="' + esc(campo.de) + '" list="lista-' + campo.c + '" autocomplete="off"' +
          (campo.obras ? ' data-obras="' + esc(campo.obras) + '"' : "") +
          (campo.primero ? ' data-primero="1"' : "") +
          ' placeholder="' + (campo.primero ? "Escribe el nombre del cliente…" : "Escribe para filtrar las obras…") +
@@ -2299,10 +2302,10 @@ function abrirFormulario(clave, registro, inicial) {
       }
       function clienteDeLaObra() {
         var o = obraDe(sel.value);
-        if (!inp.value.trim() && o && o.cliente_id) inp.value = nombreDe(inp.dataset.lista, o.cliente_id);
+        if (!inp.value.trim() && o && o.cliente_id) inp.value = nombreDe(inp.dataset.clientes, o.cliente_id);
       }
       function filtrar() {
-        var clis = clientesQueEncajan(inp.dataset.lista, inp.value), antes = sel.value;
+        var clis = clientesQueEncajan(inp.dataset.clientes, inp.value), antes = sel.value;
         var quedan = todas.filter(function (op) {
           var o = obraDe(op.v);
           // Vale el cliente de la obra y también su cliente final (la casa).
