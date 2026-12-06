@@ -77,12 +77,16 @@ def obras(u: dict = Depends(sesion_actual)):
     """Las obras del desplegable del parte."""
     exigir(u, "tiempos")
     cond, params = obras_del_parte(u)
-    return db.filas(f"SELECT * FROM obras WHERE {cond} ORDER BY id DESC", params)
+    # Con su cliente final (la casa donde se trabaja), que la obra no guarda:
+    # lo dice su presupuesto. Así, al escribir ese cliente, salen sus obras.
+    return db.filas(f"""SELECT obras.*, (SELECT cliente_final_id FROM presupuestos
+                                         WHERE presupuestos.id = obras.presupuesto_id) AS cliente_final_id
+                        FROM obras WHERE {cond} ORDER BY id DESC""", params)
 
 
 @router.get("/clientes")
 def clientes(u: dict = Depends(sesion_actual)):
-    """Los clientes de esas obras: los únicos que se pueden elegir en el parte.
+    """Los clientes de esas obras (y sus clientes finales): los únicos que se pueden elegir en el parte.
     Sin el permiso de clientes, lista vacía (elige la obra directamente)."""
     if not ve_clientes(u):
         return []
@@ -90,8 +94,12 @@ def clientes(u: dict = Depends(sesion_actual)):
     if es_admin(u):
         return db.filas("SELECT * FROM clientes ORDER BY nombre COLLATE NOCASE")
     cond, params = obras_del_parte(u)
-    return db.filas(f"""SELECT * FROM clientes WHERE id IN (SELECT cliente_id FROM obras WHERE {cond})
-                        ORDER BY nombre COLLATE NOCASE""", params)
+    return db.filas(f"""SELECT * FROM clientes
+                        WHERE id IN (SELECT cliente_id FROM obras WHERE {cond})
+                           OR id IN (SELECT (SELECT cliente_final_id FROM presupuestos
+                                             WHERE presupuestos.id = obras.presupuesto_id)
+                                     FROM obras WHERE {cond})
+                        ORDER BY nombre COLLATE NOCASE""", params + params)
 
 
 @router.post("/{id_}/visto")
