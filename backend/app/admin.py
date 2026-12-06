@@ -268,6 +268,9 @@ def _presupuesto_a_la_obra(obra_id: int, d: dict):
         with db.tx() as con:
             con.execute("UPDATE presupuestos SET obra_id = ? WHERE id = ?",
                         (obra_id, d["presupuesto_id"]))
+            # Y la obra sin cliente se queda con el de su presupuesto.
+            con.execute("""UPDATE obras SET cliente_id = (SELECT cliente_id FROM presupuestos WHERE id = ?)
+                           WHERE id = ? AND cliente_id IS NULL""", (d["presupuesto_id"], obra_id))
 
 
 def _importe_de_obra(d: dict):
