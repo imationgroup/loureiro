@@ -72,22 +72,34 @@ def completar_parte(d: dict, existente: dict | None):
         d["obra_id"] = None
 
 
+# El presupuesto de una obra: el que ella apunta o el que la apunta a ella
+# (la relación va en los dos lados y en obras antiguas puede faltar uno).
+_PRESU = ("COALESCE((SELECT {col} FROM presupuestos WHERE presupuestos.id = obras.presupuesto_id),"
+          " (SELECT {col} FROM presupuestos WHERE presupuestos.obra_id = obras.id"
+          " ORDER BY presupuestos.id DESC LIMIT 1))")
+# El cliente de la obra; si la obra no lo guarda, el de su presupuesto (es el
+# que enseña Trabajos). Y su cliente final (la casa), que solo está ahí.
+_CLIENTE = f"COALESCE(obras.cliente_id, {_PRESU.format(col='cliente_id')})"
+_FINAL = _PRESU.format(col="cliente_final_id")
+
+
 @router.get("/obras")
 def obras(u: dict = Depends(sesion_actual)):
-    """Las obras del desplegable del parte."""
+    """Las obras del desplegable del parte, con su cliente y su cliente final."""
     exigir(u, "tiempos")
     cond, params = obras_del_parte(u)
-    # Con su cliente final (la casa donde se trabaja), que la obra no guarda:
-    # lo dice su presupuesto. Así, al escribir ese cliente, salen sus obras.
-    return db.filas(f"""SELECT obras.*, (SELECT cliente_final_id FROM presupuestos
-                                         WHERE presupuestos.id = obras.presupuesto_id) AS cliente_final_id
-                        FROM obras WHERE {cond} ORDER BY id DESC""", params)
+    filas = db.filas(f"""SELECT obras.*, {_CLIENTE} AS _cliente, {_FINAL} AS cliente_final_id
+                         FROM obras WHERE {cond} ORDER BY id DESC""", params)
+    for f in filas:
+        f["cliente_id"] = f.pop("_cliente")
+    return filas
 
 
 @router.get("/clientes")
 def clientes(u: dict = Depends(sesion_actual)):
-    """Los clientes de esas obras (y sus clientes finales): los únicos que se pueden elegir en el parte.
-    Sin el permiso de clientes, lista vacía (elige la obra directamente)."""
+    """Los clientes de esas obras (y sus clientes finales): los únicos que se
+    pueden elegir en el parte. Sin el permiso de clientes, lista vacía (elige
+    la obra directamente)."""
     if not ve_clientes(u):
         return []
     exigir(u, "tiempos")
@@ -95,10 +107,8 @@ def clientes(u: dict = Depends(sesion_actual)):
         return db.filas("SELECT * FROM clientes ORDER BY nombre COLLATE NOCASE")
     cond, params = obras_del_parte(u)
     return db.filas(f"""SELECT * FROM clientes
-                        WHERE id IN (SELECT cliente_id FROM obras WHERE {cond})
-                           OR id IN (SELECT (SELECT cliente_final_id FROM presupuestos
-                                             WHERE presupuestos.id = obras.presupuesto_id)
-                                     FROM obras WHERE {cond})
+                        WHERE id IN (SELECT {_CLIENTE} FROM obras WHERE {cond})
+                           OR id IN (SELECT {_FINAL} FROM obras WHERE {cond})
                         ORDER BY nombre COLLATE NOCASE""", params + params)
 
 
