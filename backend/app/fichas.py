@@ -145,13 +145,19 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
                op.rol, op.id IS NOT NULL AS asignado,
                COALESCE((SELECT SUM(segundos) FROM tiempos WHERE obra_id = ? AND profesional_id = pr.id), 0) AS segundos,
                COALESCE((SELECT SUM({i}) FROM costes WHERE obra_id = ? AND profesional_id = pr.id), 0) AS importe,
+               -- Aparte, lo que sale de sus partes (horas × tarifa) y el resto
+               -- de gastos a su nombre (material, desplazamientos…).
+               COALESCE((SELECT SUM({i}) FROM costes WHERE obra_id = ? AND profesional_id = pr.id
+                         AND tiempo_id IS NOT NULL), 0) AS mano_obra,
                (SELECT MAX(fecha) FROM tiempos WHERE obra_id = ? AND profesional_id = pr.id) AS ultimo
         FROM profesionales pr
         LEFT JOIN obra_profesionales op ON op.profesional_id = pr.id AND op.obra_id = ?
         WHERE op.id IS NOT NULL
            OR pr.id IN (SELECT profesional_id FROM tiempos WHERE obra_id = ?)
            OR pr.id IN (SELECT profesional_id FROM costes WHERE obra_id = ?)
-        ORDER BY segundos DESC, pr.nombre COLLATE NOCASE""", (id_,) * 6)}
+        ORDER BY segundos DESC, pr.nombre COLLATE NOCASE""", (id_,) * 7)}
+    for e in por_pro.values():
+        e["otros_gastos"] = round(e["importe"] - e["mano_obra"], 2)
     res["equipo"] = list(por_pro.values())
     res["horas"] = {
         "segundos": db.escalar("SELECT SUM(segundos) FROM tiempos WHERE obra_id = ?", (id_,)) or 0,
