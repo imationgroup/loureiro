@@ -4316,13 +4316,15 @@ function verFichaObra() {
         plural(asignados.length, "asignado", "asignados") + "</span></h3>" +
         (d.equipo.length
           ? '<div class="tabla-scroll"><table class="tabla-corta"><thead><tr><th>Profesional</th><th class="num">Horas</th>' +
-            '<th class="num">Coste</th></tr></thead><tbody>' +
+            '<th class="num" title="Horas × su tarifa, sin IVA">Mano de obra</th>' +
+            '<th class="num" title="Material, desplazamientos… a su nombre, sin IVA">Otros gastos</th></tr></thead><tbody>' +
             d.equipo.map(function (e) {
               return "<tr><td><b>" + (puedeVer("profesionales") ? enlaceFicha("ficha_profesional", e.profesional_id, esc(e.nombre)) : esc(e.nombre)) +
                 "</b>" + (e.asignado ? "" : ' <span class="tag">no asignado</span>') +
                 '<div class="fc-sub">' + esc([e.rol || e.categoria, e.ultimo ? "último parte " + fecha(e.ultimo) : ""]
                   .filter(Boolean).join(" · ")) + "</div></td>" +
-                '<td class="num">' + esc(duracion(e.segundos)) + '</td><td class="num">' + eur(e.importe) + "</td></tr>";
+                '<td class="num">' + esc(duracion(e.segundos)) + '</td><td class="num">' + eur(e.mano_obra) +
+                '</td><td class="num">' + (e.otros_gastos ? eur(e.otros_gastos) : "—") + "</td></tr>";
             }).join("") + "</tbody></table></div>"
           : '<div class="vacia">Nadie todavía. Pulsa «Profesionales» arriba para asignar.</div>') + "</div>";
       if (d.citas) {
