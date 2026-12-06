@@ -2089,6 +2089,10 @@ function abrirFormulario(clave, registro, inicial) {
     if (de && refs.indexOf(de) < 0) refs.push(de);
   });
 
+  // Las listas del formulario se piden de nuevo cada vez: la caché dura lo
+  // que dure la pestaña, y una obra creada luego (o desde otro móvil) no
+  // salía en el parte («Ese cliente no tiene obras»).
+  refs.forEach(function (k) { delete cache[k]; });
   Promise.all(refs.map(cargarRef)).then(function () {
     var cuerpo = '<div class="aviso aviso--err" id="f-err" hidden></div>' +
       // El gasto de mano de obra de un parte se rehace cada vez que el parte
