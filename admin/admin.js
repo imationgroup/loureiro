@@ -2301,7 +2301,9 @@ function abrirFormulario(clave, registro, inicial) {
         var clis = clientesQueEncajan(inp.dataset.lista, inp.value), antes = sel.value;
         var quedan = todas.filter(function (op) {
           var o = obraDe(op.v);
-          return !clis || !o || clis.indexOf(String(o.cliente_id)) >= 0;
+          // Vale el cliente de la obra y también su cliente final (la casa).
+          return !clis || !o || clis.indexOf(String(o.cliente_id)) >= 0 ||
+                 (finalDe(o) && clis.indexOf(String(finalDe(o))) >= 0);
         });
         // Con «primero el cliente», sin cliente no se ofrece ninguna obra
         // (salvo la que ya tuviera puesta), y con él, solo las suyas.
