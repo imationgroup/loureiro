@@ -251,8 +251,9 @@ def ahora_local() -> datetime:
 
 def _destinatarios(con, cita: dict) -> list[int]:
     """Quien puso la cita (o los administradores, si es de las de antes del
-    equipo), el responsable de su obra y el profesional que va."""
-    from .agenda import destinatarios_cita, profesionales_de
+    equipo), el responsable de su obra y el profesional que va. Solo los que
+    son administradores: a los miembros del equipo la agenda no les avisa."""
+    from .agenda import admins_activos, destinatarios_cita, profesionales_de
 
     ids = []
     if cita.get("usuario_id"):
@@ -261,9 +262,10 @@ def _destinatarios(con, cita: dict) -> list[int]:
         ids += [r["id"] for r in con.execute(
             "SELECT id FROM usuarios WHERE rol = 'admin' AND activo = 1").fetchall()]
     ids += [uid for uid, _ in destinatarios_cita(con, cita.get("obra_id"), profesionales_de(con, cita["id"]))]
+    admins = admins_activos(con)
     vistos, salida = set(), []
     for i in ids:
-        if i not in vistos:
+        if i in admins and i not in vistos:
             vistos.add(i)
             salida.append(i)
     return salida

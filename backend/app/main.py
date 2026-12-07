@@ -49,7 +49,8 @@ from .test_seguridad import router as router_test_seguridad
 from .recomendaciones import router as router_recomendaciones
 from .velvet import router as router_velvet
 from .tareas import rellenar_terminadas, router as router_tareas
-from . import recordatorios
+from . import cobros, recordatorios
+from .agenda import limpiar_avisos_agenda_miembros
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("loureiro-contact")
@@ -138,6 +139,8 @@ def _arranque():
     rellenar_terminadas()
     log.info("base de datos lista en %s", db.RUTA_DB)
     recordatorios.arrancar()
+    cobros.arrancar()
+    limpiar_avisos_agenda_miembros()
 
 
 # El router del CRUD genérico va DESPUÉS: su /{recurso} es un comodín que
