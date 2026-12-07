@@ -758,6 +758,13 @@ CREATE TABLE IF NOT EXISTS push_suscripciones (
   agente      TEXT,
   creado      TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- ── Correo de lo pendiente de cobrar (ver cobros.py) ─────────────────
+CREATE TABLE IF NOT EXISTS cobro_avisos (
+  profesional_id INTEGER PRIMARY KEY REFERENCES profesionales(id) ON DELETE CASCADE,
+  notificado     REAL NOT NULL,   -- lo último que se le contó
+  visto          REAL NOT NULL,   -- la cifra en el último repaso
+  visto_desde    TEXT NOT NULL    -- desde cuándo está así
+);
 -- Los avisos ya enviados, con la hora de inicio que tenía la cita: si se
 -- mueve, el aviso vuelve a sonar para la hora nueva.
 CREATE TABLE IF NOT EXISTS cita_avisos_enviados (

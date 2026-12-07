@@ -484,8 +484,9 @@ def cita_formateada(cita_id: int) -> dict | None:
 
 def destinatarios_cita(con, obra_id, profesionales) -> list[tuple[int, str]]:
     """A quién avisa una cita: al responsable de su obra y a quien tenga la
-    ficha de alguno de los profesionales de la cita (un id o una lista). Cada
-    usuario una vez, con su motivo («responsable», «profesional» o «ambos»)."""
+    ficha de alguno de los profesionales de la cita (un id o una lista), si
+    son administradores. Cada usuario una vez, con su motivo («responsable»,
+    «profesional» o «ambos»)."""
     motivos: dict[int, str] = {}
     if obra_id:
         r = con.execute("SELECT usuario_id FROM obras WHERE id = ?", (obra_id,)).fetchone()
@@ -497,7 +498,25 @@ def destinatarios_cita(con, obra_id, profesionales) -> list[tuple[int, str]]:
         for r in con.execute("SELECT id FROM usuarios WHERE profesional_id = ? AND activo = 1",
                              (pid,)).fetchall():
             motivos[r["id"]] = "ambos" if motivos.get(r["id"]) == "responsable" else "profesional"
-    return list(motivos.items())
+    # La agenda solo avisa a los administradores: los miembros del equipo no
+    # reciben correos, tareas ni notificaciones por citas puestas, cambiadas o
+    # borradas (lo suyo lo ven en la agenda y en su calendario).
+    admins = admins_activos(con)
+    return [(uid, m) for uid, m in motivos.items() if uid in admins]
+
+
+def admins_activos(con) -> set[int]:
+    return {r["id"] for r in con.execute(
+        "SELECT id FROM usuarios WHERE rol = 'admin' AND activo = 1").fetchall()}
+
+
+def limpiar_avisos_agenda_miembros():
+    """Las tareas de citas (puesta, borrada) que quedaron en la campanita de
+    los miembros de cuando la agenda también les avisaba: se dan por vistas."""
+    with db.tx() as con:
+        con.execute("""UPDATE tareas SET estado = 'hecha', hecha_el = datetime('now')
+                       WHERE tipo IN ('cita', 'cita_borrada') AND estado = 'pendiente'
+                         AND usuario_id IN (SELECT id FROM usuarios WHERE rol != 'admin')""")
 
 
 PIE_CITA = {
