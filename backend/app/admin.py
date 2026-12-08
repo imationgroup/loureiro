@@ -28,7 +28,7 @@ from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_f
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
                      lista_profesionales, profesionales_de, validar_cita)
 from .documentos import total_obra_con_iva, totales
-from .listas import (completar_cliente, completar_gasto, completar_obra, estado_con_clave,
+from .listas import (completar_cliente, completar_solicitud, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
 from .tiempos import (MANO_DE_OBRA, _duracion, comprobar_obra, completar_parte, gasto_de_parte,
                       gastos_del_profesional)
@@ -215,10 +215,12 @@ TABLAS = {
         modulo="stock"),
     "solicitudes": Tabla("solicitudes",
         ["nombre", "email", "telefono", "servicio", "mensaje", "estado",
-         "notas", "cliente_id", "origen"],
+         "notas", "cliente_id", "origen", "procedencia"],
         obligatorios=("nombre",), defectos={"email": "", "mensaje": ""},
-        validar=completar_cliente,
-        modulo="solicitudes", responsable=True),
+        validar=completar_solicitud,
+        # Quien hace visitas o presupuestos elige de qué solicitud salen (solo
+        # ve las suyas: van por responsable).
+        modulo="solicitudes", lectura=("solicitudes", "visitas", "presupuestos"), responsable=True),
     "citas": Tabla("citas",
         ["titulo", "tipo", "inicio", "fin", "profesional_id", "cliente_id",
          "obra_id", "direccion", "estado", "notas",
@@ -229,9 +231,9 @@ TABLAS = {
     # La lista, el borrado y las fotos van en visitas.py; aquí solo el alta y
     # la edición. Sin cliente no hay visita: es a casa de alguien.
     "visitas": Tabla("visitas",
-        ["titulo", "cliente_id", "cliente_final_id", "fecha", "direccion", "notas"],
+        ["titulo", "cliente_id", "cliente_final_id", "fecha", "direccion", "notas", "solicitud_id"],
         orden="fecha DESC, id DESC", obligatorios=("cliente_id",),
-        validar=lambda d, _: _con_cliente(d),
+        validar=lambda d, existente: _con_cliente(d, existente),
         modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda", "costes", "tiempos"),
         responsable=True),
     # Lo último que se ha tocado, arriba: una nota vieja que se retoca vuelve
@@ -251,10 +253,13 @@ def _sellar_nota(d: dict):
     d["actualizado"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def _con_cliente(d: dict):
-    """Al editar una visita tampoco se le puede quitar el cliente."""
+def _con_cliente(d: dict, existente: dict | None = None):
+    """Al editar una visita tampoco se le puede quitar el cliente. Y una visita
+    nueva sale de una solicitud: el flujo empieza siempre ahí."""
     if "cliente_id" in d and not d["cliente_id"]:
         raise HTTPException(422, "Una visita tiene que ser de un cliente.")
+    if existente is None and not d.get("solicitud_id"):
+        raise HTTPException(422, "Una visita sale siempre de una solicitud: elige de cuál.")
 
 
 def _presupuesto_a_la_obra(obra_id: int, d: dict):
@@ -460,6 +465,8 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     if t.nombre == "obras":
         _presupuesto_a_la_obra(nuevo, d)
         al_guardar_obra(nuevo)
+    if t.nombre == "visitas":
+        db.solicitud_atendida(d.get("solicitud_id"))
     if avisar_a:
         avisar_cita(nuevo, avisar_a, u["id"])
     return _con_extra(t, u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (nuevo,)))

@@ -1170,7 +1170,7 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .tr-item__cab{ display:flex; flex-direction:column; min-width:0; }
 .tr-item__cab b{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tr-item__cab small{ color:var(--muted); font-size:.8rem; }
-.tr-pasos{ display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.tr-pasos{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
 .tr-paso{ display:flex; align-items:center; gap:8px; text-align:left; background:none; font:inherit;
   border:1px solid var(--line); border-radius:9px; padding:7px 9px; color:var(--muted-2); cursor:pointer; min-width:0; }
 .tr-paso:disabled{ cursor:default; }
@@ -1182,6 +1182,8 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .tr-paso.is-hecho b{ background:var(--verde-soft); border-color:var(--verde); color:var(--verde); }
 .tr-paso.is-on{ color:var(--txt); border-color:var(--amber); background:var(--amber-soft); }
 .tr-paso.is-on b{ background:var(--amber); border-color:var(--amber); color:var(--grafito); }
+/* Paso que no hizo falta (presupuesto directo, sin visita): ni hecho ni pendiente. */
+.tr-paso.is-salto{ opacity:.55; border-style:dashed; }
 .tr-paso:not(:disabled):hover{ border-color:var(--line-2); color:var(--txt); }
 .tr-item__sig{ justify-self:end; display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; align-items:center; }
 #tr-tabs em{ font-style:normal; opacity:.65; font-size:.78rem; }
@@ -1192,9 +1194,15 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .eo-item:hover{ border-color:var(--amber); }
 .eo-item small{ color:var(--muted); font-size:.8rem; }
 
+/* Con cinco pasos no caben en la misma línea que el título y el botón en
+   pantallas medianas: los pasos bajan a su propia fila. */
+@media (max-width: 1400px){
+  .tr-item{ grid-template-columns:minmax(0,1fr) auto; }
+  .tr-pasos{ grid-column:1 / -1; order:3; }
+}
 @media (max-width: 900px){
   .tr-item{ grid-template-columns:1fr; gap:10px; }
-  .tr-pasos{ grid-template-columns:repeat(2,1fr); }
+  .tr-pasos{ grid-template-columns:repeat(3,minmax(0,1fr)); }
   .tr-item__sig{ justify-self:start; }
   .flujo a{ font-size:.75rem; }
 }

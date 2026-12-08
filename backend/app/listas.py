@@ -1,5 +1,6 @@
 """Listas que se editan desde el panel: categorías y estados de los gastos,
-estados de las obras y orígenes de los clientes (cómo nos conocieron).
+estados de las obras, orígenes de los clientes (cómo nos conocieron) y
+procedencias de las solicitudes (por dónde llegaron: web, teléfono…).
 
 Cada gasto u obra guarda el NOMBRE de su categoría o estado, no un id: así
 eran los datos de siempre (categoria = 'material', estado = 'en curso') y así
@@ -41,6 +42,9 @@ LISTAS = {
                          "una": "el origen", "modulo": "clientes",
                          # el mismo canal se apunta también en la solicitud
                          "tambien": [("solicitudes", "origen")]},
+    "solicitud-procedencias": {"tabla": "solicitud_procedencias", "uso": "solicitudes",
+                               "columna": "procedencia", "una": "la procedencia",
+                               "modulo": "solicitudes"},
 }
 
 
@@ -53,6 +57,18 @@ def completar_cliente(d: dict, existente: dict | None):
     """El origen de un cliente, si se indica, tiene que ser uno de la lista."""
     if d.get("origen"):
         d["origen"] = _existente("cliente_origenes", d["origen"], "origen")["nombre"]
+
+
+def completar_solicitud(d: dict, existente: dict | None):
+    """El origen (cómo nos conoció) y la procedencia (por dónde llegó la
+    solicitud), si se indican, tienen que ser de sus listas."""
+    completar_cliente(d, existente)
+    if d.get("procedencia"):
+        fila = db.fila("SELECT nombre FROM solicitud_procedencias WHERE nombre = ? COLLATE NOCASE",
+                       (d["procedencia"],))
+        if not fila:
+            raise HTTPException(422, "Esa procedencia no existe.")
+        d["procedencia"] = fila["nombre"]
 
 
 def estado_con_clave(clave: str, con=None) -> dict | None:

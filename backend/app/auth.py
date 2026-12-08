@@ -273,6 +273,7 @@ REFERENCIAS = (("cliente_id", "clientes", "ese cliente"),
                ("obra_id", "obras", "esa obra"),
                ("presupuesto_id", "presupuestos", "ese presupuesto"),
                ("visita_id", "visitas", "esa visita"),
+               ("solicitud_id", "solicitudes", "esa solicitud"),
                ("proveedor_id", "proveedores", "ese proveedor"))
 
 
