@@ -475,6 +475,8 @@ def contact(payload: ContactPayload, request: Request, tareas: BackgroundTasks):
     service = (payload.service or "Sin especificar").strip()
     phone = (payload.phone or "").strip() or "No facilitado"
     origen = _origen_valido(payload.origin)
+    # Lo que llega por el formulario viene de la web (si «Web» sigue en la lista).
+    web = db.fila("SELECT nombre FROM solicitud_procedencias WHERE nombre = 'Web' COLLATE NOCASE")
 
     body = (
         "Nueva solicitud desde el formulario de loureirosoluciones.es\n\n"
@@ -501,10 +503,10 @@ def contact(payload: ContactPayload, request: Request, tareas: BackgroundTasks):
                 # creó con DEFAULT 'nueva', y SQLite no deja cambiar un valor por
                 # defecto sin rehacer la tabla entera.
                 """INSERT INTO solicitudes
-                       (nombre, email, telefono, servicio, mensaje, ip, estado, origen)
-                   VALUES (?,?,?,?,?,?,'pendiente',?)""",
+                       (nombre, email, telefono, servicio, mensaje, ip, estado, origen, procedencia)
+                   VALUES (?,?,?,?,?,?,'pendiente',?,?)""",
                 (name, sender_email, phone if phone != "No facilitado" else None,
-                 service, payload.message.strip(), ip, origen),
+                 service, payload.message.strip(), ip, origen, web["nombre"] if web else None),
             ).lastrowid
         guardada = True
     except Exception:  # noqa: BLE001

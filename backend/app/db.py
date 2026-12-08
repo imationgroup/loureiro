@@ -427,6 +427,12 @@ CREATE TABLE IF NOT EXISTS obra_estados (
 
 -- Cómo nos conoció el cliente (Clientes > Orígenes). Sirve para saber qué
 -- canal trae trabajo y dónde merece la pena seguir gastando.
+-- De dónde llega una solicitud (web, teléfono, WhatsApp…). Lista editable.
+CREATE TABLE IF NOT EXISTS solicitud_procedencias (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre  TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  orden   INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS cliente_origenes (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
   nombre  TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -832,6 +838,11 @@ def sql_nombre_cliente(alias: str = "c") -> str:
 # Columnas añadidas después de la primera versión. CREATE TABLE IF NOT
 # EXISTS no toca una tabla que ya existe, así que hay que añadirlas a mano.
 MIGRACIONES = [
+    # El flujo empieza en la solicitud: de dónde llegó (lista editable) y la
+    # visita o el presupuesto que salen de ella.
+    ("solicitudes", "procedencia", "TEXT"),
+    ("visitas", "solicitud_id", "INTEGER REFERENCES solicitudes(id) ON DELETE SET NULL"),
+    ("presupuestos", "solicitud_id", "INTEGER REFERENCES solicitudes(id) ON DELETE SET NULL"),
     ("clientes", "provincia", "TEXT DEFAULT 'Ourense'"),
     ("obras", "provincia", "TEXT DEFAULT 'Ourense'"),
     ("profesionales", "provincia", "TEXT DEFAULT 'Ourense'"),
@@ -972,6 +983,7 @@ ESTADOS_OBRA = [("presupuesto", 0), ("en curso", 1), ("pausada", 1), ("terminada
                 ("cancelada", 0)]
 # Los canales de siempre. El primero es el que sale en el formulario de la web
 # en el mismo orden; a partir de ahí los cambia el usuario desde el panel.
+PROCEDENCIAS_SOLICITUD = ["Web", "Teléfono", "WhatsApp", "Correo electrónico", "En persona", "Otro"]
 ORIGENES_CLIENTE = ["Google", "Recomendación", "Ya era cliente", "Redes sociales",
                     "Furgoneta o cartel", "Páginas amarillas", "Otro"]
 
@@ -1176,6 +1188,12 @@ def migrar():
     con.execute("""INSERT OR IGNORE INTO obra_estados (nombre, orden)
                    SELECT DISTINCT estado, 100 FROM obras
                    WHERE estado IS NOT NULL AND trim(estado) != ''""")
+    if not con.execute("SELECT COUNT(*) FROM solicitud_procedencias").fetchone()[0]:
+        for i, nombre in enumerate(PROCEDENCIAS_SOLICITUD, 1):
+            con.execute("INSERT INTO solicitud_procedencias (nombre, orden) VALUES (?,?)", (nombre, i))
+        # Las de antes: las que trajo el formulario (tienen IP) vienen de la web.
+        con.execute("UPDATE solicitudes SET procedencia = 'Web' "
+                    "WHERE (procedencia IS NULL OR procedencia = '') AND ip IS NOT NULL AND ip != ''")
     if not con.execute("SELECT COUNT(*) FROM cliente_origenes").fetchone()[0]:
         for i, nombre in enumerate(ORIGENES_CLIENTE, 1):
             con.execute("INSERT INTO cliente_origenes (nombre, orden) VALUES (?,?)", (nombre, i))
@@ -1232,3 +1250,13 @@ def escalar(sql: str, params=(), por_defecto=0):
     if not r or r[0] is None:
         return por_defecto
     return r[0]
+
+
+def solicitud_atendida(solicitud_id) -> None:
+    """Sacar una visita o un presupuesto de una solicitud es atenderla: si
+    seguía pendiente, deja de estarlo (y de contar en la campanita)."""
+    if not solicitud_id:
+        return
+    with tx() as con:
+        con.execute("UPDATE solicitudes SET estado = 'atendida' WHERE id = ? AND estado = 'pendiente'",
+                    (solicitud_id,))

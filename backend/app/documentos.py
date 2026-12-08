@@ -32,7 +32,7 @@ DOCUMENTOS = {
         # cliente_id: a quien se factura, el que firma y contra quien va lo
         # contable y legal. cliente_final_id: la casa donde se trabaja, de la
         # que sale la dirección (vacío = la del cliente).
-        "campos": ["numero", "cliente_id", "cliente_final_id", "obra_id", "visita_id", "fecha", "validez",
+        "campos": ["numero", "cliente_id", "cliente_final_id", "obra_id", "visita_id", "solicitud_id", "fecha", "validez",
                    "estado", "notas", "motivo_cancelacion", "cancelado_el"],
     },
     "facturas": {
@@ -407,12 +407,20 @@ def _guardar_lineas(con, d, doc_id, lineas):
             (doc_id, l.concepto, l.cantidad, l.unidad, l.precio, l.iva, i))
 
 
-# El flujo de trabajo va siempre en este orden: visita → presupuesto → obra →
-# factura. Cada paso nuevo tiene que colgar del anterior; lo que ya existía
-# antes de la regla se queda como está (solo se mira al crear).
+# El flujo de trabajo va siempre en este orden: solicitud → (visita) →
+# presupuesto → obra → factura. La visita es opcional: un presupuesto sale de
+# una visita o directamente de la solicitud. Cada paso nuevo tiene que colgar
+# del anterior; lo que ya existía antes de la regla se queda como está (solo se
+# mira al crear).
 def _exigir_paso_anterior(tipo: str, cab: dict):
-    if tipo == "presupuestos" and not cab.get("visita_id"):
-        raise HTTPException(422, "Un presupuesto sale siempre de una visita: elige de cuál.")
+    if tipo == "presupuestos":
+        # Si sale de una visita, la solicitud es la de la visita.
+        if cab.get("visita_id") and not cab.get("solicitud_id"):
+            sol = db.escalar("SELECT solicitud_id FROM visitas WHERE id = ?", (cab["visita_id"],), None)
+            if sol:
+                cab["solicitud_id"] = sol
+        if not cab.get("visita_id") and not cab.get("solicitud_id"):
+            raise HTTPException(422, "Un presupuesto sale siempre de una solicitud o de una visita: elige de cuál.")
     if tipo == "facturas" and not cab.get("obra_id"):
         raise HTTPException(422, "Una factura sale siempre de una obra: elige de cuál.")
 
@@ -449,6 +457,7 @@ def crear(tipo: str, doc: Documento, u: dict = Depends(sesion_actual)):
     if tipo == "presupuestos":
         enlazar_obra(nuevo, cab.get("obra_id"))
         sincronizar_obras(nuevo)
+        db.solicitud_atendida(cab.get("solicitud_id"))
     return _ver(tipo, nuevo)
 
 
