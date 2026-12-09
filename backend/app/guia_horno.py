@@ -36,8 +36,8 @@ SECCIONES = [
                 "**derivación a tierra**: una resistencia del horno que se ha deteriorado y deja "
                 "pasar corriente a la carcasa, que está conectada a tierra."},
             {"tipo": "p", "texto":
-                "El orden de trabajo es de lo más rápido a lo más laborioso: primero la prueba "
-                "con la tierra (H1), y si no se arregla, abrir el horno y medir las resistencias "
+                "El orden de trabajo es de lo más rápido a lo más laborioso: primero el secado "
+                "de humedad con la tierra desconectada (H1), y si no se arregla, abrir el horno y medir las resistencias "
                 "(H2 y H3)."},
             {"tipo": "aviso", "texto":
                 "Antes de abrir el horno o medir nada: **horno desenchufado o su automático "
@@ -48,19 +48,29 @@ SECCIONES = [
         "titulo": "Las pruebas",
         "bloques": [
             _prueba(
-                "H1", "Prueba rápida con la tierra",
-                "Si el diferencial salta con el horno bien conectado, o si era una mala "
-                "conexión de la tierra.",
-                ["Desconectar la tierra del horno y encenderlo.",
-                 "Apagarlo, volver a conectar la tierra bien apretada y encenderlo otra vez.",
+                "H1", "Secado de humedad (prueba con la tierra)",
+                "Si el diferencial salta por **humedad dentro del horno**. Se deja el horno "
+                "encendido **30 minutos** sin la tierra para que el calor saque la humedad "
+                "interna, y después se comprueba con la tierra bien conectada.",
+                ["Trabajar con el **térmico del horno bajado**.",
+                 "**Desconectar la tierra** del horno.",
+                 "**Enchufar** el horno.",
+                 "Dejar el horno **encendido (en ON)**, con el mando puesto.",
+                 "**Subir el diferencial** (y el térmico) para darle corriente.",
+                 "Dejarlo calentando **30 minutos**: el calor saca la humedad interna.",
+                 "Pasado ese tiempo, bajar el térmico, volver a conectar la tierra **bien "
+                 "apretada** y repetir el mismo orden: horno en ON y después subir el diferencial.",
                  "Comprobar si salta el diferencial con el horno bien conectado."],
                 "**Si no salta, queda arreglado**, pero hay que avisar al cliente de que "
                 "**puede volver a pasar**. Si vuelve a pasar, el horno necesita una revisión a "
                 "fondo (pruebas H2 y H3).",
-                aviso="Mientras la tierra está desconectada, **nadie toca la carcasa ni la puerta "
+                aviso="**Por precaución, nunca se sube el diferencial y después se pone el horno "
+                      "en ON**: primero el horno encendido y después se sube el diferencial. "
+                      "Mientras la tierra está desconectada, **nadie toca la carcasa ni la puerta "
                       "del horno**: si hay una derivación, la carcasa queda en tensión y el "
-                      "diferencial no salta hasta que alguien la toca. La prueba se hace en el "
-                      "momento y la tierra se vuelve a conectar siempre antes de irse."),
+                      "diferencial no salta hasta que alguien la toca. No se deja el horno solo "
+                      "durante los 30 minutos y la tierra se vuelve a conectar siempre antes de "
+                      "irse."),
 
             _prueba(
                 "H2", "Derivación: resistencias contra tierra",
@@ -119,10 +129,10 @@ DOCUMENTO = {
     "slug": "horno-salta-diferencial",
     "titulo": "Horno que hace saltar el diferencial",
     "subtitulo": "Pruebas para encontrar una derivación y comprobar las resistencias",
-    "resumen": "Qué probar cuando un horno hace saltar el diferencial: la prueba rápida con la "
-               "tierra, cómo buscar una derivación en las resistencias y cómo saber si una "
+    "resumen": "Qué probar cuando un horno hace saltar el diferencial: el secado de humedad con "
+               "la tierra desconectada, cómo buscar una derivación en las resistencias y cómo saber si una "
                "resistencia está bien.",
-    "actualizado": "2026-12-02",
+    "actualizado": "2026-12-09",
     "equipo": EQUIPO,
     "secciones": SECCIONES,
     "fuentes": [],
