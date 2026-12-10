@@ -115,3 +115,21 @@ def fijar_irpf(valor: float):
         con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
                     "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
                     (CLAVE_IRPF, f"{valor:g}"))
+
+
+# Interruptor del IRPF, aparte del porcentaje: apagado, el panel no descuenta
+# nada pero el porcentaje se queda guardado para cuando se vuelva a encender
+# (pedido el 2026-12-10). Por defecto encendido, como funcionaba antes.
+CLAVE_IRPF_ACTIVO = "irpf_activo"
+
+
+def irpf_activo() -> bool:
+    fila = db.fila("SELECT valor FROM ajustes WHERE clave = ?", (CLAVE_IRPF_ACTIVO,))
+    return (fila or {}).get("valor") != "0"
+
+
+def fijar_irpf_activo(valor: bool):
+    with db.tx() as con:
+        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
+                    "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+                    (CLAVE_IRPF_ACTIVO, "1" if valor else "0"))

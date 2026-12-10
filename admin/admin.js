@@ -285,7 +285,7 @@ function lugarObra(o) {
 
 // Configuración del panel, la misma para toda la empresa (Configuración, solo
 // el administrador la cambia). Se carga al entrar.
-var CONFIG = { opera_con_iva: true, presupuestos_con_iva: true, irpf_pct: 0 };
+var CONFIG = { opera_con_iva: true, presupuestos_con_iva: true, irpf_pct: 0, irpf_activo: true };
 function cargarConfiguracion() {
   return api("/api/admin/configuracion")
     .then(function (c) { CONFIG = c; })
@@ -299,8 +299,9 @@ function etiquetaIva() { return CONFIG.opera_con_iva ? "sin IVA" : "con IVA"; }
 // IRPF (Configuración): un porcentaje del beneficio, no de lo facturado. El
 // IRPF de un autónomo grava el rendimiento neto (ingresos − gastos); la
 // retención de las facturas es un adelanto de ese impuesto, no otro aparte.
-// Si el margen es negativo, no hay IRPF.
-function pctIrpf() { return Number(CONFIG.irpf_pct) || 0; }
+// Si el margen es negativo, no hay IRPF. Con el IRPF apagado, como si fuera 0 %
+// (el porcentaje sigue guardado para cuando se encienda).
+function pctIrpf() { return CONFIG.irpf_activo === false ? 0 : Number(CONFIG.irpf_pct) || 0; }
 function irpfDe(margen) {
   return margen > 0 && pctIrpf() > 0 ? Math.round(margen * pctIrpf()) / 100 : 0;
 }
@@ -9231,7 +9232,10 @@ function verConfiguracion() {
       '<div id="cf-presu-texto"></div>' +
       "</div>" +
       '<div class="tarjeta" style="max-width:760px;margin-top:16px"><h3>IRPF</h3>' +
-      '<div class="campo" style="max-width:260px"><label for="cf-irpf">Porcentaje de IRPF que pagas</label>' +
+      '<label class="check"><input type="checkbox" id="cf-irpf-activo"' + (c.irpf_activo !== false ? " checked" : "") + ">" +
+      "<span><b>Descontar IRPF del margen</b></span></label>" +
+      '<div id="cf-irpf-caja"' + (c.irpf_activo !== false ? "" : ' hidden') + ">" +
+      '<div class="campo" style="max-width:260px;margin-top:10px"><label for="cf-irpf">Porcentaje de IRPF que pagas</label>' +
         '<div style="display:flex;gap:8px;align-items:center">' +
         '<input id="cf-irpf" type="number" min="0" max="60" step="0.5" inputmode="decimal" value="' + esc(c.irpf_pct || 0) + '">' +
         '<span>%</span><button class="btn btn--amber btn--sm" id="cf-irpf-guardar">Guardar</button></div></div>' +
@@ -9241,6 +9245,10 @@ function verConfiguracion() {
       "Si una obra pierde dinero, no lleva IRPF. Con 0 % no se descuenta nada.</p>" +
       '<p style="color:var(--muted)">Ejemplo con el 20 %: presupuestado 10.000 €, gastos 6.000 € → margen ' +
       "4.000 €, IRPF 800 €, margen tras IRPF 3.200 €.</p>" +
+      "</div>" +
+      '<p id="cf-irpf-off" style="color:var(--muted)"' + (c.irpf_activo !== false ? " hidden" : "") + ">" +
+      "Apagado: el margen de obras, Panel y Contabilidad sale sin descontar IRPF. El porcentaje se queda " +
+      "guardado para cuando lo vuelvas a encender.</p>" +
       "</div>";
 
     function explicar() {
@@ -9276,6 +9284,23 @@ function verConfiguracion() {
         })
         .catch(function (err) { presu.checked = !v; avisar(err.message, "err"); })
         .finally(function () { presu.disabled = false; });
+    });
+
+    var irpfOn = $("#cf-irpf-activo");
+    irpfOn.addEventListener("change", function () {
+      var v = irpfOn.checked;
+      irpfOn.disabled = true;
+      api("/api/admin/configuracion", { metodo: "PUT", datos: { irpf_activo: v } })
+        .then(function (r) {
+          CONFIG = r;
+          $("#cf-irpf-caja").hidden = !r.irpf_activo;
+          $("#cf-irpf-off").hidden = r.irpf_activo;
+          avisar(r.irpf_activo
+            ? "Guardado: IRPF activado" + (r.irpf_pct ? " (" + r.irpf_pct + " %)." : "; pon el porcentaje.")
+            : "Guardado: IRPF desactivado.");
+        })
+        .catch(function (err) { irpfOn.checked = !v; avisar(err.message, "err"); })
+        .finally(function () { irpfOn.disabled = false; });
     });
 
     $("#cf-irpf-guardar").addEventListener("click", function () {
