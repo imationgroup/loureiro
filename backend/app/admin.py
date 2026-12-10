@@ -22,8 +22,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from . import db
-from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_presupuestos, imp, irpf_pct, linea,
-                  presupuestos_con_iva, venta)
+from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_irpf_activo, fijar_presupuestos, imp,
+                  irpf_activo, irpf_pct, linea, presupuestos_con_iva, venta)
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
                      lista_profesionales, profesionales_de, validar_cita)
@@ -808,11 +808,13 @@ class Configuracion(BaseModel):
     presupuestos_con_iva: bool | None = None
     # Porcentaje de IRPF sobre el beneficio (0 = no se descuenta).
     irpf_pct: float | None = Field(default=None, ge=0, le=60)
+    # Encendido o apagado; apagado no se descuenta, pero el % se guarda.
+    irpf_activo: bool | None = None
 
 
 def _configuracion() -> dict:
     return {"opera_con_iva": con_iva(), "presupuestos_con_iva": presupuestos_con_iva(),
-            "irpf_pct": irpf_pct()}
+            "irpf_pct": irpf_pct(), "irpf_activo": irpf_activo()}
 
 
 @router.get("/configuracion")
@@ -830,6 +832,8 @@ def guardar_configuracion(datos: Configuracion, u: dict = Depends(sesion_actual)
         fijar_presupuestos(datos.presupuestos_con_iva)
     if datos.irpf_pct is not None:
         fijar_irpf(round(datos.irpf_pct, 2))
+    if datos.irpf_activo is not None:
+        fijar_irpf_activo(datos.irpf_activo)
     return _configuracion()
 
 
