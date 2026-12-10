@@ -3070,7 +3070,8 @@ function verDashboard() {
     var del = esAnio ? "del año" : "del mes";
 
     var h = '<div class="metricas">' +
-      metrica(c.obras_activas, "Obras activas", "") +
+      // Lleva a Obras con el filtro «Obras activas», que cuenta lo mismo.
+      metricaEnlace(c.obras_activas, "Obras activas", "", "#obras?estado=" + ESTADO_ACTIVAS) +
       (c.solicitudes_nuevas === null ? ""
         : metrica(c.solicitudes_nuevas, "Solicitudes sin atender", c.solicitudes_nuevas ? "metrica--azul" : "")) +
       // Resultados según la configuración del IVA; lo pendiente, siempre con IVA.
@@ -3340,6 +3341,11 @@ function enlaceObra(vista, obraId, texto, titulo) {
     : texto;
 }
 
+// Valor del filtro de estado de Obras que junta todos los estados marcados como
+// activos (los que cuenta «Obras activas» del Panel). Con guion bajo delante
+// para no chocar con el nombre de un estado.
+var ESTADO_ACTIVAS = "_activas";
+
 function verObras() {
   // Filtro por cliente (se escribe), por estado y por periodo. Se conserva al
   // volver de guardar una obra, como el de Gastos, y va en la URL.
@@ -3399,6 +3405,8 @@ function verObras() {
               }).join("") + "</datalist>"
             : "") +
           '<select id="filtro-estado" aria-label="Estado"><option value="">Todos los estados</option>' +
+          '<option value="' + ESTADO_ACTIVAS + '"' + (est.estado === ESTADO_ACTIVAS ? " selected" : "") +
+            ">Obras activas</option>" +
           res[5].map(function (e) {
             return '<option value="' + esc(e.nombre) + '"' + (e.nombre === est.estado ? " selected" : "") + ">" +
                    esc(e.nombre) + "</option>";
@@ -3447,8 +3455,10 @@ function verObras() {
       function repintar() {
         actualizarUrl({ cliente: est.cliente, estado: est.estado, periodo: est.periodo });
         var clis = clientesQueEncajan("clientes", est.cliente), q = llano($("#buscar").value);
+        var activos = res[5].filter(function (e) { return e.activa; }).map(function (e) { return e.nombre; });
         var vistas = obras.filter(function (o) {
-          if (est.estado && o.estado !== est.estado) return false;
+          if (est.estado === ESTADO_ACTIVAS) { if (activos.indexOf(o.estado) < 0) return false; }
+          else if (est.estado && o.estado !== est.estado) return false;
           if (est.periodo && String(o.fecha_inicio || o.creado || "").slice(0, est.periodo.length) !== est.periodo) return false;
           if (clis && clis.indexOf(String(o.cliente_id)) < 0) return false;
           return !q || llano([o.titulo, o.cliente, o.ciudad, o.estado].join(" ")).indexOf(q) >= 0;
