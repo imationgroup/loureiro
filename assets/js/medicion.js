@@ -57,6 +57,18 @@
     });
   };
 
+  // Quien llama o escribe no pasa por el formulario: se cuenta el clic. Solo
+  // el de nuestro número; los «Compartir por WhatsApp» de las ofertas no son
+  // contactos.
+  document.addEventListener("click", function (e) {
+    if (!cargado || !e.target.closest) return;
+    var a = e.target.closest("a[href]");
+    if (!a) return;
+    var href = a.getAttribute("href");
+    if (/^tel:/.test(href)) window.gtag("event", "clic_telefono");
+    else if (/^https:\/\/wa\.me\/\d/.test(href)) window.gtag("event", "clic_whatsapp");
+  });
+
   var aviso = null;
   var cerrar = function () {
     if (aviso) aviso.remove();
@@ -83,7 +95,7 @@
     aviso.className = "cookies";
     aviso.setAttribute("aria-label", "Aviso de cookies");
     aviso.innerHTML =
-      '<p>¿Nos dejas usar cookies de Google Analytics para saber qué páginas se visitan? ' +
+      '<p>¿Nos dejas usar cookies de Google Analytics para saber qué páginas se visitan y si se pulsan los botones de contacto? ' +
       'Si dices que no, la web funciona igual. <a href="/privacidad.html#cookies">Más información</a></p>' +
       '<div class="cookies__bot">' +
       '<button type="button" class="btn btn--sm" data-cookies="no">Rechazar</button>' +
