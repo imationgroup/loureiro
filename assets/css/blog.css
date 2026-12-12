@@ -323,3 +323,6 @@
   .prosa .tabla th,.prosa .tabla td{ padding:11px 8px; }
   .prosa .tabla th{ font-size:.68rem; letter-spacing:.04em; }
 }
+.prosa figcaption{ font-size:.84rem; color:var(--muted); margin-top:10px; }
+.prosa figure{ margin:0; }
+.prosa .foto figcaption{ margin-inline:0; }
