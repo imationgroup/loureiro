@@ -162,6 +162,14 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d loureirosoluciones.es -d www.loureirosoluciones.es
 ```
 
+`www` tiene que llevar a la dirección principal. Se añade una vez, con certbot ya
+pasado (deja copia `.bak`, y si la configuración no es válida no recarga):
+
+```bash
+sudo sed -i.bak '/server_name .*www\.loureirosoluciones\.es/a\    if ($host = www.loureirosoluciones.es) { return 301 https://loureirosoluciones.es$request_uri; }' /etc/nginx/sites-available/loureirosoluciones.es
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 > **Permisos**: Nginx (`www-data`) tiene que poder leer el directorio:
 > ```bash
 > sudo chmod o+x /home/deploy /home/deploy/apps

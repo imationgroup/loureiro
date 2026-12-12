@@ -23,6 +23,7 @@ Uso:
 import io
 import os
 import re
+import subprocess
 from datetime import date
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -70,8 +71,44 @@ def indexable(ruta_abs, contenido):
     return True
 
 
-def recorrer():
-    paginas = []
+def _git(*args):
+    r = subprocess.run(["git", "-C", RAIZ, *args], capture_output=True)
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+
+def contenido_propio(html):
+    """Lo que un visitante notaría: título, descripción y cuerpo principal.
+
+    Se dejan fuera cabecera, pie y sellos `?v=`, que cambian en todas las
+    páginas a la vez sin que ninguna diga nada nuevo.
+    """
+    trozos = re.findall(r"<title>.*?</title>", html, re.S)
+    trozos += re.findall(r'<meta name="description"[^>]*>', html)
+    trozos += re.findall(r"<main\b.*?</main>", html, re.S) or [html]
+    return re.sub(r"\s+", " ", re.sub(r"\?v=\w+", "", " ".join(trozos)))
+
+
+def fecha_de(rel, html, hoy):
+    """Día del último cambio de contenido, según el historial de git.
+
+    Google ignora el lastmod si ve que todas las páginas llevan la misma
+    fecha. Lo que aún no está en un commit cuenta como cambiado hoy.
+    """
+    rel = rel.replace(os.sep, "/")
+    actual = contenido_propio(html)
+    historial = _git("log", "--no-merges", "--format=%H %cs", "--", rel)
+    fecha = hoy
+    for linea in (historial or "").splitlines():
+        commit, dia = linea.split()
+        version = _git("show", f"{commit}:{rel}")
+        if version is None or contenido_propio(version) != actual:
+            break
+        fecha = dia
+    return fecha
+
+
+def recorrer(hoy):
+    paginas = {}
     for base, dirs, ficheros in os.walk(RAIZ):
         dirs[:] = [d for d in dirs if d not in EXCLUIDAS and not d.startswith(".")]
         for f in ficheros:
@@ -82,18 +119,18 @@ def recorrer():
             contenido = io.open(abs_, encoding="utf-8").read()
             if not indexable(abs_, contenido):
                 continue
-            paginas.append(url_de(rel))
-    return sorted(set(paginas), key=lambda u: (u.count("/"), u))
+            paginas[url_de(rel)] = fecha_de(rel, contenido, hoy)
+    return dict(sorted(paginas.items(), key=lambda p: (p[0].count("/"), p[0])))
 
 
-def escribir_sitemap(urls, hoy):
+def escribir_sitemap(urls):
     partes = ['<?xml version="1.0" encoding="UTF-8"?>',
               '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
-    for u in urls:
+    for u, fecha in urls.items():
         freq, prio = clasificar(u)
         partes += ["  <url>",
                    f"    <loc>{BASE}{u}</loc>",
-                   f"    <lastmod>{hoy}</lastmod>",
+                   f"    <lastmod>{fecha}</lastmod>",
                    f"    <changefreq>{freq}</changefreq>",
                    f"    <priority>{prio}</priority>",
                    "  </url>"]
@@ -131,15 +168,14 @@ Sitemap: {BASE}/sitemap.xml
 
 def main():
     hoy = date.today().isoformat()
-    urls = recorrer()
-    escribir_sitemap(urls, hoy)
+    urls = recorrer(hoy)
+    escribir_sitemap(urls)
     io.open(os.path.join(RAIZ, "robots.txt"), "w", encoding="utf-8",
             newline="\n").write(ROBOTS)
 
     print(f"sitemap.xml: {len(urls)} URLs")
-    for u in urls:
-        freq, prio = clasificar(u)
-        print(f"  {prio}  {u}")
+    for u, fecha in urls.items():
+        print(f"  {clasificar(u)[1]}  {fecha}  {u}")
     print("robots.txt actualizado")
     return 0
 
