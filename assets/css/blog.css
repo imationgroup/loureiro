@@ -312,3 +312,14 @@
 .art .cita cite{
   display:block; margin-top:10px; font-style:normal; font-size:.86rem; color:var(--muted);
 }
+
+/* ── Texto corrido dentro de una página de servicio ──────────────────── */
+.prosa > h3{ font-size:1.3rem; margin:44px 0 12px; }
+.prosa > p{ color:var(--muted); }
+.prosa > p strong{ color:var(--txt); }
+.prosa > .sec__lead{ margin-top:30px; }
+@media (max-width:560px){
+  .prosa .tabla table{ min-width:0; font-size:.86rem; }
+  .prosa .tabla th,.prosa .tabla td{ padding:11px 8px; }
+  .prosa .tabla th{ font-size:.68rem; letter-spacing:.04em; }
+}
