@@ -34,6 +34,7 @@ EXCLUIDAS = {".git", "admin", "backend", "scripts", ".github", "assets"}
 # (patrón de la URL, frecuencia, prioridad)
 REGLAS = [
     (r"^/$",                       "monthly", "1.0"),
+    (r"^/servicios/$",             "monthly", "0.9"),
     (r"^/servicios/[^/]+/$",       "monthly", "0.9"),
     # Las ofertas cambian y son puerta de entrada: van altas y se revisan a menudo.
     (r"^/ofertas/$",               "weekly",  "0.9"),
