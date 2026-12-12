@@ -492,6 +492,11 @@ a.contacto__big:hover{ color:var(--amber-txt); border-bottom-color:var(--amber);
 .foot__nav h4{ font-size:.78rem; letter-spacing:.13em; text-transform:uppercase; color:#fff; margin-bottom:6px; }
 .foot__nav a,.foot__nav span{ font-size:.92rem; text-decoration:none; transition:color .18s var(--ease); }
 .foot__nav a:hover{ color:var(--amber-txt); }
+/* Los siete servicios, en el pie de todas las páginas menos la portada, que
+   ya los lleva en columna. Es el camino de Google hacia cada servicio. */
+.foot__serv{ display:flex; flex-wrap:wrap; gap:4px 24px; padding-bottom:26px; }
+.foot__serv a{ font-size:.92rem; text-decoration:none; padding-block:6px; transition:color .18s var(--ease); }
+.foot__serv a:hover{ color:var(--amber-txt); }
 .foot__bar{
   display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px;
   padding-block:22px; border-top:1px solid var(--line-d); font-size:.86rem;
