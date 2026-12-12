@@ -504,6 +504,22 @@ a.contacto__big:hover{ color:var(--amber-txt); border-bottom-color:var(--amber);
 .foot__bar a{ text-decoration:none; }
 .foot__bar a:hover{ color:var(--amber-txt); }
 
+/* ── Aviso de cookies ───────────────────────────────────────────────── */
+/* Los dos botones van iguales a propósito: rechazar tiene que ser tan fácil
+   como aceptar. */
+.cookies{
+  position:fixed; left:20px; bottom:20px; z-index:95;
+  width:min(420px, calc(100% - 40px)); padding:20px 22px;
+  background:var(--white); color:var(--txt);
+  border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--sh-lg);
+  font-size:.92rem; line-height:1.55;
+}
+.cookies__bot{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+.cookies .btn{ background:var(--grafito); color:#fff; }
+.cookies .btn:hover{ background:var(--ink); }
+.foot__cookies{ padding:0; border:0; background:none; cursor:pointer; }
+.foot__cookies:hover{ color:var(--amber-txt); }
+
 /* ── WhatsApp flotante ──────────────────────────────────────────────── */
 .wa{
   position:fixed; right:20px; bottom:20px; z-index:90;
@@ -566,7 +582,8 @@ a.contacto__big:hover{ color:var(--amber-txt); border-bottom-color:var(--amber);
   .form__two{ grid-template-columns:1fr; }
   .foot__in{ grid-template-columns:1fr; }
   .hero__cta .btn{ width:100%; }
-  .wa{ width:52px; height:52px; right:16px; bottom:16px; }
+  .wa{ width:52px; height:52px; right:16px; bottom:calc(16px + var(--alto-cookies, 0px)); }
+  .cookies{ left:0; bottom:0; width:100%; border-radius:var(--r) var(--r) 0 0; }
 }
 
 /* ── Accesibilidad: menos movimiento ────────────────────────────────── */
@@ -580,7 +597,7 @@ a.contacto__big:hover{ color:var(--amber-txt); border-bottom-color:var(--amber);
 
 /* ── Impresión ──────────────────────────────────────────────────────── */
 @media print{
-  .hdr,.wa,.form,.burger{ display:none !important; }
+  .hdr,.wa,.form,.burger,.cookies{ display:none !important; }
   body{ color:#000; background:#fff; }
   .sec--dark,.hero{ background:#fff !important; color:#000 !important; }
 }

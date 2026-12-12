@@ -10,7 +10,7 @@
 <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/archivo-var-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/css/styles.css?v=7e51be81">
+<link rel="stylesheet" href="/assets/css/styles.css?v=27ccd352">
 <link rel="stylesheet" href="/assets/css/legal.css?v=dfa4b408">
 </head>
 <body>
@@ -42,7 +42,7 @@
   <div class="wrap wrap--narrow">
     <p class="eyebrow">Información legal</p>
     <h1>Política de privacidad</h1>
-    <p class="legal__date">Última actualización: <time datetime="2026-09-02">2 de septiembre de 2026</time></p>
+    <p class="legal__date">Última actualización: <time datetime="2026-12-12">12 de diciembre de 2026</time></p>
 
 
     <h2>1. Responsable del tratamiento</h2>
@@ -54,8 +54,9 @@
     </ul>
 
     <h2>2. Qué datos recogemos</h2>
-    <p>Solo tratamos los datos que nos facilitas voluntariamente a través del formulario de
-    contacto del sitio, o cuando nos escribes por correo o WhatsApp:</p>
+    <p>Tratamos los datos que nos facilitas voluntariamente a través del formulario de
+    contacto del sitio, o cuando nos escribes por correo o WhatsApp. Si aceptas las cookies,
+    también los datos de navegación que se explican en el apartado 8:</p>
     <ul class="legal__data">
       <li>Nombre y apellidos</li>
       <li>Dirección de correo electrónico</li>
@@ -72,6 +73,8 @@
       consentimiento al marcar la casilla del formulario (art. 6.1.a RGPD).</li>
       <li><b>Prevenir el envío masivo y abusivo de formularios.</b> Base legal: interés
       legítimo del responsable en proteger sus sistemas (art. 6.1.f RGPD).</li>
+      <li><b>Saber cuántas visitas recibe el sitio y qué páginas se consultan.</b> Base legal:
+      tu consentimiento al aceptar las cookies (art. 6.1.a RGPD).</li>
     </ul>
     <p>No usamos tus datos para enviarte comunicaciones comerciales salvo que nos lo pidas
     expresamente.</p>
@@ -91,11 +94,14 @@
       <li><b>Proveedor de alojamiento del sitio web y del servicio de correo</b>, para el
       almacenamiento técnico y el envío de los mensajes del formulario. Servidores
       ubicados en la Unión Europea.</li>
+      <li><b>Google Ireland Limited</b>, para las estadísticas de visitas, solo si aceptas las
+      cookies.</li>
     </ul>
 
     <h2>6. Transferencias internacionales</h2>
-    <p>No se realizan transferencias internacionales de datos fuera del Espacio Económico
-    Europeo.</p>
+    <p>Los datos del formulario no salen del Espacio Económico Europeo. Si aceptas las cookies,
+    Google puede tratar datos de navegación en Estados Unidos, al amparo del Marco de
+    Privacidad de Datos UE-EE. UU.</p>
 
     <h2>7. Tus derechos</h2>
     <p>Puedes ejercer en cualquier momento tus derechos de <b>acceso, rectificación,
@@ -107,12 +113,20 @@
     reclamación ante la Agencia Española de Protección de Datos
     (<a href="https://www.aepd.es" target="_blank" rel="noopener">www.aepd.es</a>).</p>
 
-    <h2>8. Cookies</h2>
-    <p>Este sitio <b>no utiliza cookies propias ni de terceros</b> con fines analíticos,
-    publicitarios o de seguimiento. Tampoco emplea sistemas de estadísticas que
-    identifiquen a los visitantes. Por ello no se muestra un banner de cookies.</p>
-    <p>Las tipografías del sitio se sirven desde nuestro propio servidor, de modo que la
-    navegación no genera ninguna petición a servidores de terceros.</p>
+    <h2 id="cookies">8. Cookies</h2>
+    <p>Este sitio solo usa cookies de estadísticas, y <b>solo si las aceptas</b> en el aviso
+    que aparece al entrar. Mientras no las aceptes, o si las rechazas, no se guardan ni se
+    envía ningún dato a Google. No usamos cookies publicitarias.</p>
+    <ul class="legal__data">
+      <li><b>Google Analytics</b>, gestionado con Google Tag Manager: cookies <b>_ga</b> y las
+      que empiezan por <b>_ga_</b>. Distinguen unas visitas de otras para contar qué páginas
+      se consultan y desde dónde se llega. Duran un máximo de dos años.
+      <a href="https://policies.google.com/privacy?hl=es" target="_blank" rel="noopener">Política
+      de privacidad de Google</a>.</li>
+    </ul>
+    <p>Tu decisión se guarda un año en tu propio navegador. Puedes cambiarla cuando quieras con
+    el botón <b>Cookies</b>, al pie de cada página: si las rechazas, se borran las que hubiera.</p>
+    <p>Las tipografías del sitio se sirven desde nuestro propio servidor.</p>
 
     <h2>9. Seguridad</h2>
     <p>Aplicamos medidas técnicas y organizativas razonables para proteger tus datos, entre
@@ -141,6 +155,7 @@
   </div>
 </footer>
 
+<script src="/assets/js/medicion.js?v=c783906d" defer></script>
 <script src="/assets/js/main.js?v=e882c7ca" defer></script>
 <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
 </body>
