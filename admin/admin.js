@@ -4470,13 +4470,15 @@ function verFichaProfesional() {
       if (!p.tarifa_hora) al.push({ c: "amber", t: "Sin tarifa por hora: sus partes no generan gasto de mano de obra" });
       var h = alertasFicha(al, "Todo en orden");
 
+      // Cada caja se pulsa y enseña lo que suma (ver detalleProfesional).
       h += '<div class="metricas">' +
-        metrica(String(activas.length), activas.length === 1 ? "Obra activa" : "Obras activas", "metrica--azul") +
-        metrica(duracion(d.horas.mes), "Horas este mes", "") +
-        metrica(duracion(d.horas.anio), "Horas este año", "") +
-        (din ? metrica(eur(din.ganado_anio), "Ganado este año · " + etiquetaIva(), "metrica--verde") +
-               metrica(eur(din.pendiente), "Pendiente de pagarle · con IVA", din.pendiente > 0 ? "metrica--rojo" : "metrica--verde") : "") +
-        (d.citas ? metrica(String(d.citas.mes), "Citas este mes", "") : "") +
+        metricaBoton(String(activas.length), activas.length === 1 ? "Obra activa" : "Obras activas", "metrica--azul", "fp-m-obras") +
+        metricaBoton(duracion(d.horas.mes), "Horas este mes", "", "fp-m-horas-mes") +
+        metricaBoton(duracion(d.horas.anio), "Horas este año", "", "fp-m-horas-anio") +
+        (din ? metricaBoton(eur(din.ganado_anio), "Ganado este año · " + etiquetaIva(), "metrica--verde", "fp-m-ganado") +
+               metricaBoton(eur(din.pendiente), "Pendiente de pagarle · con IVA",
+                            din.pendiente > 0 ? "metrica--rojo" : "metrica--verde", "fp-m-pendiente") : "") +
+        (d.citas ? metricaBoton(String(d.citas.mes), "Citas este mes", "", "fp-m-citas") : "") +
         "</div>";
 
       // Gráfico de horas de los últimos 12 meses.
@@ -4540,7 +4542,83 @@ function verFichaProfesional() {
       $$("[data-ir-obra]").forEach(function (tr) {
         tr.addEventListener("click", function () { abrirFichaObra(tr.dataset.irObra); });
       });
+      ["obras", "horas-mes", "horas-anio", "ganado", "pendiente", "citas"].forEach(function (cual) {
+        var b = $("#fp-m-" + cual);
+        if (b) b.addEventListener("click", function () { detalleProfesional(cual, d, activas, res[1]); });
+      });
     }).catch(fichaFallida("profesionales", "No se pudo abrir el profesional."));
+}
+
+// Lo que hay detrás de cada caja de la ficha del profesional: las obras
+// activas, los partes del mes o del año, la mano de obra del año, lo que se
+// le debe y las citas del mes. Las obras se abren desde aquí.
+function detalleProfesional(cual, d, activas, estados) {
+  var p = d.profesional, din = d.dinero, hoy = isoDia(new Date());
+  var titulo = "", cuerpo = "", pie = "";
+  function obraDe(x) {
+    return x.obra_id && puedeVer("obras") ? enlaceFicha("ficha_obra", x.obra_id, esc(x.obra || "Obra"))
+         : esc(x.obra || "");
+  }
+  function tabla(filas, fila, total) {
+    return '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' + filas.map(fila).join("") +
+      (total !== undefined ? '<tr><td><b>Total</b></td><td style="text-align:right;white-space:nowrap"><b>' +
+        total + "</b></td></tr>" : "") + "</tbody></table></div>";
+  }
+  function linea(texto, sub, valor) {
+    return "<tr><td><b>" + texto + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
+           sub.filter(Boolean).join(" · ") + "</div></td>" +
+           '<td style="text-align:right;white-space:nowrap"><b>' + valor + "</b></td></tr>";
+  }
+  function vacio(t) { return '<div class="vacia">' + t + "</div>"; }
+
+  if (cual === "obras") {
+    titulo = "Obras activas de " + p.nombre;
+    cuerpo = activas.length ? tabla(activas, function (o) {
+      return linea(puedeVer("obras") ? enlaceFicha("ficha_obra", o.id, esc(o.titulo)) : esc(o.titulo),
+        [esc(veClientes() ? o.cliente : ""), esc(o.ciudad), esc(o.rol),
+         o.ultimo ? "último parte " + esc(fecha(o.ultimo)) : ""],
+        '<span class="tag ' + claseEstadoObra(o.estado, estados) + '">' + esc(o.estado) + "</span> " +
+        esc(duracion(o.segundos)));
+    }) : vacio("Ahora mismo no está en ninguna obra activa.");
+  } else if (cual === "horas-mes" || cual === "horas-anio") {
+    var delMes = cual === "horas-mes", mes = hoy.slice(0, 7);
+    var partes = (d.partes_anio || []).filter(function (t) { return !delMes || String(t.fecha).indexOf(mes) === 0; });
+    titulo = "Partes de horas " + (delMes ? "de este mes" : "de " + hoy.slice(0, 4)) + " · " + p.nombre;
+    cuerpo = partes.length ? tabla(partes, function (t) {
+      return linea(esc(t.concepto || "Parte de horas"), [esc(fecha(t.fecha)), obraDe(t)], esc(duracion(t.segundos)));
+    }, esc(duracion(delMes ? d.horas.mes : d.horas.anio))) : vacio("Sin partes de horas en este periodo.");
+    if (puedeVer("tiempos")) pie = '<a class="btn btn--fant" href="#tiempos" id="dp-ir">Ver en Partes</a>';
+  } else if (cual === "ganado" && din) {
+    var gan = din.ganado_detalle || [];
+    titulo = "Ganado en " + hoy.slice(0, 4) + " · " + etiquetaIva() + " · " + p.nombre;
+    cuerpo = gan.length ? tabla(gan, function (g) {
+      return linea(esc(g.concepto), [esc(fecha(g.fecha)), obraDe(g),
+        g.pagado ? '<span class="tag tag--verde">Pagado</span>' : '<span class="tag tag--amber">Sin pagar</span>'],
+        eur(g.importe));
+    }, eur(din.ganado_anio)) : vacio("No tiene mano de obra apuntada este año.");
+    if (puedeVer("costes")) pie = '<a class="btn btn--fant" href="#costes?mano=1&mes=' + hoy.slice(0, 4) + '" id="dp-ir">Ver en Gastos</a>';
+  } else if (cual === "pendiente" && din) {
+    var pen = din.pendiente_detalle || [];
+    titulo = "Pendiente de pagar a " + p.nombre + " · con IVA";
+    cuerpo = pen.length ? tabla(pen, function (g) {
+      var cat = String(g.categoria || "");
+      return linea(esc(g.concepto), [esc(fecha(g.fecha)), obraDe(g),
+        esc(cat.charAt(0).toUpperCase() + cat.slice(1))], eur(g.importe));
+    }, eur(din.pendiente)) : vacio("No se le debe nada.");
+    if (puedeVer("costes")) pie = '<a class="btn btn--fant" href="#costes?pagado=0" id="dp-ir">Ver en Gastos</a>';
+  } else if (cual === "citas" && d.citas) {
+    titulo = "Citas de este mes · " + p.nombre;
+    cuerpo = citasFicha(d.citas.mes_lista || [], true);
+    if (puedeVer("agenda")) pie = '<a class="btn btn--fant" href="#agenda" id="dp-ir">Ver en Agenda</a>';
+  } else {
+    return;
+  }
+
+  modal(titulo, cuerpo, pie + '<button class="btn btn--amber" id="dp-cerrar">Cerrar</button>', true);
+  $("#dp-cerrar").addEventListener("click", cerrarModal);
+  if ($("#dp-ir")) $("#dp-ir").addEventListener("click", cerrarModal);
+  activarEnlacesFicha($("#modal"));
+  $$("#modal [data-ficha]").forEach(function (a) { a.addEventListener("click", cerrarModal); });
 }
 
 /* ── Notas ────────────────────────────────────────────────────────────── */

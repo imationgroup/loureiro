@@ -294,6 +294,17 @@ def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
             "pendiente": round(db.escalar(f"SELECT SUM({CON_IVA}) FROM costes WHERE profesional_id = ? AND pagado = 0",
                                           (id_,)) or 0, 2),
         }
+        # El detalle de cada caja, para abrirlo al pincharla: los mismos
+        # apuntes con los que se suman las cifras de arriba.
+        obra_de = "(SELECT titulo FROM obras WHERE id = costes.obra_id) AS obra"
+        res["dinero"]["ganado_detalle"] = db.filas(f"""
+            SELECT id, fecha, concepto, categoria, obra_id, {obra_de}, ROUND({i}, 2) AS importe, pagado
+            FROM costes WHERE profesional_id = ? AND {MANO_DE_OBRA} AND fecha >= ?
+            ORDER BY fecha DESC, id DESC""", (id_, f"{hoy.year}-01-01"))
+        res["dinero"]["pendiente_detalle"] = db.filas(f"""
+            SELECT id, fecha, concepto, categoria, obra_id, {obra_de}, {CON_IVA} AS importe
+            FROM costes WHERE profesional_id = ? AND pagado = 0
+            ORDER BY fecha, id""", (id_,))
 
     # Sus obras: asignado, con horas o con gastos a su nombre. Las activas primero.
     obras = db.filas(f"""
@@ -336,6 +347,12 @@ def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
                                   WHERE {de_profesional('x')} AND {NO_CANCELADA}
                                     AND substr(x.inicio, 1, 7) = ? AND {fc}""",
                               (id_, hoy.strftime("%Y-%m"), *pc)) or 0,
+            "mes_lista": db.filas(f"""
+                SELECT x.id, x.titulo, x.tipo, x.inicio, x.fin, x.estado, o.titulo AS obra
+                FROM citas x LEFT JOIN obras o ON o.id = x.obra_id
+                WHERE {de_profesional('x')} AND {NO_CANCELADA}
+                  AND substr(x.inicio, 1, 7) = ? AND {fc}
+                ORDER BY x.inicio""", (id_, hoy.strftime("%Y-%m"), *pc)),
         }
 
     res["partes"] = db.filas(f"""
@@ -343,6 +360,12 @@ def resumen_profesional(id_: int, u: dict = Depends(sesion_actual)):
         FROM tiempos t LEFT JOIN obras o ON o.id = t.obra_id
         WHERE t.profesional_id = ? AND {t_obra}
         ORDER BY t.fecha DESC, t.id DESC LIMIT 8""", (id_, *po))
+    # Los partes del año, para el detalle de «Horas este mes» y «este año».
+    res["partes_anio"] = db.filas(f"""
+        SELECT t.id, t.fecha, t.concepto, t.segundos, t.obra_id, o.titulo AS obra
+        FROM tiempos t LEFT JOIN obras o ON o.id = t.obra_id
+        WHERE t.profesional_id = ? AND {t_obra} AND t.fecha >= ?
+        ORDER BY t.fecha DESC, t.id DESC""", (id_, *po, f"{hoy.year}-01-01"))
     return res
 
 
