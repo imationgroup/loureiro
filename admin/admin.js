@@ -701,8 +701,12 @@ var MODULOS = {
         fn: function (f) { presupuestoDeSolicitud(f); } }
     ],
     campos: [
-      { c: "nombre", t: "Nombre", req: true, tipo: "cliente", de: "clientes",
-        ayuda: "Elige un cliente de la lista o escribe un nombre nuevo: se le abre ficha al guardar" },
+      // El cliente se elige de la lista, no se escribe: con texto libre se
+      // abría ficha a lo que se tecleara (salió un cliente «foco tornillo
+      // audika pontevedra»). Si es alguien nuevo, se da de alta antes en
+      // Clientes. El nombre de la solicitud lo pone el servidor con el suyo.
+      { c: "cliente_id", t: "Cliente", req: true, tipo: "ref", de: "clientes",
+        ayuda: "Elige el cliente de la lista. Si todavía no está, dalo de alta primero en Clientes." },
       { c: "email", t: "Email", tipo: "email", mitad: true },
       { c: "telefono", t: "Teléfono", mitad: true },
       { c: "servicio", t: "Servicio", mitad: true },
@@ -2241,12 +2245,16 @@ function abrirFormulario(clave, registro, inicial) {
     // los huecos y lo que se puso solo con el cliente anterior: un teléfono
     // escrito a mano no se pisa.
     var inpCli = $("#f-form [data-cliente]"), pegado = {};
-    if (inpCli) inpCli.addEventListener("change", function () {
+    // En la solicitud el cliente es un desplegable: se traen igual sus datos.
+    var selCliSol = m.recurso === "solicitudes" ? $("#c-cliente_id") : null;
+    var origenCli = inpCli || selCliSol;
+    if (origenCli) origenCli.addEventListener("change", function () {
       // Si el nombre pasa a ser el de otra persona —o el de nadie, porque se
       // está fichando a alguien nuevo—, lo que se trajo del cliente anterior
       // se borra. Dejarlo puesto acabaría dando de alta a un cliente nuevo
       // con el correo y el teléfono de otro.
-      var cli = clientePorNombre(inpCli.dataset.cliente, inpCli.value);
+      var cli = inpCli ? clientePorNombre(inpCli.dataset.cliente, inpCli.value)
+        : (cache.clientes || []).filter(function (o) { return String(o.id) === selCliSol.value; })[0] || null;
       var traido = false;
       ["email", "telefono"].forEach(function (c) {
         var el = $("#c-" + c);

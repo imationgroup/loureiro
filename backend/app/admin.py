@@ -488,10 +488,24 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     existente = _fila_visible(t, u, id_)
     _gasto_intocable(t, u)
     d = t.limpiar(datos)
+    # Un campo vaciado en el formulario llega como null. En las columnas NOT
+    # NULL con valor por defecto (el email y el mensaje de una solicitud
+    # apuntada en el panel) eso reventaba el UPDATE: se guarda el defecto.
+    for col, porDefecto in t.defectos.items():
+        if col in d and d[col] is None:
+            d[col] = porDefecto
     # Quien no ve clientes no puede cambiar el de una fila: tampoco quitarlo
     # sin querer al guardar un formulario donde ese campo no le sale.
     if not ve_clientes(u):
         d.pop("cliente_id", None)
+    # La solicitud lleva el nombre de su cliente, que se elige de la lista.
+    if t.nombre == "solicitudes" and "cliente_id" in d:
+        if d["cliente_id"] in (None, ""):
+            raise HTTPException(422, "Elige el cliente de la lista. Si es nuevo, dalo de alta antes en Clientes.")
+        cli = db.fila("SELECT * FROM clientes WHERE id = ?", (d["cliente_id"],))
+        if not cli:
+            raise HTTPException(422, "Ese cliente no existe.")
+        d["nombre"] = _nombre_cliente(cli)
     if t.responsable:
         fijar_responsable(u, datos, d, creando=False)
     pros_cita = None
@@ -1139,24 +1153,29 @@ def alta_solicitud(datos: dict[str, Any], u: dict = Depends(sesion_actual)):
     genérico, al que se le pasa el trabajo de guardar.
     """
     exigir(u, "solicitudes")
+    # Desde el 2026-12-15 el cliente se elige de la lista y tiene que existir:
+    # con texto libre se abría ficha a lo que se escribiera (salió un cliente
+    # «foco tornillo audika pontevedra»). Si es nuevo, se da de alta antes.
     elegido = datos.get("cliente_id")
-    if elegido not in (None, ""):
-        # El desplegable solo ofrece clientes que esta persona ve, pero lo que
-        # llega es un número cualquiera: si apunta a una ficha que no existe,
-        # la solicitud se quedaría colgada de la nada y la lista enseñaría un
-        # "#412" que no se puede abrir.
-        try:
-            elegido = int(elegido)
-        except (TypeError, ValueError):
-            raise HTTPException(422, "Cliente no válido.")
-        _fila_visible(TABLAS["clientes"], u, elegido)
-        datos["cliente_id"] = elegido
-    fila = crear("solicitudes", datos, u)
-    if fila.get("cliente_id"):
-        return fila
-    _enlazar_con_cliente(fila, u, origen="una solicitud apuntada en el panel",
-                         por_nombre=True, atender=False)
-    return db.fila("SELECT * FROM solicitudes WHERE id = ?", (fila["id"],))
+    if elegido in (None, ""):
+        raise HTTPException(422, "Elige el cliente de la lista. Si es nuevo, dalo de alta antes en Clientes.")
+    # El desplegable solo ofrece clientes que esta persona ve, pero lo que
+    # llega es un número cualquiera: si apunta a una ficha que no existe,
+    # la solicitud se quedaría colgada de la nada y la lista enseñaría un
+    # "#412" que no se puede abrir.
+    try:
+        elegido = int(elegido)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Cliente no válido.")
+    cliente = _fila_visible(TABLAS["clientes"], u, elegido)
+    datos["cliente_id"] = elegido
+    datos["nombre"] = _nombre_cliente(cliente)
+    return crear("solicitudes", datos, u)
+
+
+def _nombre_cliente(c: dict) -> str:
+    """Nombre y apellidos de una ficha, como los enseña el panel."""
+    return " ".join(str(c.get(k) or "").strip() for k in ("nombre", "apellidos")).strip()
 
 
 # ═══ Asignación de profesionales a obras ════════════════════════════════

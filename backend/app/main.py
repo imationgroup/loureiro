@@ -106,10 +106,18 @@ def _error_no_previsto(request: Request, exc: Exception):
     menos se ve el motivo.
     """
     log.exception("error no previsto en %s %s", request.method, request.url.path)
+    # Starlette atiende este manejador en ServerErrorMiddleware, que va por
+    # fuera del de CORS: la respuesta salía sin cabeceras CORS y el navegador
+    # seguía diciendo "Failed to fetch". Se ponen aquí a mano.
+    cabeceras = {}
+    origen = request.headers.get("origin")
+    if origen and origen in ALLOWED_ORIGINS:
+        cabeceras = {"Access-Control-Allow-Origin": origen, "Vary": "Origin"}
     return JSONResponse(
         status_code=500,
         content={"detail": f"Error del servidor: {type(exc).__name__}. "
                            "Revisa que los campos obligatorios estén completos."},
+        headers=cabeceras,
     )
 
 
