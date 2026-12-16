@@ -87,6 +87,63 @@ def validar_cita(nuevo: dict, existente: dict | None = None) -> None:
         nuevo["motivo_cancelacion"] = None
 
 
+# ── La cita de una obra ─────────────────────────────────────────────────────
+
+def _hora_obra(valor) -> str | None:
+    """La fecha de una obra en el formato de las citas. Una obra con solo el
+    día (las de antes) empieza a las 8:00."""
+    s = str(valor or "").strip().replace(" ", "T")
+    if len(s) == 10:
+        s += "T08:00"
+    s = s[:16]
+    try:
+        datetime.strptime(s, FORMATO)
+    except ValueError:
+        return None
+    return s
+
+
+def cita_de_obra(obra_id: int) -> None:
+    """Toda obra con fecha de inicio tiene su entrada en la agenda (pedido el
+    2026-12-16). Se crea al guardar la obra y, después, sigue a la obra: si
+    cambian sus fechas, su título o su cliente, la cita también. La obra
+    guarda cuál es (obras.cita_id) para no duplicarla. Si la cita se borra a
+    mano, el siguiente guardado de la obra la vuelve a poner.
+
+    La cita es de un día: si la obra dura más, la cita marca el comienzo (una
+    hora) y el fin previsto va en sus notas.
+    """
+    o = db.fila("""SELECT id, titulo, cliente_id, fecha_inicio, fecha_fin_prevista,
+                          usuario_id, cita_id FROM obras WHERE id = ?""", (obra_id,))
+    if not o:
+        return
+    inicio = _hora_obra(o["fecha_inicio"])
+    if not inicio:
+        return
+    fin, notas = None, None
+    fin_prev = _hora_obra(o["fecha_fin_prevista"])
+    if fin_prev and fin_prev > inicio:
+        if fin_prev[:10] == inicio[:10]:
+            fin = fin_prev
+        else:
+            notas = "Fin previsto de la obra: " + datetime.strptime(fin_prev, FORMATO).strftime("%d/%m/%Y")
+    titulo = f"Obra: {o['titulo'] or ''}".strip()
+    ya = o["cita_id"] and db.fila("SELECT id FROM citas WHERE id = ?", (o["cita_id"],))
+    if ya:
+        with db.tx() as con:
+            con.execute("""UPDATE citas SET titulo = ?, inicio = ?, fin = ?, cliente_id = ?, notas = ?
+                           WHERE id = ?""", (titulo, inicio, fin, o["cliente_id"], notas, ya["id"]))
+        return
+    nueva = {}
+    completar_estado_cita(nueva, None)
+    with db.tx() as con:
+        cur = con.execute(
+            """INSERT INTO citas (titulo, tipo, inicio, fin, cliente_id, obra_id, estado, notas, usuario_id)
+               VALUES (?, 'obra', ?, ?, ?, ?, ?, ?, ?)""",
+            (titulo, inicio, fin, o["cliente_id"], o["id"], nueva["estado"], notas, o["usuario_id"]))
+        con.execute("UPDATE obras SET cita_id = ? WHERE id = ?", (cur.lastrowid, o["id"]))
+
+
 # ── Consulta de citas ───────────────────────────────────────────────────────
 
 def _lugar(*partes) -> str:

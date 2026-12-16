@@ -967,6 +967,9 @@ MIGRACIONES = [
     # Un parte de horas va a una obra o a una visita (tiempos.completar_parte).
     ("tiempos", "motivo", "TEXT"),
     ("tiempos", "visita_id", "INTEGER REFERENCES visitas(id) ON DELETE SET NULL"),
+    # La cita de agenda que se crea sola con la obra (agenda.cita_de_obra):
+    # con ella se mueve al cambiar las fechas, sin duplicarla.
+    ("obras", "cita_id", "INTEGER REFERENCES citas(id) ON DELETE SET NULL"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la

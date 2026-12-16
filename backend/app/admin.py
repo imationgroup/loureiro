@@ -26,7 +26,7 @@ from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_irpf_activo, fi
                   irpf_activo, irpf_pct, linea, presupuestos_con_iva, venta)
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
-                     lista_profesionales, profesionales_de, validar_cita)
+                     cita_de_obra, lista_profesionales, profesionales_de, validar_cita)
 from .documentos import total_obra_con_iva, totales
 from .listas import (completar_cliente, completar_solicitud, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
@@ -465,6 +465,7 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     if t.nombre == "obras":
         _presupuesto_a_la_obra(nuevo, d)
         al_guardar_obra(nuevo)
+        cita_de_obra(nuevo)
     if t.nombre == "visitas":
         db.solicitud_atendida(d.get("solicitud_id"))
     if avisar_a:
@@ -565,6 +566,7 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     if t.nombre == "obras":
         _presupuesto_a_la_obra(id_, d)
         al_guardar_obra(id_)
+        cita_de_obra(id_)
     if avisar_a:
         avisar_cita(id_, avisar_a, u["id"])
     return _con_extra(t, u, db.fila(f"SELECT * FROM {t.nombre} WHERE id = ?", (id_,)))
@@ -585,6 +587,10 @@ def borrar(recurso: str, id_: int, u: dict = Depends(sesion_actual)):
         if dest:
             aviso_borrada = (cita_formateada(id_), dest)
     with db.tx() as con:
+        # La cita que se creó sola con la obra se va con ella (agenda.cita_de_obra).
+        if t.nombre == "obras" and fila.get("cita_id"):
+            con.execute("DELETE FROM tareas WHERE cita_id = ?", (fila["cita_id"],))
+            con.execute("DELETE FROM citas WHERE id = ?", (fila["cita_id"],))
         if t.nombre == "citas":
             con.execute("DELETE FROM tareas WHERE cita_id = ?", (id_,))
             if aviso_borrada and aviso_borrada[0]:

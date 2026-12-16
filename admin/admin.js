@@ -922,7 +922,8 @@ var MODULOS = {
       { c: "ayuntamiento", t: "Ayuntamiento", tipo: "ciudad", mitad: true },
       { c: "ciudad", t: "Población", tipo: "ciudad", mitad: true },
       // Con hora (pedido el 2026-12-03). Las que solo tenían día se abren a las 00:00.
-      { c: "fecha_inicio", t: "Inicio", tipo: "fechahora", mitad: true },
+      { c: "fecha_inicio", t: "Inicio", tipo: "fechahora", mitad: true,
+        ayuda: "Con fecha de inicio, la obra se apunta sola en la agenda y se mueve con ella." },
       { c: "fecha_fin_prevista", t: "Fin previsto", tipo: "fechahora", mitad: true },
       { c: "fecha_fin_real", t: "Fin real", tipo: "fechahora", mitad: true },
       { c: "notas", t: "Notas", tipo: "area" }
