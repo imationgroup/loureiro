@@ -147,6 +147,12 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         JOIN solicitudes s ON s.id = COALESCE(p.solicitud_id, v.solicitud_id)
         WHERE p.id = COALESCE(?, (SELECT id FROM presupuestos WHERE obra_id = ? ORDER BY id LIMIT 1))""",
         (o.get("presupuesto_id"), id_))
+    # Las notas internas del presupuesto (traen las de la solicitud y se
+    # completan allí): si las hay, son las que se enseñan en la obra.
+    res["notas_internas"] = db.escalar("""
+        SELECT notas_internas FROM presupuestos
+        WHERE id = COALESCE(?, (SELECT id FROM presupuestos WHERE obra_id = ? ORDER BY id LIMIT 1))""",
+        (o.get("presupuesto_id"), id_), None)
 
     # ── Horas y equipo ──
     # Los asignados y cualquiera que haya echado horas o tenga gastos aquí,

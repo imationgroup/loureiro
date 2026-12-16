@@ -4412,7 +4412,12 @@ function verFichaObra() {
       h += "</div>";
 
       // Lo que se apuntó en la solicitud de la que sale la obra.
-      if (notasDeSolicitud(d.solicitud)) {
+      // Las notas internas del presupuesto si las hay; si no, las de la solicitud.
+      if (String(d.notas_internas || "").trim()) {
+        h += '<div class="tarjeta fc-bloque"><h3>Notas internas del presupuesto</h3>' +
+          '<div style="white-space:pre-wrap;color:var(--muted);font-size:.88rem;line-height:1.5">' +
+          esc(d.notas_internas) + "</div></div>";
+      } else if (notasDeSolicitud(d.solicitud)) {
         h += '<div class="tarjeta fc-bloque">' + notasDeSolicitud(d.solicitud)
           .replace("Solo para ti: no salen en el PDF. ", "") + "</div>";
       }
@@ -5128,9 +5133,16 @@ function clienteDeSolicitud(s) {
     return r.cliente.id;
   });
 }
-// Las notas de la solicitud, de solo lectura, en el presupuesto y en la obra.
-// No se copian: así no acaban en el PDF que se manda al cliente, y lo que se
-// corrija en la solicitud se ve corregido en todas partes.
+// Las notas de la solicitud, de solo lectura, en la ficha de la obra cuando su
+// presupuesto no tiene notas internas. En el presupuesto van a «Notas
+// internas», que no salen en el PDF.
+// Lo apuntado en una solicitud, en texto: sus notas y el mensaje que trajo.
+function textoDeSolicitud(s) {
+  if (!s) return "";
+  return [String(s.notas || "").trim(),
+          String(s.mensaje || "").trim() ? "Mensaje: " + String(s.mensaje).trim() : ""]
+    .filter(Boolean).join("\n\n");
+}
 function notasDeSolicitud(s) {
   if (!s) return "";
   var partes = [];
@@ -6854,8 +6866,7 @@ function editarDocumento(tipo, id, inicial) {
           '<div class="campo"><label for="d-sol">Solicitud</label><select id="d-sol">' +
             opcionesSolicitud(doc.solicitud_id, doc.cliente_id) + "</select>" +
             '<small style="color:var(--muted-2);font-size:.79rem">Sale de una visita o, si no hizo falta ir, ' +
-            "directamente de la solicitud: elige al menos una de las dos.</small></div>" +
-          '<div id="d-notas-sol"></div>'
+            "directamente de la solicitud: elige al menos una de las dos.</small></div>"
         : '<div class="rejilla-2">' +
             '<div class="campo"><label for="d-cliente">Cliente</label><select id="d-cliente">' +
               opciones("clientes", doc.cliente_id) + "</select></div>" +
@@ -6891,7 +6902,16 @@ function editarDocumento(tipo, id, inicial) {
       '<button class="btn btn--fant btn--sm" id="d-add" style="margin-top:10px">' +
         svg(ico.mas) + "Añadir línea</button>" +
       '<div class="totales" id="d-totales"></div>' +
-      '<div class="campo" style="margin-top:16px"><label for="d-notas">Notas</label><textarea id="d-notas">' +
+      // Notas solo para la empresa, antes de las que salen en el PDF. Vienen
+      // con lo que se apuntó en la solicitud y se pueden completar.
+      (deVisita
+        ? '<div class="campo" style="margin-top:16px"><label for="d-notas-int">Notas internas</label>' +
+          '<textarea id="d-notas-int">' + esc(doc.notas_internas) + "</textarea>" +
+          '<small style="color:var(--muted-2);font-size:.79rem">Solo para ti: no salen en el PDF. ' +
+          "Traen lo que se apuntó en la solicitud.</small></div>"
+        : "") +
+      '<div class="campo" style="margin-top:16px"><label for="d-notas">Notas' +
+        (deVisita ? " (salen en el PDF)" : "") + '</label><textarea id="d-notas">' +
         esc(doc.notas) + "</textarea></div>";
 
     modal(id ? "Editar " + NOMBRE_DOC[tipo].uno + (tipo === "presupuestos" && doc.numero ? " " + doc.numero : "")
@@ -7083,9 +7103,12 @@ function editarDocumento(tipo, id, inicial) {
       }
     });
 
-    // Las notas de la solicitud elegida (o de la de la visita), a la vista.
-    function pintarNotasSol() {
-      var caja = $("#d-notas-sol");
+    // Las notas internas se rellenan con las de la solicitud elegida (o la de
+    // la visita). Solo si están vacías o siguen siendo lo que se puso solo:
+    // lo que se haya escrito a mano no se pisa al cambiar de solicitud.
+    var notasPuestas = null;
+    function rellenarNotasInt() {
+      var caja = $("#d-notas-int");
       if (!caja) return;
       var sid = $("#d-sol") && $("#d-sol").value;
       if (!sid && $("#d-visita") && $("#d-visita").value) {
@@ -7093,12 +7116,16 @@ function editarDocumento(tipo, id, inicial) {
         sid = vi && vi.solicitud_id;
       }
       var so = sid && (cache.solicitudes || []).filter(function (o) { return String(o.id) === String(sid); })[0];
-      caja.innerHTML = notasDeSolicitud(so);
+      var texto = textoDeSolicitud(so);
+      if (caja.value.trim() && caja.value !== notasPuestas) return;
+      if (!texto && notasPuestas === null) return;
+      caja.value = texto;
+      notasPuestas = texto;
     }
     ["#d-sol", "#d-visita", "#d-cliente"].forEach(function (s) {
-      if ($(s)) $(s).addEventListener("change", pintarNotasSol);
+      if ($(s)) $(s).addEventListener("change", rellenarNotasInt);
     });
-    pintarNotasSol();
+    rellenarNotasInt();
 
     $("#d-add").addEventListener("click", function () {
       lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: 21, pvp: 0 });
@@ -7127,6 +7154,7 @@ function editarDocumento(tipo, id, inicial) {
         estado: $("#d-estado").value,
         notas: $("#d-notas").value.trim() || null
       };
+      if ($("#d-notas-int")) cabecera.notas_internas = $("#d-notas-int").value.trim() || null;
       if ($("#d-final")) {
         cabecera.cliente_final_id = $("#d-final").value ? Number($("#d-final").value) : null;
         if (cabecera.cliente_final_id === cabecera.cliente_id) cabecera.cliente_final_id = null;

@@ -33,7 +33,7 @@ DOCUMENTOS = {
         # contable y legal. cliente_final_id: la casa donde se trabaja, de la
         # que sale la dirección (vacío = la del cliente).
         "campos": ["numero", "cliente_id", "cliente_final_id", "obra_id", "visita_id", "solicitud_id", "fecha", "validez",
-                   "estado", "notas", "motivo_cancelacion", "cancelado_el"],
+                   "estado", "notas", "notas_internas", "motivo_cancelacion", "cancelado_el"],
     },
     "facturas": {
         "tabla": "facturas", "lineas": "factura_lineas",
@@ -461,6 +461,29 @@ def crear(tipo: str, doc: Documento, u: dict = Depends(sesion_actual)):
     return _ver(tipo, nuevo)
 
 
+def _solo_notas_internas(existente: dict, cab: dict, lineas, id_: int) -> bool:
+    """¿Lo que se guarda de un presupuesto es lo mismo que había, salvo las
+    notas internas (y el responsable, que tampoco sale en el PDF)?"""
+    def igual(a, b):
+        if a in (None, "") and b in (None, ""):
+            return True
+        try:
+            return abs(float(a) - float(b)) < 0.005
+        except (TypeError, ValueError):
+            return str(a).strip() == str(b).strip()
+    for k, v in cab.items():
+        if k not in ("notas_internas", "usuario_id") and not igual(v, existente.get(k)):
+            return False
+    antes = db.filas("SELECT concepto, cantidad, unidad, precio, iva FROM presupuesto_lineas "
+                     "WHERE presupuesto_id = ? ORDER BY orden, id", (id_,))
+    if len(antes) != len(lineas):
+        return False
+    for a, l in zip(antes, lineas):
+        if not all(igual(getattr(l, k), a[k]) for k in ("concepto", "cantidad", "unidad", "precio", "iva")):
+            return False
+    return True
+
+
 @router.put("/documentos/{tipo}/{id_}")
 def actualizar(tipo: str, id_: int, doc: Documento, u: dict = Depends(sesion_actual)):
     d = _doc(tipo)
@@ -478,6 +501,10 @@ def actualizar(tipo: str, id_: int, doc: Documento, u: dict = Depends(sesion_act
     # Salvo que lo que se esté haciendo sea cancelarlo, que es una decisión
     # aparte y no se le lleva la contraria.
     firmado = tipo == "presupuestos" and bool(existente.get("firmado_el"))
+    # Las notas internas no las ve el cliente: retocar solo eso no cambia lo
+    # que firmó, y no tiene por qué tirar la firma.
+    if firmado and _solo_notas_internas(existente, cab, doc.lineas, id_):
+        firmado = False
     if firmado and cab.get("estado") != "cancelado":
         cab["estado"] = "borrador"
     _cancelacion(tipo, cab, existente)

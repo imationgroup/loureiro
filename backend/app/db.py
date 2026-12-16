@@ -973,6 +973,9 @@ MIGRACIONES = [
     # La solicitud, como la visita: cliente (a quien se factura) y cliente
     # final (la casa donde se trabaja).
     ("solicitudes", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
+    # Notas del presupuesto que son solo para la empresa: no salen en el PDF.
+    # Se rellenan con las de la solicitud (ver admin.js, editarDocumento).
+    ("presupuestos", "notas_internas", "TEXT"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
