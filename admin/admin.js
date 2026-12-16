@@ -961,8 +961,11 @@ var MODULOS = {
     // Desplegable encima de la tabla para ver los gastos de una sola obra.
     filtro: { c: "obra_id", de: "obras", todos: "Todas las obras", vacio: "Sin obra",
               cliente: "clientes" },
-    // Y por estado y por categoría: los de sus listas editables.
+    // Y por profesional (solo el administrador: un miembro ya ve solo los
+    // suyos), por estado y por categoría: los de sus listas editables.
     filtroPor: [
+      { c: "profesional_id", de: "profesionales", todos: "Todos los profesionales", vacio: "Sin profesional",
+        param: "profesional", soloAdmin: true },
       { c: "estado", de: "listas/gasto-estados", campo: "nombre", todos: "Todos los estados", param: "estado" },
       { c: "categoria", de: "listas/gasto-categorias", campo: "nombre", todos: "Todas las categorías",
         param: "categoria" }
