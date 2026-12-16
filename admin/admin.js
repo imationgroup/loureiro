@@ -5227,6 +5227,18 @@ function nuevaObra() {
       obraDePresupuesto);
   }).catch(error);
 }
+// Un presupuesto que acaba de pasar a aceptado abre el formulario de su obra
+// (pedido el 2026-12-16), salvo que ya tenga una. Solo al pasar: volver a
+// guardar uno que ya estaba aceptado no la vuelve a ofrecer.
+function obraSiAceptado(antes, p) {
+  if (!p || p.estado !== "aceptado" || antes === "aceptado" || p.obra_id || !puedeVer("obras")) return;
+  cargarRef("obras").then(function (obras) {
+    var ya = (obras || []).some(function (o) { return String(o.presupuesto_id) === String(p.id); });
+    if (ya) return;
+    avisar("Presupuesto aceptado: ahora crea su obra");
+    obraDePresupuesto(p);
+  }).catch(error);
+}
 function obraDePresupuesto(p) {
   abrirFormulario("obras", null, { presupuesto_id: p.id, cliente_id: p.cliente_id || null,
                                    importe_venta: p.base });
@@ -6008,7 +6020,11 @@ function verDocumentos(clave) {
             b.disabled = true;
             api("/api/admin/documentos/" + tipo + "/" + b.dataset.aceptar + "/estado",
                 { metodo: "POST", datos: { estado: "aceptado" } })
-              .then(function () { avisar("Presupuesto aceptado"); ir(clave); })
+              .then(function () {
+                avisar("Presupuesto aceptado"); ir(clave);
+                return api("/api/admin/documentos/" + tipo + "/" + b.dataset.aceptar)
+                  .then(function (p) { obraSiAceptado(null, p); });
+              })
               .catch(function (e) { b.disabled = false; avisar(e.message, "err"); });
           });
         });
@@ -6691,6 +6707,7 @@ function editarDocumento(tipo, id, inicial) {
       fecha: new Date().toISOString().slice(0, 10),
       usuario_id: YO && YO.id      // lo que se crea es de quien lo crea
     }, inicial || {});
+    var estadoAntes = doc.estado;   // para saber si al guardar pasa a aceptado
     var lineas = (doc.lineas || []).map(function (l) {
       return {
         concepto: l.concepto, cantidad: l.cantidad, unidad: l.unidad,
@@ -7111,7 +7128,10 @@ function editarDocumento(tipo, id, inicial) {
       btn.disabled = true; btn.textContent = "Guardando…";
       api("/api/admin/documentos/" + tipo + (id ? "/" + id : ""),
           { metodo: id ? "PUT" : "POST", datos: { cabecera: cabecera, lineas: utiles } })
-        .then(function () { invalidar(); cerrarModal(); ir(VOLVER || tipo); })
+        .then(function (r) {
+          invalidar(); cerrarModal(); ir(VOLVER || tipo);
+          if (tipo === "presupuestos") obraSiAceptado(id ? estadoAntes : null, r);
+        })
         .catch(function (err) {
           var e = $("#d-err"); e.textContent = err.message; e.hidden = false;
           btn.disabled = false; btn.textContent = "Guardar";
