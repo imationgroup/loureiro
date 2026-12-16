@@ -4401,6 +4401,12 @@ function verFichaObra() {
       }
       h += "</div>";
 
+      // Lo que se apuntó en la solicitud de la que sale la obra.
+      if (notasDeSolicitud(d.solicitud)) {
+        h += '<div class="tarjeta fc-bloque">' + notasDeSolicitud(d.solicitud)
+          .replace("Solo para ti: no salen en el PDF. ", "") + "</div>";
+      }
+
       // Notas.
       if (d.notas && d.notas.length) {
         h += '<div class="tarjeta fc-bloque"><h3>Notas <a href="#notas?obra=' + id + '" id="fo-notas" class="fx-mas">Ver todas</a></h3>' +
@@ -5111,6 +5117,22 @@ function clienteDeSolicitud(s) {
                     : "Solicitud enlazada con el cliente " + nombreCliente(r.cliente));
     return r.cliente.id;
   });
+}
+// Las notas de la solicitud, de solo lectura, en el presupuesto y en la obra.
+// No se copian: así no acaban en el PDF que se manda al cliente, y lo que se
+// corrija en la solicitud se ve corregido en todas partes.
+function notasDeSolicitud(s) {
+  if (!s) return "";
+  var partes = [];
+  if (String(s.notas || "").trim()) partes.push(esc(s.notas));
+  if (String(s.mensaje || "").trim()) partes.push("<i>Mensaje:</i> " + esc(s.mensaje));
+  if (!partes.length) return "";
+  return '<div class="campo"><label>Notas de la solicitud</label>' +
+    '<div style="white-space:pre-wrap;padding:10px 12px;border:1px dashed var(--line-2);' +
+    'border-radius:8px;color:var(--muted);font-size:.88rem;line-height:1.5">' +
+    partes.join("<br><br>") + "</div>" +
+    '<small style="color:var(--muted-2);font-size:.79rem">Solo para ti: no salen en el PDF. ' +
+    "Se cambian en la solicitud.</small></div>";
 }
 function etiquetaSolicitud(s) {
   return fecha(s.creado) + " · " + (s.nombre || "") + (s.servicio ? " · " + s.servicio : "") +
@@ -6793,7 +6815,8 @@ function editarDocumento(tipo, id, inicial) {
           '<div class="campo"><label for="d-sol">Solicitud</label><select id="d-sol">' +
             opcionesSolicitud(doc.solicitud_id, doc.cliente_id) + "</select>" +
             '<small style="color:var(--muted-2);font-size:.79rem">Sale de una visita o, si no hizo falta ir, ' +
-            "directamente de la solicitud: elige al menos una de las dos.</small></div>"
+            "directamente de la solicitud: elige al menos una de las dos.</small></div>" +
+          '<div id="d-notas-sol"></div>'
         : '<div class="rejilla-2">' +
             '<div class="campo"><label for="d-cliente">Cliente</label><select id="d-cliente">' +
               opciones("clientes", doc.cliente_id) + "</select></div>" +
@@ -7020,6 +7043,23 @@ function editarDocumento(tipo, id, inicial) {
         filtrarPorCliente();
       }
     });
+
+    // Las notas de la solicitud elegida (o de la de la visita), a la vista.
+    function pintarNotasSol() {
+      var caja = $("#d-notas-sol");
+      if (!caja) return;
+      var sid = $("#d-sol") && $("#d-sol").value;
+      if (!sid && $("#d-visita") && $("#d-visita").value) {
+        var vi = (cache.visitas || []).filter(function (o) { return String(o.id) === $("#d-visita").value; })[0];
+        sid = vi && vi.solicitud_id;
+      }
+      var so = sid && (cache.solicitudes || []).filter(function (o) { return String(o.id) === String(sid); })[0];
+      caja.innerHTML = notasDeSolicitud(so);
+    }
+    ["#d-sol", "#d-visita", "#d-cliente"].forEach(function (s) {
+      if ($(s)) $(s).addEventListener("change", pintarNotasSol);
+    });
+    pintarNotasSol();
 
     $("#d-add").addEventListener("click", function () {
       lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: 21, pvp: 0 });

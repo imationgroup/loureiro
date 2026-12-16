@@ -137,6 +137,17 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
                                       (x["id"],))))
         res["presupuestos"] = pre
 
+    # Las notas de la solicitud de la que sale la obra (por su presupuesto,
+    # directo o a través de la visita). Solo se enseñan: no se copian, así
+    # que lo que se corrija en la solicitud se ve corregido aquí también.
+    res["solicitud"] = db.fila("""
+        SELECT s.id, s.creado, s.servicio, s.mensaje, s.notas
+        FROM presupuestos p
+        LEFT JOIN visitas v ON v.id = p.visita_id
+        JOIN solicitudes s ON s.id = COALESCE(p.solicitud_id, v.solicitud_id)
+        WHERE p.id = COALESCE(?, (SELECT id FROM presupuestos WHERE obra_id = ? ORDER BY id LIMIT 1))""",
+        (o.get("presupuesto_id"), id_))
+
     # ── Horas y equipo ──
     # Los asignados y cualquiera que haya echado horas o tenga gastos aquí,
     # aunque ya no esté asignado.
