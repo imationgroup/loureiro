@@ -5239,9 +5239,19 @@ function obraSiAceptado(antes, p) {
     obraDePresupuesto(p);
   }).catch(error);
 }
+// La obra se llama por defecto como su trabajo en Trabajos: el título de la
+// visita, si no el servicio de la solicitud, y si no «Presupuesto P-…». Va
+// escrito en el campo, así que se le puede añadir lo que haga falta.
 function obraDePresupuesto(p) {
-  abrirFormulario("obras", null, { presupuesto_id: p.id, cliente_id: p.cliente_id || null,
-                                   importe_venta: p.base });
+  var nada = function () { return []; };
+  Promise.all([cargarRef("visitas").catch(nada), cargarRef("solicitudes").catch(nada)]).then(function () {
+    var v = p.visita_id && (cache.visitas || []).filter(function (x) { return x.id === p.visita_id; })[0];
+    var sid = p.solicitud_id || (v && v.solicitud_id);
+    var s = sid && (cache.solicitudes || []).filter(function (x) { return x.id === sid; })[0];
+    var titulo = (v && v.titulo) || (s && s.servicio) || "Presupuesto " + (p.numero || p.id);
+    abrirFormulario("obras", null, { titulo: titulo, presupuesto_id: p.id, cliente_id: p.cliente_id || null,
+                                     importe_venta: p.base });
+  });
 }
 
 // 5 · Factura: de una obra. Si la obra tiene presupuesto, se traen sus líneas.
