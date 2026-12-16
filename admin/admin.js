@@ -5239,16 +5239,16 @@ function obraSiAceptado(antes, p) {
     obraDePresupuesto(p);
   }).catch(error);
 }
-// La obra se llama por defecto como su trabajo en Trabajos: el título de la
-// visita, si no el servicio de la solicitud, y si no «Presupuesto P-…». Va
-// escrito en el campo, así que se le puede añadir lo que haga falta.
+// La obra se llama por defecto como su presupuesto en los desplegables:
+// número · cliente · precio («P-2026-107 · Velvet International · 1.234,56 €»,
+// pedido el 2026-12-16). Va escrito en el campo, así que se le puede añadir
+// lo que haga falta.
 function obraDePresupuesto(p) {
   var nada = function () { return []; };
-  Promise.all([cargarRef("visitas").catch(nada), cargarRef("solicitudes").catch(nada)]).then(function () {
-    var v = p.visita_id && (cache.visitas || []).filter(function (x) { return x.id === p.visita_id; })[0];
-    var sid = p.solicitud_id || (v && v.solicitud_id);
-    var s = sid && (cache.solicitudes || []).filter(function (x) { return x.id === sid; })[0];
-    var titulo = (v && v.titulo) || (s && s.servicio) || "Presupuesto " + (p.numero || p.id);
+  (veClientes() ? cargarRef("clientes").catch(nada) : Promise.resolve([])).then(function () {
+    var c = (cache.clientes || []).filter(function (x) { return x.id === p.cliente_id; })[0];
+    var titulo = [p.numero || "#" + p.id, p.cliente || nombreCliente(c), eur(p.total || 0)]
+      .filter(Boolean).join(" · ");
     abrirFormulario("obras", null, { titulo: titulo, presupuesto_id: p.id, cliente_id: p.cliente_id || null,
                                      importe_venta: p.base });
   });
