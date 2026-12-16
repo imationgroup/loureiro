@@ -215,7 +215,7 @@ TABLAS = {
         modulo="stock"),
     "solicitudes": Tabla("solicitudes",
         ["nombre", "email", "telefono", "servicio", "mensaje", "estado",
-         "notas", "cliente_id", "origen", "procedencia"],
+         "notas", "cliente_id", "cliente_final_id", "origen", "procedencia"],
         obligatorios=("nombre",), defectos={"email": "", "mensaje": ""},
         validar=completar_solicitud,
         # Quien hace visitas o presupuestos elige de qué solicitud salen (solo
@@ -507,6 +507,9 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
         if not cli:
             raise HTTPException(422, "Ese cliente no existe.")
         d["nombre"] = _nombre_cliente(cli)
+    if t.nombre == "solicitudes" and "cliente_final_id" in d:
+        d["cliente_final_id"] = _final_de_solicitud(
+            d["cliente_final_id"], d.get("cliente_id", existente.get("cliente_id")))
     if t.responsable:
         fijar_responsable(u, datos, d, creando=False)
     pros_cita = None
@@ -1176,7 +1179,22 @@ def alta_solicitud(datos: dict[str, Any], u: dict = Depends(sesion_actual)):
     cliente = _fila_visible(TABLAS["clientes"], u, elegido)
     datos["cliente_id"] = elegido
     datos["nombre"] = _nombre_cliente(cliente)
+    datos["cliente_final_id"] = _final_de_solicitud(datos.get("cliente_final_id"), elegido)
     return crear("solicitudes", datos, u)
+
+
+def _final_de_solicitud(valor, cliente_id):
+    """El cliente final de una solicitud: vacío, o un cliente que exista. Si
+    es el mismo que el cliente, se deja vacío («el mismo cliente»)."""
+    if valor in (None, ""):
+        return None
+    try:
+        valor = int(valor)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Cliente final no válido.")
+    if not db.fila("SELECT id FROM clientes WHERE id = ?", (valor,)):
+        raise HTTPException(422, "Ese cliente final no existe: elígelo de la lista.")
+    return None if str(valor) == str(cliente_id) else valor
 
 
 def _nombre_cliente(c: dict) -> str:

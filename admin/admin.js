@@ -701,12 +701,16 @@ var MODULOS = {
         fn: function (f) { presupuestoDeSolicitud(f); } }
     ],
     campos: [
-      // El cliente se elige de la lista, no se escribe: con texto libre se
-      // abría ficha a lo que se tecleara (salió un cliente «foco tornillo
-      // audika pontevedra»). Si es alguien nuevo, se da de alta antes en
-      // Clientes. El nombre de la solicitud lo pone el servidor con el suyo.
-      { c: "cliente_id", t: "Cliente", req: true, tipo: "ref", de: "clientes",
-        ayuda: "Elige el cliente de la lista. Si todavía no está, dalo de alta primero en Clientes." },
+      // El cliente se busca escribiendo, pero tiene que ser uno que exista:
+      // con texto libre se abría ficha a lo que se tecleara (salió un cliente
+      // «foco tornillo audika pontevedra»). Si es alguien nuevo, se da de alta
+      // antes en Clientes. El nombre de la solicitud lo pone el servidor.
+      // Como en la visita y la cita: el cliente es a quien se factura; el
+      // cliente final, la casa donde se trabaja.
+      { c: "cliente_id", t: "Cliente", req: true, tipo: "busca", de: "clientes", mitad: true,
+        placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
+      { c: "cliente_final_id", t: "Cliente final", tipo: "busca", de: "clientes", mitad: true,
+        placeholder: "Vacío = el mismo cliente", etiqueta: function (c) { return nombreCliente(c); } },
       { c: "email", t: "Email", tipo: "email", mitad: true },
       { c: "telefono", t: "Teléfono", mitad: true },
       { c: "servicio", t: "Servicio", mitad: true },
@@ -2253,8 +2257,10 @@ function abrirFormulario(clave, registro, inicial) {
       // está fichando a alguien nuevo—, lo que se trajo del cliente anterior
       // se borra. Dejarlo puesto acabaría dando de alta a un cliente nuevo
       // con el correo y el teléfono de otro.
+      var elegidoSol = !inpCli && buscaElegida(campos.filter(function (c) { return c.c === "cliente_id"; })[0],
+                                               selCliSol.value);
       var cli = inpCli ? clientePorNombre(inpCli.dataset.cliente, inpCli.value)
-        : (cache.clientes || []).filter(function (o) { return String(o.id) === selCliSol.value; })[0] || null;
+        : (elegidoSol ? elegidoSol.fila : null);
       var traido = false;
       ["email", "telefono"].forEach(function (c) {
         var el = $("#c-" + c);
@@ -2571,6 +2577,10 @@ function abrirFormulario(clave, registro, inicial) {
         if (!campo) return;
         var op = buscaElegida(campo, inp.value);
         datos[campo.c] = op ? op.id : null;
+        // Lo escrito tiene que ser uno de la lista: antes se guardaba sin
+        // nada y sin avisar. Y uno obligatorio no se puede dejar vacío.
+        if (!op && inp.value.trim()) falta = falta || (campo.t + " (ese no existe: elígelo de la lista)");
+        else if (!op && campo.req) falta = falta || campo.t;
       });
       // Si el nombre escrito es el de un cliente de la lista, la solicitud
       // queda colgada de su ficha. Si no lo es y es nueva, el servidor le abre
@@ -5141,13 +5151,15 @@ function etiquetaSolicitud(s) {
 // 2 · Visita: de una solicitud. Se rellena con su cliente, lo que pide y su mensaje.
 function visitaDeSolicitud(s) {
   clienteDeSolicitud(s).then(function (cid) {
-    abrirVisita(null, { cliente_id: cid, solicitud_id: s.id, titulo: s.servicio || null, notas: s.mensaje || null });
+    abrirVisita(null, { cliente_id: cid, cliente_final_id: s.cliente_final_id || null, solicitud_id: s.id,
+                        titulo: s.servicio || null, notas: s.mensaje || null });
   }).catch(error);
 }
 // 3 · Presupuesto directo de una solicitud, sin visita.
 function presupuestoDeSolicitud(s) {
   clienteDeSolicitud(s).then(function (cid) {
-    editarDocumento("presupuestos", null, { cliente_id: cid, solicitud_id: s.id });
+    editarDocumento("presupuestos", null, { cliente_id: cid, cliente_final_id: s.cliente_final_id || null,
+                                            solicitud_id: s.id });
   }).catch(error);
 }
 // Las solicitudes que pueden dar trabajo (de ese cliente, si se viene de su

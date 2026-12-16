@@ -970,6 +970,9 @@ MIGRACIONES = [
     # La cita de agenda que se crea sola con la obra (agenda.cita_de_obra):
     # con ella se mueve al cambiar las fechas, sin duplicarla.
     ("obras", "cita_id", "INTEGER REFERENCES citas(id) ON DELETE SET NULL"),
+    # La solicitud, como la visita: cliente (a quien se factura) y cliente
+    # final (la casa donde se trabaja).
+    ("solicitudes", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
 ]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
