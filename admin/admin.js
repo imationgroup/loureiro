@@ -8824,6 +8824,15 @@ function pintarLista(primero, citas) {
 }
 
 /* ── Selección de días y festivos ── */
+// La celda del día bajo el puntero. Las barras de citas de varios días van
+// por encima de las celdas y no dentro, así que se busca por la posición.
+function celdaBajo(e) {
+  var c = e.target.closest && e.target.closest("[data-dia]");
+  if (c) return c;
+  return document.elementsFromPoint(e.clientX, e.clientY).filter(function (x) {
+    return x.matches && x.matches("[data-dia]");
+  })[0] || null;
+}
 function alternarDiaAgenda(celda) {
   var k = celda.dataset.dia, i = AG.sel.indexOf(k);
   if (i >= 0) AG.sel.splice(i, 1); else AG.sel.push(k);
@@ -8973,8 +8982,11 @@ function verAgenda() {
       });
       $$("[data-cita]", v).forEach(function (b) {
         b.addEventListener("click", function (e) {
-          if (e.ctrlKey || e.metaKey) return;   // con Ctrl, el clic marca el día (lo recoge la celda)
-          e.stopPropagation(); abrirCita(b.dataset.cita);
+          e.stopPropagation();
+          // Con Ctrl, el clic marca el día que hay debajo, también sobre una
+          // barra de varios días, que no está dentro de ninguna celda.
+          if (e.ctrlKey || e.metaKey) { var c = celdaBajo(e); if (c) alternarDiaAgenda(c); return; }
+          abrirCita(b.dataset.cita);
         });
       });
       // Al pasar por encima de una cita de varios días se iluminan todos sus
@@ -8993,13 +9005,20 @@ function verAgenda() {
           if (AG.sel.length) { soltarSeleccionAgenda(); return; }
           nuevaCita(celda.dataset.dia);
         });
-        celda.addEventListener("contextmenu", function (e) {
-          if (!esAdmin()) return;   // solo él cambia los festivos: al resto, el menú normal
-          e.preventDefault();
-          // Botón derecho fuera de la selección: se trabaja solo con ese día.
-          if (AG.sel.indexOf(celda.dataset.dia) < 0) { soltarSeleccionAgenda(); alternarDiaAgenda(celda); }
-          menuDiasAgenda(e.clientX, e.clientY);
-        });
+      });
+      // Botón derecho en cualquier punto del mes (celda, ficha o barra): el
+      // día que hay debajo. En el Mac, Ctrl + clic llega como botón derecho
+      // con el botón principal: ahí marca el día, como en Windows.
+      var rejilla = $(".ag-mesgrid", v);
+      if (rejilla) rejilla.addEventListener("contextmenu", function (e) {
+        var celda = celdaBajo(e);
+        if (!celda) return;
+        if (e.ctrlKey && e.button === 0) { e.preventDefault(); alternarDiaAgenda(celda); return; }
+        if (!esAdmin()) return;   // solo él cambia los festivos: al resto, el menú normal
+        e.preventDefault();
+        // Botón derecho fuera de la selección: se trabaja solo con ese día.
+        if (AG.sel.indexOf(celda.dataset.dia) < 0) { soltarSeleccionAgenda(); alternarDiaAgenda(celda); }
+        menuDiasAgenda(e.clientX, e.clientY);
       });
     })
     .catch(error);
