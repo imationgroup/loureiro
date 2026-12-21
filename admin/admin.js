@@ -4284,13 +4284,22 @@ function verFichaObra() {
       if (din.por_pagar > 0) al.push({ c: "azul", i: "euro", t: "Por pagar de esta obra: <b>" + eur(din.por_pagar) + "</b>" });
       var h = alertasFicha(al, o.activa ? "La obra va bien: nada pendiente que mirar" : "Nada pendiente en esta obra");
 
+      // El presupuesto de la obra: el enlazado o, si no hay, el primero que
+      // se hizo para ella (como las notas internas del servidor). La caja de
+      // lo presupuestado lleva a editarlo.
+      var presObra = (d.presupuestos || []).filter(function (p) { return p.id === o.presupuesto_id; })[0] ||
+        (d.presupuestos || []).slice().sort(function (a, b) { return a.id - b.id; })[0];
+      // Si la caja dice «Facturado», sale de las facturas: ahí no lleva.
+      var cajaVenta = presObra && !deFact && puedeVer("presupuestos")
+        ? function (v, t, c) { return metricaBoton(v, t, c, "fo-presupuesto"); } : metrica;
+
       // Números.
       h += '<div class="metricas">' +
         // Lo presupuestado, siempre con IVA (lo que paga el cliente). Si se
         // opera con IVA, el margen sale de la base, que se indica debajo.
         (din.venta_con_iva != null && CONFIG.opera_con_iva
-          ? metrica(eur(din.venta_con_iva), nomVenta + " · con IVA · base " + eur(din.venta), "metrica--azul")
-          : metrica(eur(din.venta), nomVenta + " · " + etiquetaIva(), "metrica--azul")) +
+          ? cajaVenta(eur(din.venta_con_iva), nomVenta + " · con IVA · base " + eur(din.venta), "metrica--azul")
+          : cajaVenta(eur(din.venta), nomVenta + " · " + etiquetaIva(), "metrica--azul")) +
         // Gastos: lo que cuesta de verdad y, operando con IVA, lo que se paga
         // con el IVA de los tiques (que luego se recupera).
         (CONFIG.opera_con_iva && din.gastos_con_iva != null
@@ -4454,6 +4463,9 @@ function verFichaObra() {
       }));
       $("#fo-gasto").addEventListener("click", deFicha(function () { abrirFormulario("costes", null, { obra_id: o.id }); }));
       $("#fo-gastos").addEventListener("click", function () { desgloseGastos(o, din, d.gastos_lista || []); });
+      if ($("#fo-presupuesto")) $("#fo-presupuesto").addEventListener("click", deFicha(function () {
+        editarDocumento("presupuestos", presObra.id);
+      }));
       if ($("#fo-ruta")) $("#fo-ruta").addEventListener("click", function (e) { e.preventDefault(); abrirMaps(o); });
       if ($("#fo-notas")) $("#fo-notas").addEventListener("click", function (e) {
         if (e.ctrlKey || e.metaKey || e.button !== 0) return;
