@@ -24,10 +24,10 @@ import threading
 from urllib.parse import quote
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 
 from . import db
-from .auth import es_admin, exigir, puede, sesion_actual, sin_clientes, ve_clientes
+from .auth import es_admin, exigir, exigir_admin, puede, sesion_actual, sin_clientes, ve_clientes
 from .listas import clave_estado_cita, completar_estado_cita
 
 router = APIRouter(prefix="/api/admin", tags=["agenda"])
@@ -367,6 +367,38 @@ def agenda(desde: str = Query(...), hasta: str = Query(...),
     """Citas entre dos días, ambos incluidos, de las que puede ver el usuario."""
     exigir(u, "agenda")
     return sin_clientes(u, _citas(_dia(desde, "desde"), _dia(hasta, "hasta"), u))
+
+
+# ── Festivos ────────────────────────────────────────────────────────────────
+# Días que no se trabaja, para toda la empresa. En la agenda se marcan varios
+# a la vez (Ctrl + clic y botón derecho). Los ve cualquiera con agenda; solo
+# el administrador los cambia, porque afectan a todo el equipo.
+
+@router.get("/agenda/festivos")
+def festivos(desde: str = Query(...), hasta: str = Query(...),
+             u: dict = Depends(sesion_actual)):
+    exigir(u, "agenda")
+    return db.filas("SELECT fecha, nombre FROM festivos WHERE fecha BETWEEN ? AND ? ORDER BY fecha",
+                    (_dia(desde, "desde"), _dia(hasta, "hasta")))
+
+
+@router.post("/agenda/festivos")
+def marcar_festivos(datos: dict = Body(...), u: dict = Depends(sesion_actual)):
+    """Marca (festivo: true) o desmarca (false) una lista de días."""
+    exigir_admin(u)
+    fechas = datos.get("fechas")
+    if not isinstance(fechas, list) or not fechas or len(fechas) > 400:
+        raise HTTPException(422, "Elige al menos un día.")
+    dias = sorted({_dia(str(f), "fecha") for f in fechas})
+    nombre = str(datos.get("nombre") or "").strip()[:80] or None
+    with db.tx() as con:
+        if datos.get("festivo", True):
+            con.executemany("""INSERT INTO festivos (fecha, nombre) VALUES (?, ?)
+                               ON CONFLICT(fecha) DO UPDATE SET nombre = COALESCE(excluded.nombre, nombre)""",
+                            [(d, nombre) for d in dias])
+        else:
+            con.executemany("DELETE FROM festivos WHERE fecha = ?", [(d,) for d in dias])
+    return {"fechas": dias}
 
 
 # ── Enlace de suscripción ───────────────────────────────────────────────────
