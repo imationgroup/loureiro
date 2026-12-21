@@ -3542,7 +3542,17 @@ function verObras() {
     }).catch(error);
 }
 
-function verEquipo(obraId) {
+function verEquipo(obraId, volver) {
+  // La vista de detrás (la lista de obras o la ficha de la obra). Se repinta
+  // en cuanto se asigna o se quita a alguien, y no solo con «Cerrar»: si el
+  // modal se cerraba con el aspa o con Escape, la fila seguía con el número
+  // de antes.
+  volver = volver || VOLVER || vistaActual;
+  var cambiado = function () {
+    verEquipo(obraId, volver);
+    ir(volver);
+    VOLVER = volver;   // ir() lo borra; el modal sigue abierto y es de esa vista
+  };
   Promise.all([api("/api/admin/obras/" + obraId + "/profesionales"), cargarRef("profesionales")])
     .then(function (res) {
       var asignados = res[0], todos = res[1];
@@ -3575,11 +3585,11 @@ function verEquipo(obraId) {
         '<button class="btn btn--fant" id="eq-cerrar">Cerrar</button>' +
         (libres.length ? '<button class="btn btn--amber" id="eq-add">Asignar</button>' : ""));
 
-      $("#eq-cerrar").addEventListener("click", function () { cerrarModal(); ir(VOLVER || "obras"); });
+      $("#eq-cerrar").addEventListener("click", cerrarModal);
       $$("[data-quitar]").forEach(function (b) {
         b.addEventListener("click", function () {
           api("/api/admin/obras/" + obraId + "/profesionales/" + b.dataset.quitar, { metodo: "DELETE" })
-            .then(function () { verEquipo(obraId); }).catch(function (e) {
+            .then(cambiado).catch(function (e) {
               var el = $("#eq-err"); el.textContent = e.message; el.hidden = false;
             });
         });
@@ -3589,7 +3599,7 @@ function verEquipo(obraId) {
           api("/api/admin/obras/" + obraId + "/profesionales", {
             metodo: "POST",
             datos: { profesional_id: Number($("#eq-pro").value), rol: $("#eq-rol").value.trim() || null }
-          }).then(function () { verEquipo(obraId); }).catch(function (e) {
+          }).then(cambiado).catch(function (e) {
             var el = $("#eq-err"); el.textContent = e.message; el.hidden = false;
           });
         });
