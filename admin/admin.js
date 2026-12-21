@@ -4485,7 +4485,13 @@ function verFichaObra() {
 
       // Lo que se apuntó en la solicitud de la que sale la obra.
       // Las notas internas del presupuesto si las hay; si no, las de la solicitud.
-      if (String(d.notas_internas || "").trim()) {
+      // Si la obra ya las trae copiadas en sus notas (las obras nuevas), no se
+      // repiten aquí: se ven arriba, en «Estado».
+      var notasObra = String(o.notas || "");
+      var yaEnObra = function (t) { t = String(t || "").trim(); return !!t && notasObra.indexOf(t) >= 0; };
+      if (yaEnObra(d.notas_internas) || yaEnObra(textoDeSolicitud(d.solicitud))) {
+        // nada: ya están en las notas de la obra
+      } else if (String(d.notas_internas || "").trim()) {
         h += '<div class="tarjeta fc-bloque"><h3>Notas internas del presupuesto</h3>' +
           '<div style="white-space:pre-wrap;color:var(--muted);font-size:.88rem;line-height:1.5">' +
           esc(d.notas_internas) + "</div></div>";
@@ -5218,6 +5224,20 @@ function textoDeSolicitud(s) {
           String(s.mensaje || "").trim() ? "Mensaje: " + String(s.mensaje).trim() : ""]
     .filter(Boolean).join("\n\n");
 }
+// Lo que lleva el presupuesto que sale de una visita: lo de la solicitud y lo
+// que se apuntó en la visita. La visita ya suele traer copiado lo de la
+// solicitud (se rellena al crearla), así que no se repite lo que ya está.
+function textoDeVisita(so, vi) {
+  var vn = String((vi && vi.notas) || "").trim();
+  var partes = [];
+  if (so) {
+    var sn = String(so.notas || "").trim(), sm = String(so.mensaje || "").trim();
+    if (sn && vn.indexOf(sn) < 0) partes.push(sn);
+    if (sm && vn.indexOf(sm) < 0) partes.push("Mensaje: " + sm);
+  }
+  if (vn) partes.push(partes.length ? "Visita: " + vn : vn);
+  return partes.join("\n\n");
+}
 function notasDeSolicitud(s) {
   if (!s) return "";
   var partes = [];
@@ -5235,11 +5255,12 @@ function etiquetaSolicitud(s) {
   return fecha(s.creado) + " · " + (s.nombre || "") + (s.servicio ? " · " + s.servicio : "") +
          (s.procedencia ? " · " + s.procedencia : "");
 }
-// 2 · Visita: de una solicitud. Se rellena con su cliente, lo que pide y su mensaje.
+// 2 · Visita: de una solicitud. Se rellena con su cliente, lo que pide y sus
+// notas (las que se apuntaron en la solicitud y el mensaje del cliente).
 function visitaDeSolicitud(s) {
   clienteDeSolicitud(s).then(function (cid) {
     abrirVisita(null, { cliente_id: cid, cliente_final_id: s.cliente_final_id || null, solicitud_id: s.id,
-                        titulo: s.servicio || null, notas: s.mensaje || null });
+                        titulo: s.servicio || null, notas: textoDeSolicitud(s) || null });
   }).catch(error);
 }
 // 3 · Presupuesto directo de una solicitud, sin visita.
@@ -5341,14 +5362,22 @@ function obraSiAceptado(antes, p) {
 // número · cliente · precio («P-2026-107 · Velvet International · 1.234,56 €»,
 // pedido el 2026-12-16). Va escrito en el campo, así que se le puede añadir
 // lo que haga falta.
+//
+// Las notas viajan: la obra nace con las notas internas del presupuesto (que
+// a su vez traen las de la solicitud y la visita). Si el presupuesto no tiene
+// (los de antes de las notas internas), las de su solicitud.
 function obraDePresupuesto(p) {
   var nada = function () { return []; };
-  (veClientes() ? cargarRef("clientes").catch(nada) : Promise.resolve([])).then(function () {
+  Promise.all([veClientes() ? cargarRef("clientes").catch(nada) : Promise.resolve([]),
+               p.solicitud_id && !String(p.notas_internas || "").trim() && puedeVer("solicitudes")
+                 ? cargarRef("solicitudes").catch(nada) : Promise.resolve([])]).then(function () {
     var c = (cache.clientes || []).filter(function (x) { return x.id === p.cliente_id; })[0];
     var titulo = [p.numero || "#" + p.id, p.cliente || nombreCliente(c), eur(p.total || 0)]
       .filter(Boolean).join(" · ");
+    var sol = (cache.solicitudes || []).filter(function (x) { return String(x.id) === String(p.solicitud_id); })[0];
+    var notas = String(p.notas_internas || "").trim() || textoDeSolicitud(sol);
     abrirFormulario("obras", null, { titulo: titulo, presupuesto_id: p.id, cliente_id: p.cliente_id || null,
-                                     importe_venta: p.base });
+                                     importe_venta: p.base, notas: notas || null });
   });
 }
 
@@ -7185,13 +7214,14 @@ function editarDocumento(tipo, id, inicial) {
     function rellenarNotasInt() {
       var caja = $("#d-notas-int");
       if (!caja) return;
-      var sid = $("#d-sol") && $("#d-sol").value;
-      if (!sid && $("#d-visita") && $("#d-visita").value) {
-        var vi = (cache.visitas || []).filter(function (o) { return String(o.id) === $("#d-visita").value; })[0];
-        sid = vi && vi.solicitud_id;
+      var sid = $("#d-sol") && $("#d-sol").value, vi = null;
+      // De una visita: lo apuntado en ella, además de lo de su solicitud.
+      if ($("#d-visita") && $("#d-visita").value) {
+        vi = (cache.visitas || []).filter(function (o) { return String(o.id) === $("#d-visita").value; })[0];
+        if (!sid) sid = vi && vi.solicitud_id;
       }
       var so = sid && (cache.solicitudes || []).filter(function (o) { return String(o.id) === String(sid); })[0];
-      var texto = textoDeSolicitud(so);
+      var texto = vi ? textoDeVisita(so, vi) : textoDeSolicitud(so);
       if (caja.value.trim() && caja.value !== notasPuestas) return;
       if (!texto && notasPuestas === null) return;
       caja.value = texto;
