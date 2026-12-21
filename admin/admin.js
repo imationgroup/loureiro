@@ -677,6 +677,9 @@ var MODULOS = {
   solicitudes: {
     titulo: "Solicitudes", sub: "Aquí empieza todo trabajo: de la web, por teléfono, WhatsApp…", icono: ico.buzon,
     recurso: "solicitudes",
+    // Por estado. Desde el Panel, «Solicitudes sin atender» llega con
+    // estado=pendiente, que es lo que cuenta esa caja.
+    filtroPor: { c: "estado", ops: ESTADOS_SOL, campo: "nombre", todos: "Todos los estados", param: "estado" },
     columnas: [
       { c: "nombre", t: "Nombre" },
       { c: "servicio", t: "Servicio" },
@@ -1046,6 +1049,16 @@ var MODULOS = {
   ingresos: {
     titulo: "Ingresos", sub: "Facturación a clientes", icono: ico.euro, recurso: "ingresos",
     conIva: true,
+    // Filtro de fechas (2026-12 o 2026), como en Gastos: desde el Panel, la
+    // caja de ingresos llega con el periodo que tiene elegido.
+    filtrosUrl: true,
+    // El total de lo filtrado, como en Gastos: cuadra con la caja del Panel.
+    suma: function (filas) {
+      var base = filas.reduce(function (a, f) { return a + (Number(f.importe) || 0); }, 0);
+      var total = filas.reduce(function (a, f) { return a + conIva(f); }, 0);
+      return "Total de lo que se ve: <b>" + eur(total) + "</b>" +
+             ' <span style="color:var(--muted)">· base ' + eur(base) + " · IVA " + eur(total - base) + "</span>";
+    },
     columnas: [
       { c: "fecha", t: "Fecha", tipo: "fecha" },
       { c: "concepto", t: "Concepto" },
@@ -1515,7 +1528,9 @@ function verTabla(clave) {
   // URL) con su nombre, «por» si no dice otro.
   var pors = [].concat(m.filtroPor || []).filter(function (x) { return !x.soloAdmin || esAdmin(); })
     .map(function (x) { return Object.assign({ param: "por" }, x); });
-  pors.forEach(function (x) { if (refs.indexOf(x.de) < 0) refs.push(x.de); });
+  // Con «ops» las opciones son fijas (el estado de una solicitud) y no hay
+  // lista que cargar.
+  pors.forEach(function (x) { if (x.de && refs.indexOf(x.de) < 0) refs.push(x.de); });
 
   Promise.all([api("/api/admin/" + m.recurso)].concat(refs.map(cargarRef)))
     .then(function (res) {
@@ -1523,7 +1538,8 @@ function verTabla(clave) {
       // Filtro por cliente y por obra. El cliente se escribe (va filtrando la
       // lista según se teclea) y, con él puesto, el desplegable de obras solo
       // ofrece las suyas.
-      var est = (fil || propio || pors.length) ? (FILTRO[clave] = FILTRO[clave] || { cliente: "", obra: "", por: "" }) : null;
+      var est = (fil || propio || pors.length || m.filtrosUrl)
+        ? (FILTRO[clave] = FILTRO[clave] || { cliente: "", obra: "", por: "" }) : null;
       $("#vista").innerHTML =
         '<div class="herr">' +
         ((fil && fil.cliente && veClientes()) || propio
@@ -1541,7 +1557,7 @@ function verTabla(clave) {
             '<option value="">' + esc(por.todos) + "</option>" +
             (por.vacio ? '<option value="ninguno"' + (elegido === "ninguno" ? " selected" : "") + ">" +
                          esc(por.vacio) + "</option>" : "") +
-            (cache[por.de] || []).map(function (o) {
+            (por.ops ? por.ops.map(function (v) { return { nombre: v }; }) : cache[por.de] || []).map(function (o) {
               var v = String(o[por.campo || "id"]);
               return '<option value="' + esc(v) + '"' + (v === elegido ? " selected" : "") + ">" +
                      esc(o.titulo || o.nombre || nombreCliente(o)) + "</option>";
@@ -3093,14 +3109,19 @@ function verDashboard() {
     var h = '<div class="metricas">' +
       // Lleva a Obras con el filtro «Obras activas», que cuenta lo mismo.
       metricaEnlace(c.obras_activas, "Obras activas", "", "#obras?estado=" + ESTADO_ACTIVAS) +
+      // Cada caja lleva a la lista que suma su cifra, con el mismo filtro.
       (c.solicitudes_nuevas === null ? ""
-        : metrica(c.solicitudes_nuevas, "Solicitudes sin atender", c.solicitudes_nuevas ? "metrica--azul" : "")) +
+        : metricaEnlace(c.solicitudes_nuevas, "Solicitudes sin atender", c.solicitudes_nuevas ? "metrica--azul" : "",
+                        puedeVer("solicitudes") && "#solicitudes?estado=pendiente")) +
       // Resultados según la configuración del IVA; lo pendiente, siempre con IVA.
-      metrica(eur(d.periodo.ingresos), "Ingresos " + del + " · " + etiquetaIva(), "metrica--verde") +
-      metrica(eur(d.periodo.gastos), "Gastos " + del + " · " + etiquetaIva(), "metrica--rojo") +
-      metrica(eur(margen), etiquetaMargen() + " " + del + " · " + etiquetaIva() +
+      metricaEnlace(eur(d.periodo.ingresos), "Ingresos " + del + " · " + etiquetaIva(), "metrica--verde",
+                    puedeVer("ingresos") && "#ingresos?mes=" + periodo) +
+      metricaEnlace(eur(d.periodo.gastos), "Gastos " + del + " · " + etiquetaIva(), "metrica--rojo",
+                    puedeVer("costes") && "#costes?mes=" + periodo) +
+      // El margen no es una lista: abre de dónde sale.
+      metricaBoton(eur(margen), etiquetaMargen() + " " + del + " · " + etiquetaIva() +
               (irpfDe(margenBruto) ? " · IRPF " + eur(irpfDe(margenBruto)) : ""),
-              margen >= 0 ? "metrica--verde" : "metrica--rojo") +
+              margen >= 0 ? "metrica--verde" : "metrica--rojo", "pd-margen") +
       "</div>";
 
     h += '<div class="paneles--3 paneles">';
@@ -3177,7 +3198,36 @@ function verDashboard() {
     $$("[data-pendiente]").forEach(function (b) {
       b.addEventListener("click", function () { desglosePendiente(b.dataset.pendiente, d.pendientes); });
     });
+    $("#pd-margen").addEventListener("click", function () { desgloseMargen(d.periodo, periodo, del); });
   }).catch(error);
+}
+
+// De dónde sale el margen del Panel: ingresos menos gastos del periodo y,
+// si se aplica, el IRPF. Con un enlace a cada lista, filtrada igual.
+function desgloseMargen(per, periodo, del) {
+  var ingresos = per.ingresos || 0, gastos = per.gastos || 0;
+  var bruto = ingresos - gastos, irpf = irpfDe(bruto);
+  var fila = function (txt, importe, fuerte, clase) {
+    return "<tr><td>" + (fuerte ? "<b>" + txt + "</b>" : txt) + '</td><td class="num' + (clase ? " " + clase : "") +
+           '" style="white-space:nowrap">' + (fuerte ? "<b>" + eur(importe) + "</b>" : eur(importe)) + "</td></tr>";
+  };
+  var cuerpo = '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' +
+    fila("Ingresos " + del, ingresos) +
+    fila("− Gastos " + del, gastos, false, "fx-txt-rojo") +
+    (pctIrpf()
+      ? fila("Margen antes de IRPF", bruto, true) +
+        fila("− IRPF (" + pctIrpf() + " %" + (bruto > 0 ? "" : ", no se aplica: no hay beneficio") + ")", irpf, false, irpf ? "fx-txt-rojo" : "") +
+        fila("Margen tras IRPF", bruto - irpf, true, bruto - irpf < 0 ? "fx-txt-rojo" : "")
+      : fila("Margen", bruto, true, bruto < 0 ? "fx-txt-rojo" : "")) +
+    "</tbody></table></div>" +
+    '<p style="color:var(--muted);font-size:.85rem;margin-top:12px">' + esc(nombrePeriodo(periodo)) + " · " +
+    esc(etiquetaIva()) + ". Sale de los ingresos y los gastos apuntados con fecha de este periodo.</p>";
+  modal(etiquetaMargen() + " " + del, cuerpo,
+    (puedeVer("ingresos") ? '<a class="btn btn--fant" href="#ingresos?mes=' + periodo + '" data-cierra>Ver ingresos</a>' : "") +
+    (puedeVer("costes") ? '<a class="btn btn--fant" href="#costes?mes=' + periodo + '" data-cierra>Ver gastos</a>' : "") +
+    '<button class="btn btn--amber" id="pd-cerrar">Cerrar</button>');
+  $("#pd-cerrar").addEventListener("click", cerrarModal);
+  $$("#modal [data-cierra]").forEach(function (a) { a.addEventListener("click", cerrarModal); });
 }
 
 // Desglose de lo pendiente del panel general: qué hay por cobrar (facturas
