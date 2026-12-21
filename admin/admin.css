@@ -708,6 +708,24 @@ td.acciones button.borrar:hover{color:var(--rojo)}
 .ag-num{ position:absolute; top:5px; right:6px; min-width:22px; height:22px; display:grid;
   place-items:center; border-radius:11px; font-size:.8rem; color:var(--muted); }
 .ag-dia--hoy .ag-num{ background:var(--amber); color:var(--grafito); font-weight:700; }
+/* Festivo: rayado rojizo y el nombre arriba a la izquierda */
+.ag-dia--festivo{ background:repeating-linear-gradient(135deg, var(--rojo-soft) 0 6px, transparent 6px 12px); }
+.ag-dia--festivo .ag-num{ color:var(--rojo); font-weight:700; }
+.ag-festivo{ position:absolute; top:8px; left:7px; right:34px; font-size:.66rem; font-weight:700;
+  letter-spacing:.04em; text-transform:uppercase; color:var(--rojo);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* Seleccionado con Ctrl + clic */
+.ag-dia.is-sel{ background-color:var(--amber-soft); box-shadow:inset 0 0 0 2px var(--amber); }
+.ag-dia.is-sel:hover{ background-color:rgba(242,168,28,.2); }
+
+/* Menú del botón derecho sobre los días */
+.ag-menu{ position:fixed; z-index:1000; min-width:220px; padding:5px; background:var(--ink-3);
+  border:1px solid var(--line-2); border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.45); }
+.ag-menu__cab{ padding:6px 10px 7px; font-size:.72rem; font-weight:700; letter-spacing:.04em;
+  text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line); margin-bottom:4px; }
+.ag-menu button{ display:block; width:100%; text-align:left; font:inherit; font-size:.88rem; color:var(--txt);
+  background:none; border:0; border-radius:6px; padding:8px 10px; cursor:pointer; }
+.ag-menu button:hover, .ag-menu button:focus-visible{ background:var(--ink-4); outline:none; }
 
 /* Cita de un día: ficha dentro de la celda */
 .ag-cita{ display:block; width:100%; text-align:left; cursor:pointer; font:inherit; font-size:.74rem;

@@ -8613,7 +8613,9 @@ function editarTest(id) {
 /* ── Agenda ───────────────────────────────────────────────────────────── */
 // Estado de la vista. Se conserva al volver de guardar una cita, para no
 // saltar al mes actual cada vez que se toca algo.
-var AG = { mes: null, vista: null, pro: "", citas: [] };
+// sel: días marcados con Ctrl + clic (para el menú del botón derecho).
+// festivos: { "AAAA-MM-DD": nombre } de lo que se está viendo.
+var AG = { mes: null, vista: null, pro: "", citas: [], sel: [], festivos: {} };
 var AG_DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 var AG_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
                 "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -8749,8 +8751,11 @@ function pintarMes(desde, hasta, primero, citas) {
       var fichas = (porDia[k] || []).sort(function (x, y) {
         return x.inicio < y.inicio ? -1 : x.inicio > y.inicio ? 1 : x.id - y.id;
       });
+      var fest = AG.festivos.hasOwnProperty(k);
       h += '<div class="ag-dia' + (dd.getMonth() !== primero.getMonth() ? " ag-dia--fuera" : "") +
-        (k === hoy ? " ag-dia--hoy" : "") + '" data-dia="' + k + '">' +
+        (k === hoy ? " ag-dia--hoy" : "") + (fest ? " ag-dia--festivo" : "") +
+        (AG.sel.indexOf(k) >= 0 ? " is-sel" : "") + '" data-dia="' + k + '">' +
+        (fest ? '<span class="ag-festivo">' + esc(AG.festivos[k] || "Festivo") + "</span>" : "") +
         '<span class="ag-num">' + dd.getDate() + "</span>" + fichas.map(chipCita).join("") + "</div>";
     });
     trozos.forEach(function (s) {
@@ -8818,7 +8823,74 @@ function pintarLista(primero, citas) {
   return h + "</div></div>";
 }
 
+/* ── Selección de días y festivos ── */
+function alternarDiaAgenda(celda) {
+  var k = celda.dataset.dia, i = AG.sel.indexOf(k);
+  if (i >= 0) AG.sel.splice(i, 1); else AG.sel.push(k);
+  celda.classList.toggle("is-sel", i < 0);
+}
+function soltarSeleccionAgenda() {
+  AG.sel = [];
+  $$(".ag-dia.is-sel").forEach(function (c) { c.classList.remove("is-sel"); });
+}
+function cerrarMenuAgenda() {
+  var m = $("#ag-menu");
+  if (m) m.remove();
+  document.removeEventListener("mousedown", fueraMenuAgenda, true);
+  document.removeEventListener("keydown", teclaMenuAgenda, true);
+  window.removeEventListener("blur", cerrarMenuAgenda);
+  window.removeEventListener("scroll", cerrarMenuAgenda, true);
+}
+function fueraMenuAgenda(e) { if (!e.target.closest("#ag-menu")) cerrarMenuAgenda(); }
+function teclaMenuAgenda(e) { if (e.key === "Escape") { cerrarMenuAgenda(); soltarSeleccionAgenda(); } }
+
+/* Menú del botón derecho sobre los días seleccionados. */
+function menuDiasAgenda(x, y) {
+  cerrarMenuAgenda();
+  var dias = AG.sel.slice().sort();
+  if (!dias.length) return;
+  var con = dias.filter(function (k) { return AG.festivos.hasOwnProperty(k); }).length;
+  var h = '<div class="ag-menu" id="ag-menu" role="menu"><div class="ag-menu__cab">' +
+    esc(dias.length === 1 ? diaLargo(dias[0]) : dias.length + " días seleccionados") + "</div>";
+  if (con < dias.length) h += '<button type="button" role="menuitem" data-agm="marcar">' +
+    (dias.length === 1 ? "Marcar como festivo" : "Marcar los " + dias.length + " como festivos") + "</button>";
+  if (con) h += '<button type="button" role="menuitem" data-agm="quitar">Quitar festivo' +
+    (dias.length > 1 ? " (" + con + ")" : "") + "</button>";
+  if (dias.length === 1) h += '<button type="button" role="menuitem" data-agm="cita">Nueva cita este día</button>';
+  else h += '<button type="button" role="menuitem" data-agm="soltar">Quitar la selección</button>';
+  document.body.insertAdjacentHTML("beforeend", h + "</div>");
+  var m = $("#ag-menu");
+  // Que no se salga de la pantalla.
+  m.style.left = Math.max(8, Math.min(x, window.innerWidth - m.offsetWidth - 8)) + "px";
+  m.style.top = Math.max(8, Math.min(y, window.innerHeight - m.offsetHeight - 8)) + "px";
+  $$("[data-agm]", m).forEach(function (b) {
+    b.addEventListener("click", function () {
+      var que = b.dataset.agm;
+      cerrarMenuAgenda();
+      if (que === "soltar") soltarSeleccionAgenda();
+      else if (que === "cita") { soltarSeleccionAgenda(); nuevaCita(dias[0]); }
+      else guardarFestivos(dias, que === "marcar");
+    });
+  });
+  document.addEventListener("mousedown", fueraMenuAgenda, true);
+  document.addEventListener("keydown", teclaMenuAgenda, true);
+  window.addEventListener("blur", cerrarMenuAgenda);
+  window.addEventListener("scroll", cerrarMenuAgenda, true);
+}
+
+function guardarFestivos(dias, festivo) {
+  api("/api/admin/agenda/festivos", { metodo: "POST", datos: { fechas: dias, festivo: festivo } })
+    .then(function () {
+      AG.sel = [];
+      avisar(!festivo ? "Festivo quitado." : dias.length === 1 ? "Día marcado como festivo."
+                      : dias.length + " días marcados como festivos.");
+      verAgenda();
+    })
+    .catch(function (e) { avisar(e.message, "err"); });
+}
+
 function verAgenda() {
+  cerrarMenuAgenda();
   var hoy = new Date();
   if (!AG.mes) AG.mes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
   if (!AG.vista) AG.vista = window.innerWidth < 760 ? "lista" : "mes";
@@ -8843,10 +8915,16 @@ function verAgenda() {
   // El estado puede venir en la URL (el enlace de Agenda > Estados).
   var hv = vistaDeHash();
   if (hv.k === "agenda") AG.estado = hv.p.estado || "";
-  Promise.all([api("/api/admin/agenda?desde=" + isoDia(desde) + "&hasta=" + isoDia(hasta)),
-               cargarRef("profesionales"), cargarRef("listas/cita-estados")])
+  var rango = "desde=" + isoDia(desde) + "&hasta=" + isoDia(hasta);
+  Promise.all([api("/api/admin/agenda?" + rango),
+               cargarRef("profesionales"), cargarRef("listas/cita-estados"),
+               api("/api/admin/agenda/festivos?" + rango).catch(function () { return []; })])
     .then(function (res) {
       AG.citas = res[0];
+      AG.festivos = {};
+      res[3].forEach(function (f) { AG.festivos[f.fecha] = f.nombre || ""; });
+      // La selección es de lo que se ve: al cambiar de mes se suelta.
+      AG.sel = AG.sel.filter(function (k) { return k >= isoDia(desde) && k <= isoDia(hasta); });
       var citas = AG.citas.filter(function (c) {
         return (!AG.pro || (c.profesionales || [c.profesional_id]).map(String).indexOf(AG.pro) >= 0) &&
                (!AG.estado || String(c.estado).toLowerCase() === AG.estado.toLowerCase());
@@ -8894,7 +8972,10 @@ function verAgenda() {
         b.addEventListener("click", function () { AG.vista = b.dataset.agvista; verAgenda(); });
       });
       $$("[data-cita]", v).forEach(function (b) {
-        b.addEventListener("click", function (e) { e.stopPropagation(); abrirCita(b.dataset.cita); });
+        b.addEventListener("click", function (e) {
+          if (e.ctrlKey || e.metaKey) return;   // con Ctrl, el clic marca el día (lo recoge la celda)
+          e.stopPropagation(); abrirCita(b.dataset.cita);
+        });
       });
       // Al pasar por encima de una cita de varios días se iluminan todos sus
       // trozos, también los de las otras semanas.
@@ -8903,9 +8984,22 @@ function verAgenda() {
         b.addEventListener("mouseenter", function () { todos().forEach(function (x) { x.classList.add("is-hover"); }); });
         b.addEventListener("mouseleave", function () { todos().forEach(function (x) { x.classList.remove("is-hover"); }); });
       });
-      // Pinchar en un hueco del día abre una cita nueva ese día.
+      // Pinchar en un hueco del día abre una cita nueva ese día. Con Ctrl (o
+      // Cmd en Mac) el día se marca o se desmarca, para luego hacer algo con
+      // todos a la vez desde el botón derecho.
       $$("[data-dia]", v).forEach(function (celda) {
-        celda.addEventListener("click", function () { nuevaCita(celda.dataset.dia); });
+        celda.addEventListener("click", function (e) {
+          if (e.ctrlKey || e.metaKey) { e.preventDefault(); alternarDiaAgenda(celda); return; }
+          if (AG.sel.length) { soltarSeleccionAgenda(); return; }
+          nuevaCita(celda.dataset.dia);
+        });
+        celda.addEventListener("contextmenu", function (e) {
+          if (!esAdmin()) return;   // solo él cambia los festivos: al resto, el menú normal
+          e.preventDefault();
+          // Botón derecho fuera de la selección: se trabaja solo con ese día.
+          if (AG.sel.indexOf(celda.dataset.dia) < 0) { soltarSeleccionAgenda(); alternarDiaAgenda(celda); }
+          menuDiasAgenda(e.clientX, e.clientY);
+        });
       });
     })
     .catch(error);
