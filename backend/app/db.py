@@ -685,14 +685,6 @@ CREATE TABLE IF NOT EXISTS ajustes (
   valor TEXT
 );
 
--- Días festivos de la empresa, que se marcan en la agenda (AAAA-MM-DD). Son
--- de todos: los ve cualquiera con agenda y los marca el administrador.
-CREATE TABLE IF NOT EXISTS festivos (
-  fecha   TEXT PRIMARY KEY,
-  nombre  TEXT,
-  creado  TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
 -- ── Equipo: usuarios del panel ───────────────────────────────────────
 -- El administrador lo ve todo; un miembro, solo los módulos de `permisos` y
 -- dentro de ellos solo lo que tiene a su nombre (columna usuario_id).
