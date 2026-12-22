@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from . import db
+from . import accesos, db
 from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_irpf_activo, fijar_presupuestos, imp,
                   irpf_activo, irpf_pct, linea, presupuestos_con_iva, venta)
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
@@ -96,10 +96,12 @@ def login(cred: Credenciales, request: Request):
     # conoce, para no revelar por tiempos de respuesta si el usuario existe.
     pass_ok = verificar_password(cred.password, (u or {}).get("password_hash") or HASH_FALSO)
     if not (u and u["activo"] and u.get("password_hash") and pass_ok):
+        accesos.registrar(request, "fallo", cred.email, u)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos")
 
     limpiar_intentos(ip)
     token, expira = crear_sesion(u, cred.recordar)
+    accesos.registrar(request, "ok", u["email"], u)
     return {"token": token, "expira": expira, "email": u["email"], "usuario": publico(u)}
 
 

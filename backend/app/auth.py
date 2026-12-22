@@ -44,10 +44,10 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from . import db
+from . import accesos, db
 
 log = logging.getLogger("loureiro-admin")
 
@@ -448,7 +448,8 @@ def cerrar_sesiones_de(u: dict):
 esquema_bearer = HTTPBearer(auto_error=False)
 
 
-def sesion_actual(cred: HTTPAuthorizationCredentials | None = Depends(esquema_bearer)) -> dict:
+def sesion_actual(request: Request,
+                  cred: HTTPAuthorizationCredentials | None = Depends(esquema_bearer)) -> dict:
     """Dependencia de FastAPI: protege todos los endpoints del panel.
 
     Devuelve el usuario con sus permisos recién leídos de la base de datos.
@@ -475,6 +476,8 @@ def sesion_actual(cred: HTTPAuthorizationCredentials | None = Depends(esquema_be
             cerrar_sesion(cred.credentials)
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesión no válida")
         u["suplantado_por"] = {"id": quien["id"], "nombre": quien.get("nombre") or quien["email"]}
+    else:
+        accesos.anotar_actividad(u, request.url.path)
     return u
 
 

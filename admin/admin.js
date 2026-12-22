@@ -1138,6 +1138,8 @@ var MODULOS = {
 };
 
 MODULOS.equipo = { titulo: "Equipo", sub: "Quién entra al panel y a qué", icono: ico.equipo, especial: "equipo" };
+MODULOS.equipo_accesos = { titulo: "Accesos al panel", menu: "Accesos",
+  sub: "Quién ha iniciado sesión, cuándo y desde dónde", icono: ico.llave, especial: "accesos", permiso: "admin" };
 MODULOS.configuracion = { titulo: "Configuración", sub: "Cómo funciona el panel para toda la empresa",
   icono: ico.engranaje, especial: "configuracion" };
 // Submenús de Gastos: sus listas de categorías y estados.
@@ -1220,7 +1222,7 @@ var ORDEN_MENU = [
   { sep: "Economía", items: [{ k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
                              { k: "costes", hijos: ["gastos_categorias", "gastos_estados"] }, "contabilidad"] },
   { sep: "Recursos", items: ["proveedores"] },
-  { sep: "Empresa", items: ["documentacion", "equipo", { k: "configuracion", hijos: ["obras_estados"] }] }
+  { sep: "Empresa", items: ["documentacion", { k: "equipo", hijos: ["equipo_accesos"] }, { k: "configuracion", hijos: ["obras_estados"] }] }
 ];
 
 /* ── Caché de referencias (para los desplegables) ─────────────────────── */
@@ -1399,6 +1401,7 @@ function ir(k) {
   if (m.especial === "trabajos") return verTrabajos();
   if (m.especial === "dashboard") return verDashboard();
   if (m.especial === "equipo") return verMiembros();
+  if (m.especial === "accesos") return verAccesos();
   if (m.especial === "configuracion") return verConfiguracion();
   if (m.especial === "estatutos") return verEstatutos();
   if (m.especial === "documentacion") return verDocumentacion();
@@ -9768,6 +9771,53 @@ function verConfiguracion() {
   }).catch(error);
 }
 
+// Historial de accesos (accesos.py): inicios de sesión e intentos fallidos de
+// los últimos 90 días. Solo el administrador.
+function verAccesos() {
+  if (!esAdmin()) { $("#vista").innerHTML = '<div class="vacia">Solo el administrador.</div>'; return; }
+  var TIPOS = { ok: ["Inicio de sesión", "tag--verde"], clave: ["Contraseña nueva", "tag--azul"],
+                fallo: ["Intento fallido", "tag--rojo"] };
+  Promise.all([api("/api/admin/equipo/accesos"), api("/api/admin/equipo")]).then(function (res) {
+    var d = res[0], gente = res[1];
+    // El servidor guarda la hora en UTC: aquí se enseña la de este aparato.
+    var cuando = function (s) {
+      return new Date(s.replace(" ", "T") + "Z").toLocaleString("es-ES",
+        { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    };
+    $("#vista").innerHTML =
+      '<div class="herr"><select id="ac-quien" aria-label="Persona"><option value="">Todas las personas</option>' +
+        gente.map(function (p) { return '<option value="' + p.id + '">' + esc(p.nombre) + "</option>"; }).join("") +
+        '<option value="otros">Sin cuenta en el panel</option></select>' +
+      '<select id="ac-tipo" aria-label="Tipo"><option value="">Todos los accesos</option>' +
+        Object.keys(TIPOS).map(function (k) { return '<option value="' + k + '">' + TIPOS[k][0] + "</option>"; }).join("") +
+      '</select></div><div class="tabla-caja"><div class="tabla-scroll" id="ac-lista"></div></div>' +
+      '<p style="color:var(--muted-2);font-size:.84rem;line-height:1.55;margin-top:14px">Se guardan ' + d.dias +
+      " días y luego se borran solos." + (d.accesos.length >= d.tope ? " Se ven los últimos " + d.tope + "." : "") +
+      " Con «Mantener la sesión iniciada» se entra una vez y la sesión dura semanas: para saber cuándo usó alguien " +
+      "el panel por última vez, mira «Activo» en Equipo. Lo que abres con «Ver como» no se apunta.</p>";
+    function pintar() {
+      var quien = $("#ac-quien").value, tipo = $("#ac-tipo").value;
+      var vistas = d.accesos.filter(function (a) {
+        return (!tipo || a.resultado === tipo) &&
+               (!quien || (quien === "otros" ? !a.usuario_id : String(a.usuario_id) === quien));
+      });
+      $("#ac-lista").innerHTML = !vistas.length
+        ? '<div class="vacia">' + (d.accesos.length ? "No hay accesos con ese filtro." : "Todavía no hay accesos apuntados.") + "</div>"
+        : "<table><thead><tr><th>Cuándo</th><th>Persona</th><th>Acceso</th><th>Dispositivo</th><th>IP</th></tr></thead><tbody>" +
+          vistas.map(function (a) {
+            var t = TIPOS[a.resultado] || [a.resultado, ""];
+            return "<tr><td>" + esc(cuando(a.momento)) + "</td><td><b>" + esc(a.nombre || a.email || "Correo no válido") + "</b>" +
+              (a.nombre && a.email ? '<div style="font-size:.8rem;color:var(--muted)">' + esc(a.email) + "</div>" : "") + "</td>" +
+              '<td><span class="tag ' + t[1] + '">' + esc(t[0]) + "</span></td>" +
+              "<td>" + esc(a.dispositivo) + "</td><td>" + (esc(a.ip) || "—") + "</td></tr>";
+          }).join("") + "</tbody></table>";
+    }
+    pintar();
+    $("#ac-quien").addEventListener("change", pintar);
+    $("#ac-tipo").addEventListener("change", pintar);
+  }).catch(error);
+}
+
 function verMiembros() {
   $("#vista-acciones").innerHTML =
     '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nuevo miembro</button>";
@@ -9794,7 +9844,8 @@ function verMiembros() {
            "<td>" + estado + "</td>" +
            "<td>" + (esc(p.profesional) || "—") + "</td>" +
            "<td>" + accesos + "</td>" +
-           '<td style="font-size:.84rem;color:var(--muted)">' + (p.ultimo_acceso ? esc(hace(p.ultimo_acceso)) : "Nunca") + "</td>" +
+           '<td style="font-size:.84rem;color:var(--muted)">' + (p.ultimo_acceso ? esc(hace(p.ultimo_acceso)) : "Nunca") +
+             (p.ultima_actividad ? '<div style="font-size:.78rem;color:var(--muted-2)">Activo ' + esc(hace(p.ultima_actividad)) + "</div>" : "") + "</td>" +
            '<td class="acciones">' +
            (p.estado === "invitado"
              ? '<button data-invitar="' + p.id + '" title="Reenviar la invitación">' + svg(ico.buzon) + "</button>" : "") +

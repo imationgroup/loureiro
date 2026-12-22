@@ -21,7 +21,7 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 
-from . import db
+from . import accesos, db
 from .auth import (MODULOS, cerrar_sesiones_de, crear_clave, crear_hash, crear_sesion,
                    exigir_admin, leer_clave, permisos_de, publico, registrar_intento,
                    sesion_actual, usuario_por_email, usuario_por_id)
@@ -139,7 +139,8 @@ def _ficha(fila: dict) -> dict:
         "proveedores": [r["proveedor_id"] for r in db.filas(
             "SELECT proveedor_id FROM usuario_proveedores WHERE usuario_id = ? ORDER BY proveedor_id",
             (u["id"],))],
-        "ultimo_acceso": u.get("ultimo_acceso"), "creado": u.get("creado"),
+        "ultimo_acceso": u.get("ultimo_acceso"),
+        "ultima_actividad": u.get("ultima_actividad"), "creado": u.get("creado"),
     }
 
 
@@ -325,6 +326,13 @@ def borrar(id_: int, u: dict = Depends(sesion_actual)):
     return {"ok": True}
 
 
+@router.get("/equipo/accesos")
+def historial_accesos(u: dict = Depends(sesion_actual)):
+    """Inicios de sesión e intentos fallidos. Solo el administrador."""
+    exigir_admin(u)
+    return accesos.listar()
+
+
 @router.get("/equipo/modulos")
 def modulos(u: dict = Depends(sesion_actual)):
     exigir_admin(u)
@@ -376,6 +384,7 @@ def fijar_clave(datos: NuevaClave, request: Request):
         con.execute("DELETE FROM claves WHERE usuario_id = ?", (m["id"],))
     m = usuario_por_id(m["id"])
     token, expira = crear_sesion(m)
+    accesos.registrar(request, "clave", m["email"], m)
     return {"token": token, "expira": expira, "email": m["email"], "usuario": publico(m)}
 
 
