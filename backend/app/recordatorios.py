@@ -309,7 +309,7 @@ def revisar(ahora: datetime | None = None) -> int:
 
 def _avisar(cita_id: int, destinatarios: list[int], ahora: datetime):
     from .agenda import _cuando, cita_formateada
-    from .equipo import _correo
+    from .equipo import CORREOS_EQUIPO, _correo
 
     versiones = cita_formateada(cita_id)
     if not versiones:
@@ -328,7 +328,7 @@ def _avisar(cita_id: int, destinatarios: list[int], ahora: datetime):
             enviar_push(uid, {"titulo": f"⏰ {c['titulo']}", "cuerpo": cuerpo,
                               "url": "/admin/#agenda", "tag": f"cita-{cita_id}"},
                         ttl=max(60, (inicio - ahora).total_seconds()))
-            if (u.get("email") or "").strip():
+            if CORREOS_EQUIPO and (u.get("email") or "").strip():
                 parrafos = [f"Te recordamos que tienes una cita {falta}.",
                             f"Qué: {c['titulo']}", f"Cuándo: {_cuando(c)}"]
                 maps = None

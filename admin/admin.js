@@ -669,10 +669,10 @@ var MODULOS = {
       { c: "motivo_cancelacion", t: "Motivo de la cancelación", tipo: "area",
         soloSi: { campo: "estado", clave: "cancelada", de: "listas/cita-estados" },
         ayuda: "Para acordarse dentro de tres meses de por qué se cayó" },
-      // Recordatorios: un correo y, en los móviles con los avisos activados,
+      // Recordatorios (el correo está apagado: CORREOS_EQUIPO en equipo.py): en los móviles con los avisos activados,
       // una notificación (ver «Avisos en el móvil» y recordatorios.py).
       { c: "avisos", t: "Avisar antes", tipo: "avisos",
-        ayuda: "Llega un correo y una notificación a los móviles con «Avisos en el móvil» activado" },
+        ayuda: "Llega una notificación a los móviles con «Avisos en el móvil» activado" },
       { c: "notas", t: "Notas", tipo: "area" }
     ]
   },
@@ -2664,7 +2664,7 @@ function abrirFormulario(clave, registro, inicial) {
         .then(function () {
           invalidar(); cerrarModal(); ir(VOLVER || clave);
           // Una cita con avisos en un móvil que aún no los tiene activados:
-          // se ofrece activarlos ahí mismo (si no, solo llegaría el correo).
+          // se ofrece activarlos ahí mismo (si no, no llegaría nada).
           if (clave === "agenda" && datos.avisos) ofrecerAvisosMovil();
         })
         .catch(function (err) {
@@ -9270,7 +9270,7 @@ function verAvisosMovil() {
   }
   var intro = '<p style="color:var(--muted);line-height:1.55">Con los avisos activados, este dispositivo ' +
     "muestra una notificación cuando llega la hora de un aviso de una cita (el campo <b>Avisar antes</b>). " +
-    "El correo llega siempre, actives esto o no.</p>";
+    "Los avisos ya no llegan por correo: sin esto activado, no te enterarás.</p>";
 
   if (YO && YO.suplantado_por) {
     pintar(intro + '<div class="aviso aviso--aviso">Estás viendo el panel como otra persona. ' +

@@ -36,6 +36,10 @@ HORAS_INVITACION = 7 * 24
 HORAS_RECUPERAR = 2
 # Más margen que cuando lo pide uno mismo: el correo llega sin que lo espere.
 HORAS_RESTABLECER = 24
+# Los correos automáticos al equipo (cobros, citas y recordatorios) están
+# apagados (pedido el 2026-12-22). True los vuelve a encender. No afecta a
+# invitaciones, contraseñas, solicitudes de la web ni a lo que va a clientes.
+CORREOS_EQUIPO = False
 
 
 def _ip(request: Request) -> str:

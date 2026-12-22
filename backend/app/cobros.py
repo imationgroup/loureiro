@@ -164,6 +164,10 @@ def _destinatarios() -> list[dict]:
 
 def revisar(ahora: datetime | None = None, enviar=None) -> int:
     """Un repaso: manda los correos que tocan. Devuelve cuántos."""
+    from .equipo import CORREOS_EQUIPO
+
+    if not CORREOS_EQUIPO:
+        return 0
     ahora = ahora or _ahora()
     enviar = enviar or _correo_cobro
     enviados = 0
