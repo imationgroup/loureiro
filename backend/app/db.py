@@ -64,6 +64,20 @@ CREATE TABLE IF NOT EXISTS accesos (
 );
 CREATE INDEX IF NOT EXISTS idx_accesos_momento ON accesos(momento);
 
+-- Copia de los correos que manda el panel (ver comunicaciones.py). 90 días.
+CREATE TABLE IF NOT EXISTS comunicaciones (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  para        TEXT NOT NULL,
+  asunto      TEXT NOT NULL,
+  texto       TEXT,
+  html        TEXT,
+  adjuntos    TEXT,                                -- solo los nombres
+  enviado     INTEGER NOT NULL DEFAULT 0,          -- 0: falló o no hay SMTP
+  momento     TEXT NOT NULL,                       -- UTC
+  nota        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_comunicaciones_momento ON comunicaciones(momento);
+
 -- ── Clientes ─────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS clientes (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,

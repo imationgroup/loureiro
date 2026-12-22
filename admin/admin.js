@@ -1143,6 +1143,8 @@ var MODULOS = {
 MODULOS.equipo = { titulo: "Equipo", sub: "Quién entra al panel y a qué", icono: ico.equipo, especial: "equipo" };
 MODULOS.equipo_accesos = { titulo: "Accesos al panel", menu: "Accesos",
   sub: "Quién ha iniciado sesión y cuándo", icono: ico.llave, especial: "accesos", permiso: "admin" };
+MODULOS.equipo_comunicaciones = { titulo: "Comunicaciones", menu: "Comunicaciones",
+  sub: "Los correos que envía el panel y lo que decían", icono: ico.buzon, especial: "comunicaciones", permiso: "admin" };
 MODULOS.configuracion = { titulo: "Configuración", sub: "Cómo funciona el panel para toda la empresa",
   icono: ico.engranaje, especial: "configuracion" };
 // Submenús de Gastos: sus listas de categorías y estados.
@@ -1225,7 +1227,7 @@ var ORDEN_MENU = [
   { sep: "Economía", items: [{ k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
                              { k: "costes", hijos: ["gastos_categorias", "gastos_estados"] }, "contabilidad"] },
   { sep: "Recursos", items: ["proveedores"] },
-  { sep: "Empresa", items: ["documentacion", { k: "equipo", hijos: ["equipo_accesos"] }, { k: "configuracion", hijos: ["obras_estados"] }] }
+  { sep: "Empresa", items: ["documentacion", { k: "equipo", hijos: ["equipo_accesos", "equipo_comunicaciones"] }, { k: "configuracion", hijos: ["obras_estados"] }] }
 ];
 
 /* ── Caché de referencias (para los desplegables) ─────────────────────── */
@@ -1406,6 +1408,7 @@ function ir(k) {
   if (m.especial === "dashboard") return verDashboard();
   if (m.especial === "equipo") return verMiembros();
   if (m.especial === "accesos") return verAccesos();
+  if (m.especial === "comunicaciones") return verComunicaciones();
   if (m.especial === "configuracion") return verConfiguracion();
   if (m.especial === "estatutos") return verEstatutos();
   if (m.especial === "documentacion") return verDocumentacion();
@@ -9828,6 +9831,70 @@ function verAccesos() {
     pintar();
     $("#ac-quien").addEventListener("change", pintar);
     $("#ac-tipo").addEventListener("change", pintar);
+  }).catch(error);
+}
+
+// Los correos que manda el panel (comunicaciones.py), para leerlos tal como
+// salieron. Solo el administrador; el servidor también lo exige.
+function verComunicaciones() {
+  if (!esAdmin()) { $("#vista").innerHTML = '<div class="vacia">Solo el administrador.</div>'; return; }
+  // El servidor guarda la hora en UTC: aquí se enseña la de este aparato.
+  var cuando = function (s) {
+    return new Date(s.replace(" ", "T") + "Z").toLocaleString("es-ES",
+      { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+  var estado = function (c) {
+    return c.nota ? '<span class="tag tag--amber">De muestra</span>'
+      : c.enviado ? '<span class="tag tag--verde">Enviado</span>' : '<span class="tag tag--rojo">No enviado</span>';
+  };
+  function abrir(id) {
+    api("/api/admin/equipo/comunicaciones/" + id).then(function (c) {
+      modal(c.asunto,
+        (c.nota ? '<div class="aviso aviso--aviso">' + esc(c.nota) + "</div>" : "") +
+        '<dl class="fc-dl" style="margin-bottom:14px">' +
+          dt("Para", esc((c.nombre ? c.nombre + " · " : "") + c.para)) +
+          dt("Cuándo", esc(cuando(c.momento))) + dt("Estado", estado(c)) + dt("Adjuntos", esc(c.adjuntos)) + "</dl>" +
+        (c.html
+          ? '<iframe id="com-html" title="Correo" sandbox="" style="width:100%;height:60vh;border:0;border-radius:10px;background:#F4F5F7"></iframe>'
+          : '<div style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem;line-height:1.55">' + esc(c.texto) + "</div>"),
+        '<button class="btn btn--fant" id="com-cerrar">Cerrar</button>', true);
+      // Aislado (sandbox) y con los enlaces sin efecto: es una copia para leer.
+      if (c.html) $("#com-html").srcdoc = c.html.replace("<head>", '<head><base target="_blank">');
+      $("#com-cerrar").addEventListener("click", cerrarModal);
+    }).catch(error);
+  }
+  api("/api/admin/equipo/comunicaciones").then(function (d) {
+    $("#vista").innerHTML =
+      '<div class="herr"><select id="com-estado" aria-label="Estado"><option value="">Todos los correos</option>' +
+        '<option value="1">Enviados</option><option value="0">No enviados</option></select>' +
+      '<input type="search" id="com-buscar" placeholder="Buscar persona, correo o asunto…"></div>' +
+      '<div class="tabla-caja"><div class="tabla-scroll" id="com-lista"></div></div>' +
+      '<p style="color:var(--muted-2);font-size:.84rem;line-height:1.55;margin-top:14px">Se guardan ' + d.dias +
+      " días y luego se borran solos." + (d.correos.length >= d.tope ? " Se ven los últimos " + d.tope + "." : "") +
+      " «Enviado» quiere decir que salió de nuestro servidor, no que se haya leído. Los enlaces para crear la " +
+      "contraseña o firmar no se guardan, por seguridad.</p>";
+    function pintar() {
+      var est = $("#com-estado").value, q = llano($("#com-buscar").value);
+      var vistos = d.correos.filter(function (c) {
+        return (!est || (!c.nota && String(c.enviado) === est)) &&
+               (!q || llano([c.nombre, c.para, c.asunto].join(" ")).indexOf(q) >= 0);
+      });
+      $("#com-lista").innerHTML = !vistos.length
+        ? '<div class="vacia">' + (d.correos.length ? "No hay correos con ese filtro." : "Todavía no hay correos guardados. Aparecerán aquí según se envíen.") + "</div>"
+        : '<table><thead><tr><th>Cuándo</th><th>Para</th><th>Asunto</th><th>Estado</th><th class="num">Acciones</th></tr></thead><tbody>' +
+          vistos.map(function (c) {
+            return "<tr><td>" + esc(cuando(c.momento)) + "</td><td><b>" + esc(c.nombre || c.para) + "</b>" +
+              (c.nombre ? '<div style="font-size:.8rem;color:var(--muted)">' + esc(c.para) + "</div>" : "") + "</td>" +
+              "<td>" + esc(c.asunto) + "</td><td>" + estado(c) + "</td>" +
+              '<td class="acciones"><button data-correo="' + c.id + '" title="Ver el correo">' + svg(ico.ojo) + "</button></td></tr>";
+          }).join("") + "</tbody></table>";
+      $$("#com-lista [data-correo]").forEach(function (b) {
+        b.addEventListener("click", function () { abrir(b.dataset.correo); });
+      });
+    }
+    pintar();
+    $("#com-estado").addEventListener("change", pintar);
+    $("#com-buscar").addEventListener("input", pintar);
   }).catch(error);
 }
 

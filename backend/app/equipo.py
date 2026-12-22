@@ -21,7 +21,7 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 
-from . import accesos, db
+from . import accesos, comunicaciones, db
 from .auth import (MODULOS, cerrar_sesiones_de, crear_clave, crear_hash, crear_sesion,
                    exigir_admin, leer_clave, permisos_de, publico, registrar_intento,
                    sesion_actual, usuario_por_email, usuario_por_id)
@@ -331,6 +331,22 @@ def historial_accesos(u: dict = Depends(sesion_actual)):
     """Inicios de sesión e intentos fallidos. Solo el administrador."""
     exigir_admin(u)
     return accesos.listar()
+
+
+@router.get("/equipo/comunicaciones")
+def correos_enviados(u: dict = Depends(sesion_actual)):
+    """Los correos que ha mandado el panel. Solo el administrador."""
+    exigir_admin(u)
+    return comunicaciones.listar()
+
+
+@router.get("/equipo/comunicaciones/{id_}")
+def correo_enviado(id_: int, u: dict = Depends(sesion_actual)):
+    exigir_admin(u)
+    c = comunicaciones.ver(id_)
+    if not c:
+        raise HTTPException(404, "Ese correo ya no está guardado.")
+    return c
 
 
 @router.get("/equipo/modulos")
