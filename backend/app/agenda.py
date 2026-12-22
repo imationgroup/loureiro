@@ -619,8 +619,10 @@ PIE_CITA = {
 def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: bool = False,
                  motivo: str = "responsable"):
     from .auth import usuario_por_id
-    from .equipo import _correo
+    from .equipo import CORREOS_EQUIPO, _correo
 
+    if not CORREOS_EQUIPO:
+        return
     resp, quien = usuario_por_id(responsable_id), usuario_por_id(quien_id)
     if not resp or not resp["activo"] or not (resp.get("email") or "").strip():
         return
