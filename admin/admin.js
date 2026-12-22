@@ -1139,7 +1139,7 @@ var MODULOS = {
 
 MODULOS.equipo = { titulo: "Equipo", sub: "Quién entra al panel y a qué", icono: ico.equipo, especial: "equipo" };
 MODULOS.equipo_accesos = { titulo: "Accesos al panel", menu: "Accesos",
-  sub: "Quién ha iniciado sesión, cuándo y desde dónde", icono: ico.llave, especial: "accesos", permiso: "admin" };
+  sub: "Quién ha iniciado sesión y cuándo", icono: ico.llave, especial: "accesos", permiso: "admin" };
 MODULOS.configuracion = { titulo: "Configuración", sub: "Cómo funciona el panel para toda la empresa",
   icono: ico.engranaje, especial: "configuracion" };
 // Submenús de Gastos: sus listas de categorías y estados.
@@ -9803,13 +9803,12 @@ function verAccesos() {
       });
       $("#ac-lista").innerHTML = !vistas.length
         ? '<div class="vacia">' + (d.accesos.length ? "No hay accesos con ese filtro." : "Todavía no hay accesos apuntados.") + "</div>"
-        : "<table><thead><tr><th>Cuándo</th><th>Persona</th><th>Acceso</th><th>Dispositivo</th><th>IP</th></tr></thead><tbody>" +
+        : "<table><thead><tr><th>Cuándo</th><th>Persona</th><th>Acceso</th></tr></thead><tbody>" +
           vistas.map(function (a) {
             var t = TIPOS[a.resultado] || [a.resultado, ""];
             return "<tr><td>" + esc(cuando(a.momento)) + "</td><td><b>" + esc(a.nombre || a.email || "Correo no válido") + "</b>" +
               (a.nombre && a.email ? '<div style="font-size:.8rem;color:var(--muted)">' + esc(a.email) + "</div>" : "") + "</td>" +
-              '<td><span class="tag ' + t[1] + '">' + esc(t[0]) + "</span></td>" +
-              "<td>" + esc(a.dispositivo) + "</td><td>" + (esc(a.ip) || "—") + "</td></tr>";
+              '<td><span class="tag ' + t[1] + '">' + esc(t[0]) + "</span></td></tr>";
           }).join("") + "</tbody></table>";
     }
     pintar();

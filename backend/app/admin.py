@@ -96,12 +96,12 @@ def login(cred: Credenciales, request: Request):
     # conoce, para no revelar por tiempos de respuesta si el usuario existe.
     pass_ok = verificar_password(cred.password, (u or {}).get("password_hash") or HASH_FALSO)
     if not (u and u["activo"] and u.get("password_hash") and pass_ok):
-        accesos.registrar(request, "fallo", cred.email, u)
+        accesos.registrar("fallo", cred.email, u)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos")
 
     limpiar_intentos(ip)
     token, expira = crear_sesion(u, cred.recordar)
-    accesos.registrar(request, "ok", u["email"], u)
+    accesos.registrar("ok", u["email"], u)
     return {"token": token, "expira": expira, "email": u["email"], "usuario": publico(u)}
 
 

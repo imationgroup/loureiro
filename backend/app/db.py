@@ -60,8 +60,6 @@ CREATE TABLE IF NOT EXISTS accesos (
   usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
   email       TEXT NOT NULL DEFAULT '',            -- el que se escribió al entrar
   resultado   TEXT NOT NULL,                       -- ok|fallo|clave
-  ip          TEXT,
-  agente      TEXT,
   momento     TEXT NOT NULL                        -- UTC
 );
 CREATE INDEX IF NOT EXISTS idx_accesos_momento ON accesos(momento);
@@ -1134,6 +1132,11 @@ def migrar():
         existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabla})")}
         if columna not in existentes:
             con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+    # El historial de accesos guardó unas horas la IP y el aparato: fuera, con
+    # lo que hubiera apuntado.
+    for columna in ("ip", "agente"):
+        if columna in {r["name"] for r in con.execute("PRAGMA table_info(accesos)")}:
+            con.execute(f"ALTER TABLE accesos DROP COLUMN {columna}")
     # Los índices van aquí y no en el esquema: la columna puede no existir
     # todavía cuando se ejecuta el CREATE TABLE de una base antigua.
     for tabla in TABLAS_CON_RESPONSABLE:
