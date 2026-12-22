@@ -119,7 +119,8 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         # En cuanto hay facturas mandan ellas: si una se rebaja (de 1.500 a
         # 100 €), lo por cobrar baja con ella (pedido el 2026-12-05).
         cobrado = sum(x["total"] for x in vivas if x["estado"] == "cobrada")
-        a_cobrar = sum(x["total"] for x in vivas) if vivas else total_obra
+        # A un miembro, sin facturas, no se le dice: es lo presupuestado.
+        a_cobrar = sum(x["total"] for x in vivas) if vivas else total_obra if es_admin(u) else 0
         res["dinero"].update({
             "cobrado": round(cobrado, 2),
             "a_cobrar": round(a_cobrar, 2),
@@ -127,6 +128,8 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
             "vencido": round(sum(x["total"] for x in vivas if x["estado"] != "cobrada"
                                  and x["vencimiento"] and x["vencimiento"] < hoy), 2),
         })
+    else:
+        res["dinero"].pop("facturado")
     res["presupuestos"] = None
     if puede(u, "presupuestos"):
         pre = db.filas("""SELECT id, numero, fecha, estado, firmado_el FROM presupuestos
