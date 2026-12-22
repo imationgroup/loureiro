@@ -381,6 +381,8 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     t = _tabla(recurso)
     exigir(u, t.modulo)
     d = t.limpiar(datos, creando=True)
+    if t.nombre == "obras" and not es_admin(u):
+        d.pop("importe_venta", None)
     for campo in t.presentes:
         if campo not in datos:
             raise HTTPException(422, f"Falta el campo obligatorio: {campo}")
@@ -493,6 +495,9 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     _gasto_intocable(t, u)
     d = t.limpiar(datos)
     destapar(u, d, existente)
+    # El importe de la obra no lo ve ni lo pone un miembro: sale del presupuesto.
+    if t.nombre == "obras" and not es_admin(u):
+        d.pop("importe_venta", None)
     # Un campo vaciado en el formulario llega como null. En las columnas NOT
     # NULL con valor por defecto (el email y el mensaje de una solicitud
     # apuntada en el panel) eso reventaba el UPDATE: se guarda el defecto.
@@ -1338,7 +1343,7 @@ def mover_stock(stock_id: int, m: Movimiento, u: dict = Depends(sesion_actual)):
 def informe_obras(u: dict = Depends(sesion_actual)):
     exigir(u, "obras")
     cond, params = filtro_responsable(u, "o")
-    return db.filas(f"""
+    obras = db.filas(f"""
         SELECT o.id, o.codigo, o.titulo, o.estado, o.ciudad, {venta()} AS importe_venta, o.usuario_id, o.cliente_id,
                o.fecha_inicio, o.creado,
                TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
@@ -1361,6 +1366,11 @@ def informe_obras(u: dict = Depends(sesion_actual)):
         WHERE {cond}
         ORDER BY o.id DESC
     """, params))
+    # Lo facturado viene a ser lo presupuestado: solo con el módulo de facturas.
+    if not puede(u, "facturas"):
+        for o in obras:
+            o.pop("facturado", None)
+    return obras
 
 
 # ═══ De dónde vienen los clientes ═══════════════════════════════════════

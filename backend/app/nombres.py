@@ -21,6 +21,10 @@ from .auth import es_admin
 # todos: el nombre de un cliente en su propia ficha no hay que tocarlo.
 CAMPOS = {"titulo", "obra", "cita_titulo", "detalle", "texto", "concepto", "cambios"}
 
+# Lo presupuestado de una obra: un miembro no lo ve en ninguna parte (pedido el
+# 2026-12-22). Los presupuestos en sí van con su módulo.
+OCULTOS = {"importe_venta", "venta", "venta_con_iva", "venta_de"}
+
 _NUMERO = r"(?:P-\d{4}-\d+|#\d+)"
 _DINERO = r"-?\d[\d.]*(?:,\d{1,2})?\s*€"
 # El título automático tal cual, para los textos viejos (el aviso de una cita
@@ -99,15 +103,15 @@ def _tapador():
 
 
 def tapar(u: dict, datos):
-    """Los mismos datos con las obras llamadas como las ve `u`. Al
-    administrador no se le cambia nada."""
+    """Los mismos datos con las obras llamadas como las ve `u` y sin lo
+    presupuestado. Al administrador no se le cambia nada."""
     if es_admin(u):
         return datos
     texto = _tapador()
 
     def pasar(x, campo=None):
         if isinstance(x, dict):
-            return {k: pasar(v, k) for k, v in x.items()}
+            return {k: pasar(v, k) for k, v in x.items() if k not in OCULTOS}
         if isinstance(x, list):
             return [pasar(v, campo) for v in x]
         return texto(x) if isinstance(x, str) and campo in CAMPOS else x

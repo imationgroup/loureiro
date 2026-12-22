@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
 from . import db, pdf
-from .auth import (comprobar_referencias, exigir, fijar_responsable, filtro_responsable, sin_clientes,
+from .auth import (comprobar_referencias, exigir, fijar_responsable, filtro_responsable, puede, sin_clientes,
                    sesion_actual)
 
 router = APIRouter(prefix="/api/admin", tags=["documentos"])
@@ -351,6 +351,10 @@ def _visible(tipo: str, u: dict, id_: int) -> dict:
 def listar(tipo: str, u: dict = Depends(sesion_actual)):
     d = _doc(tipo)
     exigir(u, *d.get("lectura", (tipo,)))
+    # Con Obras o Facturas se puede pedir la lista, pero sin el módulo de
+    # presupuestos no se ve ninguno: llevan el importe y el cliente.
+    if tipo == "presupuestos" and not puede(u, "presupuestos"):
+        return []
     cond, params = filtro_responsable(u, "x")
     # Solo el presupuesto tiene cliente final.
     final = tipo == "presupuestos"

@@ -271,6 +271,9 @@ function esAdmin() { return !!YO && YO.rol === "admin"; }
 // ningún cliente en ninguna parte: ni columnas, ni campos, ni filtros. El
 // servidor tampoco los manda; esto solo evita huecos vacíos en pantalla.
 function veClientes() { return esAdmin() || !!(YO && YO.ve_clientes); }
+// Lo presupuestado de una obra (y el margen, que lo delata) solo lo ve el
+// administrador. El servidor tampoco se lo manda a los miembros.
+function veImporteObra() { return esAdmin(); }
 function esDeCliente(c) {
   return c.c === "cliente_id" || c.c === "_cliente" || c.tipo === "clienteObra" ||
          c.de === "clientes" || c.de === "tiempos/clientes";
@@ -910,7 +913,7 @@ var MODULOS = {
       { c: "titulo", t: "Título de la obra", req: true },
       { c: "estado", t: "Estado", tipo: "lista", de: "listas/obra-estados", mitad: true },
       { c: "cliente_id", t: "Cliente", tipo: "ref", de: "clientes", mitad: true },
-      { c: "presupuesto_id", t: "Presupuesto", tipo: "busca", de: "documentos/presupuestos",
+      { c: "presupuesto_id", t: "Presupuesto", tipo: "busca", de: "documentos/presupuestos", conModulo: "presupuestos",
         placeholder: "Escribe el número o el cliente",
         etiqueta: function (p) {
           return p.numero + " · " + (p.cliente || "sin cliente") + " · " + eur(p.total);
@@ -919,7 +922,7 @@ var MODULOS = {
         trae: [{ campo: "importe_venta", de: "base" },
                { campo: "cliente_id", de: "cliente_id" }],
         ayuda: "De aquí salen el importe y el cliente de la obra. Los cancelados no se ofrecen." },
-      { c: "importe_venta", t: "Importe presupuestado al cliente (sin IVA)", tipo: "eurofijo",
+      { c: "importe_venta", t: "Importe presupuestado al cliente (sin IVA)", tipo: "eurofijo", soloAdmin: true,
         placeholder: "Sale del presupuesto que elijas" },
       { c: "direccion", t: "Dirección", ayuda: "La calle, sin el número" },
       { c: "numero", t: "Número", mitad: true, placeholder: "12, s/n" },
@@ -1326,7 +1329,8 @@ function clientePorNombre(lista, nombre) {
 // Campos y columnas que tocan a este usuario: el responsable, solo al admin.
 function camposDe(m) {
   return (m.campos || []).filter(function (c) {
-    return (!c.soloAdmin || esAdmin()) && (!c.soloMiembro || !esAdmin()) && (veClientes() || !esDeCliente(c));
+    return (!c.soloAdmin || esAdmin()) && (!c.soloMiembro || !esAdmin()) &&
+           (!c.conModulo || puedeVer(c.conModulo)) && (veClientes() || !esDeCliente(c));
   });
 }
 function columnasDe(m) {
@@ -3508,8 +3512,8 @@ function verObras() {
              // Las horas llevan a los partes de esta obra, como los gastos a los suyos.
              (conHoras ? '<td class="num"><a class="enlace-num" href="#tiempos?obra=' + o.id +
                          '" title="Ver los partes de esta obra">' + esc(duracion(o.segundos)) + "</a></td>" : "") +
-             '<td class="num">' + enlaceObra("presupuestos", o.id, eur(o.importe_venta), "Ver los presupuestos de esta obra") +
-             '</td><td class="num">' +
+             (veImporteObra() ? '<td class="num">' + enlaceObra("presupuestos", o.id, eur(o.importe_venta), "Ver los presupuestos de esta obra") +
+             "</td>" : "") + '<td class="num">' +
              // Los gastos llevan a la lista de Gastos con esta obra filtrada.
              // Es un enlace: Ctrl+clic la abre en otra pestaña.
              (puedeVer("costes")
@@ -3517,10 +3521,11 @@ function verObras() {
                  ? "Sin IVA. En la lista de Gastos salen con IVA; abajo verás la base, que es esta cifra"
                  : "Con IVA, como en la lista de Gastos") + '">' + eur(o.costes) + "</a>"
                : eur(o.costes)) +
-             '</td><td class="num">' + enlaceObra("facturas", o.id, eur(o.facturado), "Ver las facturas de esta obra") + "</td>" +
-             '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"' +
+             "</td>" + (puedeVer("facturas")
+               ? '<td class="num">' + enlaceObra("facturas", o.id, eur(o.facturado), "Ver las facturas de esta obra") + "</td>" : "") +
+             (veImporteObra() ? '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"' +
                (irpfDe(bruto) ? ' title="Antes de IRPF: ' + eur(bruto) + '"' : "") + "><b>" + eur(margen) + "</b>" +
-             notaMargen(bruto, o.importe_venta) + "</td>" +
+             notaMargen(bruto, o.importe_venta) + "</td>" : "") +
              '<td class="acciones"><button data-ver="' + o.id + '" title="Resumen de la obra">' + svg(ico.ojo) + "</button>" +
              '<button data-editar="' + o.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
              '<button class="borrar" data-borrar="' + o.id + '" title="Borrar">' + svg(ico.papelera) + "</button></td></tr>";
@@ -3545,12 +3550,15 @@ function verObras() {
         // obra resta de lo que ganan las demás, como en la declaración.
         var irpf = irpfDe(bruto), margen = bruto - irpf;
         $("#obras-resumen").innerHTML = '<div class="metricas">' +
-          metrica(eur(venta), "Presupuestado " + etiquetaIva() + " · " + vistas.length + " obra" + (vistas.length === 1 ? "" : "s"), "metrica--azul") +
+          (veImporteObra()
+            ? metrica(eur(venta), "Presupuestado " + etiquetaIva() + " · " + vistas.length + " obra" + (vistas.length === 1 ? "" : "s"), "metrica--azul")
+            : metrica(vistas.length, "Obra" + (vistas.length === 1 ? "" : "s"), "metrica--azul")) +
           (conHoras ? metrica(duracion(sum("segundos")), "Horas imputadas", "") : "") +
           metrica(eur(gastos), "Gastos " + etiquetaIva(), "metrica--rojo") +
+          (!veImporteObra() ? "" :
           (pctIrpf() ? metrica(eur(irpf), "IRPF " + pctIrpf() + " % del margen de " + eur(bruto), "") : "") +
           metrica(eur(margen), etiquetaMargen() + (venta ? " · " + Math.round(margen / venta * 100) + " %" : ""),
-                  margen >= 0 ? "metrica--verde" : "metrica--rojo") +
+                  margen >= 0 ? "metrica--verde" : "metrica--rojo")) +
           "</div>";
 
         var caja = $("#obras-tabla");
@@ -3562,8 +3570,9 @@ function verObras() {
           "<th>Obra</th>" + (veClientes() ? "<th>Cliente</th>" : "") + (esAdmin() ? "<th>Responsable</th>" : "") +
           "<th>Estado</th><th>Profesionales</th>" + (conNotas ? "<th>Notas</th>" : "") +
           (conHoras ? '<th class="num">Horas</th>' : "") +
-          '<th class="num">Presupuestado</th><th class="num">Gastos ' + etiquetaIva() + '</th><th class="num">Facturado</th>' +
-          '<th class="num">' + etiquetaMargen() + '</th><th class="num">Acciones</th></tr></thead><tbody>' +
+          (veImporteObra() ? '<th class="num">Presupuestado</th>' : "") + '<th class="num">Gastos ' + etiquetaIva() + "</th>" +
+          (puedeVer("facturas") ? '<th class="num">Facturado</th>' : "") +
+          (veImporteObra() ? '<th class="num">' + etiquetaMargen() + "</th>" : "") + '<th class="num">Acciones</th></tr></thead><tbody>' +
           vistas.map(fila).join("") + "</tbody></table>";
 
         $$("[data-editar]", caja).forEach(function (b) {
@@ -4071,7 +4080,7 @@ function verFichaCliente() {
         h += metrica(aceptados.length + " de " + decididos.length, "Presupuestos aceptados · " +
                      Math.round(aceptados.length / decididos.length * 100) + " %", "");
       // Lo que ha dejado el cliente: la suma del margen de sus obras.
-      if (d.obras && obras.length) {
+      if (d.obras && obras.length && veImporteObra()) {
         var benef = obras.reduce(function (a, o) { return a + margenNeto((o.importe_venta || 0) - (o.costes || 0)); }, 0);
         h += metrica(eur(benef), etiquetaMargen() + " de sus obras", benef >= 0 ? "metrica--verde" : "metrica--rojo");
       }
@@ -4128,9 +4137,10 @@ function verFichaCliente() {
           return '<tr data-obra="' + o.id + '"><td><b>' + esc(o.titulo) + "</b>" +
             "</td>" +
             '<td><span class="tag ' + claseEstadoObra(o.estado, cache["listas/obra-estados"]) + '">' + esc(o.estado) + "</span></td>" +
-            '<td class="num">' + eur(o.importe_venta) + '</td><td class="num">' + eur(o.costes) + "</td>" +
-            '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"><b>' + eur(margen) + "</b></td></tr>";
-        }), "<th>Obra</th><th>Estado</th><th class='num'>Venta</th><th class='num'>Gastos " + etiquetaIva() + "</th><th class='num'>" + etiquetaMargen() + "</th>");
+            (veImporteObra() ? '<td class="num">' + eur(o.importe_venta) + "</td>" : "") + '<td class="num">' + eur(o.costes) + "</td>" +
+            (veImporteObra() ? '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"><b>' + eur(margen) + "</b></td>" : "") + "</tr>";
+        }), "<th>Obra</th><th>Estado</th>" + (veImporteObra() ? "<th class='num'>Venta</th>" : "") + "<th class='num'>Gastos " + etiquetaIva() + "</th>" +
+            (veImporteObra() ? "<th class='num'>" + etiquetaMargen() + "</th>" : ""));
       }
       // Presupuestos y facturas.
       [["presupuestos", "Presupuestos"], ["facturas", "Facturas"]].forEach(function (t) {
@@ -4333,9 +4343,11 @@ function verFichaObra() {
 
       // Avisos.
       var al = [];
-      if (margen < 0) al.push({ c: "rojo", t: "Pierde dinero: los gastos pasan de lo " + nomVenta.toLowerCase() + " en <b>" + eur(-margen) + "</b>" });
+      var conImporte = veImporteObra();
+      if (!conImporte) { /* sin lo presupuestado no hay margen que avisar */ }
+      else if (margen < 0) al.push({ c: "rojo", t: "Pierde dinero: los gastos pasan de lo " + nomVenta.toLowerCase() + " en <b>" + eur(-margen) + "</b>" });
       else if (o.activa && pctGasto !== null && pctGasto >= 85) al.push({ c: "amber", t: "Gastado el <b>" + pctGasto + " %</b> de lo presupuestado" });
-      if (!din.venta) al.push({ c: "amber", t: "Sin importe presupuestado: no se puede saber el margen" });
+      if (conImporte && !din.venta) al.push({ c: "amber", t: "Sin importe presupuestado: no se puede saber el margen" });
       if (conFacturas && din.vencido > 0) al.push({ c: "rojo", i: "recibo", t: "Facturas vencidas sin cobrar: <b>" + eur(din.vencido) + "</b>" });
       else if (conFacturas && !o.activa && din.por_cobrar > 0) al.push({ c: "amber", i: "recibo", t: "Queda por cobrar <b>" + eur(din.por_cobrar) + "</b>" });
       if (o.activa && o.fecha_fin_prevista && !o.fecha_fin_real && o.fecha_fin_prevista < hoy) {
@@ -4360,7 +4372,7 @@ function verFichaObra() {
       h += '<div class="metricas">' +
         // Lo presupuestado, siempre con IVA (lo que paga el cliente). Si se
         // opera con IVA, el margen sale de la base, que se indica debajo.
-        (din.venta_con_iva != null && CONFIG.opera_con_iva
+        (!conImporte ? "" : din.venta_con_iva != null && CONFIG.opera_con_iva
           ? cajaVenta(eur(din.venta_con_iva), nomVenta + " · con IVA · base " + eur(din.venta), "metrica--azul")
           : cajaVenta(eur(din.venta), nomVenta + " · " + etiquetaIva(), "metrica--azul")) +
         // Gastos: lo que cuesta de verdad y, operando con IVA, lo que se paga
@@ -4368,7 +4380,7 @@ function verFichaObra() {
         (CONFIG.opera_con_iva && din.gastos_con_iva != null
           ? metricaBoton(eur(din.gastos), "Gastos · sin IVA · total pagado " + eur(din.gastos_con_iva), "metrica--rojo", "fo-gastos")
           : metricaBoton(eur(din.gastos), "Gastos · " + etiquetaIva(), "metrica--rojo", "fo-gastos")) +
-        (irpfObra
+        (!conImporte ? "" : irpfObra
           ? metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
             metrica(eur(neto), "Margen tras IRPF" + (din.venta ? " · " + Math.round(neto / din.venta * 100) + " %" : ""),
                     neto >= 0 ? "metrica--verde" : "metrica--rojo")
@@ -4382,10 +4394,12 @@ function verFichaObra() {
       var maxCat = Math.max.apply(null, d.gastos_categoria.map(function (g) { return g.importe || 0; }).concat([1]));
       var cobrable = din.a_cobrar != null ? din.a_cobrar : (din.cobrado || 0) + (din.por_cobrar || 0);
       h += '<div class="paneles"><div class="tarjeta"><h3>Dinero <span>' + etiquetaIva() + "</span></h3>" +
-        barraFicha("Gastado de lo " + nomVenta.toLowerCase(), din.gastos, din.venta,
-                   eur(din.gastos) + " de " + eur(din.venta) + (margen >= 0 ? " · quedan " + eur(margen) : " · " + eur(-margen) + " de más")) +
+        (conImporte
+          ? barraFicha("Gastado de lo " + nomVenta.toLowerCase(), din.gastos, din.venta,
+                   eur(din.gastos) + " de " + eur(din.venta) + (margen >= 0 ? " · quedan " + eur(margen) : " · " + eur(-margen) + " de más"))
+          : "") +
         (conFacturas
-          ? barraFicha("Facturado", din.facturado, din.venta, eur(din.facturado) + " de " + eur(din.venta), "azul") +
+          ? (conImporte ? barraFicha("Facturado", din.facturado, din.venta, eur(din.facturado) + " de " + eur(din.venta), "azul") : "") +
             barraFicha("Cobrado", din.cobrado, cobrable,
                        eur(din.cobrado) + " de " + eur(cobrable) + " con IVA" + (din.vencido > 0 ? " · <b class='fx-txt-rojo'>" + eur(din.vencido) + " vencido</b>" : ""),
                        din.vencido > 0 ? "rojo" : "verde")
