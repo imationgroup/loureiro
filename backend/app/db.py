@@ -54,6 +54,18 @@ CREATE TABLE IF NOT EXISTS sesiones (
   expira      TEXT NOT NULL
 );
 
+-- Historial de accesos al panel (ver accesos.py). Se borra a los 90 días.
+CREATE TABLE IF NOT EXISTS accesos (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  email       TEXT NOT NULL DEFAULT '',            -- el que se escribió al entrar
+  resultado   TEXT NOT NULL,                       -- ok|fallo|clave
+  ip          TEXT,
+  agente      TEXT,
+  momento     TEXT NOT NULL                        -- UTC
+);
+CREATE INDEX IF NOT EXISTS idx_accesos_momento ON accesos(momento);
+
 -- ── Clientes ─────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS clientes (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -862,6 +874,8 @@ MIGRACIONES = [
     # ahí, para que lo que se factura y lo que se firmó sean lo mismo.
     ("obras", "presupuesto_id", "INTEGER"),
     ("sesiones", "usuario_id", "INTEGER"),
+    # Cuándo usó el panel por última vez, aunque no volviera a iniciar sesión.
+    ("usuarios", "ultima_actividad", "TEXT"),
     # «Ver como»: el administrador que abrió esta sesión a nombre de otro.
     ("sesiones", "suplantada_por", "INTEGER"),
     # Cancelaciones: quién las pide y por qué. Sin esto, una cita cancelada o
