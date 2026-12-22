@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, EmailStr, Field
 
-from . import auth, db, documentos, empresa, nombres
+from . import auth, comunicaciones, db, documentos, empresa, nombres
 from .admin import router as router_admin, router_crud as router_admin_crud
 from .fichas import router as router_fichas
 from .geo import router as router_geo
@@ -270,6 +270,16 @@ def send_email(to: str | list[str], subject: str, body: str,
                reply_to: str | None = None, html: str | None = None,
                cabeceras: dict[str, str] | None = None,
                adjuntos: list[tuple[str, bytes]] | None = None) -> bool:
+    """Manda un correo y deja copia en Equipo → Comunicaciones."""
+    enviado = _enviar(to, subject, body, reply_to, html, cabeceras, adjuntos)
+    comunicaciones.registrar(to, subject, body, html, enviado, [n for n, _ in adjuntos or []])
+    return enviado
+
+
+def _enviar(to: str | list[str], subject: str, body: str,
+            reply_to: str | None, html: str | None,
+            cabeceras: dict[str, str] | None,
+            adjuntos: list[tuple[str, bytes]] | None) -> bool:
     if not SMTP_HOST:
         log.warning("SMTP no configurado; correo NO enviado. to=%s subject=%r", to, subject)
         log.info("body: %s", body)
