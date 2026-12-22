@@ -11,6 +11,7 @@ mailto de respaldo en vez de dejar al visitante creyendo que ha enviado
 algo que nunca llegó.
 """
 
+import json
 import logging
 import mimetypes
 import os
@@ -26,10 +27,11 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, EmailStr, Field
 
-from . import auth, db, documentos, empresa
+from . import auth, db, documentos, empresa, nombres
 from .admin import router as router_admin, router_crud as router_admin_crud
 from .fichas import router as router_fichas
 from .geo import router as router_geo
@@ -85,6 +87,24 @@ ALLOWED_ORIGINS = [
 ]
 
 app = FastAPI(title="Loureiro contact API", version="1.0.0")
+
+
+@app.middleware("http")
+async def _obras_sin_cliente(request: Request, call_next):
+    """A un miembro, las obras le llegan sin presupuesto ni cliente en el
+    nombre (nombres.py). Aquí y no en cada ruta, para que no se escape ninguna."""
+    request.state.usuario = None
+    resp = await call_next(request)
+    u = request.state.usuario
+    if not u or auth.es_admin(u) or not resp.headers.get("content-type", "").startswith("application/json"):
+        return resp
+    cuerpo = b"".join([trozo async for trozo in resp.body_iterator])
+    if cuerpo:
+        datos = await run_in_threadpool(nombres.tapar, u, json.loads(cuerpo))
+        cuerpo = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    cabeceras = {k: v for k, v in resp.headers.items() if k.lower() != "content-length"}
+    return Response(cuerpo, status_code=resp.status_code, headers=cabeceras)
+
 
 app.add_middleware(
     CORSMiddleware,

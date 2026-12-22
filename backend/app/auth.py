@@ -478,6 +478,8 @@ def sesion_actual(request: Request,
         u["suplantado_por"] = {"id": quien["id"], "nombre": quien.get("nombre") or quien["email"]}
     else:
         accesos.anotar_actividad(u, request.url.path)
+    # Para el filtro de main.py que esconde a los miembros el nombre de las obras.
+    request.state.usuario = u
     return u
 
 
