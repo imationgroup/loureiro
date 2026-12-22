@@ -384,7 +384,7 @@ def fijar_clave(datos: NuevaClave, request: Request):
         con.execute("DELETE FROM claves WHERE usuario_id = ?", (m["id"],))
     m = usuario_por_id(m["id"])
     token, expira = crear_sesion(m)
-    accesos.registrar(request, "clave", m["email"], m)
+    accesos.registrar("clave", m["email"], m)
     return {"token": token, "expira": expira, "email": m["email"], "usuario": publico(m)}
 
 
