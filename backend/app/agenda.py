@@ -29,6 +29,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from . import db
 from .auth import es_admin, exigir, exigir_admin, puede, sesion_actual, sin_clientes, ve_clientes
 from .listas import clave_estado_cita, completar_estado_cita
+from .nombres import tapar
 
 router = APIRouter(prefix="/api/admin", tags=["agenda"])
 publico = APIRouter(prefix="/api", tags=["agenda"])
@@ -624,7 +625,7 @@ def _correo_cita(versiones: dict, responsable_id: int, quien_id: int, borrada: b
     if not resp or not resp["activo"] or not (resp.get("email") or "").strip():
         return
     # Nada del cliente para quien no tiene el permiso de verlo.
-    c = sin_clientes(resp, [dict(versiones[ve_clientes(resp)])])[0]
+    c = tapar(resp, sin_clientes(resp, [dict(versiones[ve_clientes(resp)])])[0])
     yo_misma = quien_id == responsable_id
     quien_txt = "Has" if yo_misma else f"{(quien or {}).get('nombre') or 'Alguien del equipo'} ha"
     accion = "borrado" if borrada else "puesto"
@@ -715,7 +716,7 @@ def agenda_ics(token: str):
                    (hoy + timedelta(days=400)).isoformat(), usuario)
     # El calendario de un miembro tampoco lleva datos del cliente.
     if usuario is not None:
-        sin_clientes(usuario, citas)
+        citas = tapar(usuario, sin_clientes(usuario, citas))
     return Response(
         content=_ics(citas, nombre),
         media_type="text/calendar; charset=utf-8",

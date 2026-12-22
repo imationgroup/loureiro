@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 
 from . import db
 from .auth import exigir, puede, sesion_actual, sin_clientes, usuario_por_id, ve_clientes
+from .nombres import tapar
 
 log = logging.getLogger("loureiro-admin")
 router = APIRouter(prefix="/api/admin/push", tags=["recordatorios"])
@@ -318,7 +319,7 @@ def _avisar(cita_id: int, destinatarios: list[int], ahora: datetime):
             u = usuario_por_id(uid)
             if not u or not u["activo"] or not puede(u, "agenda"):
                 continue
-            c = sin_clientes(u, [dict(versiones[ve_clientes(u)])])[0]
+            c = tapar(u, sin_clientes(u, [dict(versiones[ve_clientes(u)])])[0])
             inicio = datetime.strptime(c["inicio"], FORMATO)
             falta = _cuanto_falta(inicio, ahora)
             donde = c.get("direccion_efectiva") or ""

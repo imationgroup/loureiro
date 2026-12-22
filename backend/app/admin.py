@@ -28,6 +28,7 @@ from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_f
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
                      cita_de_obra, lista_profesionales, profesionales_de, validar_cita)
 from .documentos import total_obra_con_iva, totales
+from .nombres import destapar
 from .listas import (completar_cliente, completar_solicitud, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
 from .tiempos import (MANO_DE_OBRA, _duracion, comprobar_obra, completar_parte, gasto_de_parte,
@@ -491,6 +492,7 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     existente = _fila_visible(t, u, id_)
     _gasto_intocable(t, u)
     d = t.limpiar(datos)
+    destapar(u, d, existente)
     # Un campo vaciado en el formulario llega como null. En las columnas NOT
     # NULL con valor por defecto (el email y el mensaje de una solicitud
     # apuntada en el panel) eso reventaba el UPDATE: se guarda el defecto.
@@ -711,6 +713,7 @@ def solicitar_edicion(id_: int, p: PeticionEdicion, u: dict = Depends(sesion_act
     exigir(u, t.modulo)
     existente = _fila_visible(t, u, id_)
     d = t.limpiar(p.cambios)
+    destapar(u, d, existente)
     for c in _NO_PROPONIBLE:
         d.pop(c, None)
     # Solo lo que cambia de verdad (los importes, con redondeo: el panel

@@ -26,7 +26,9 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import db
+from .auth import usuario_por_id
 from .iva import con_iva, imp
+from .nombres import tapar
 from .tiempos import MANO_DE_OBRA
 
 log = logging.getLogger("loureiro-admin")
@@ -188,7 +190,7 @@ def revisar(ahora: datetime | None = None, enviar=None) -> int:
         if ahora - datetime.strptime(fila["visto_desde"], FMT) < ESPERA:
             continue
         try:
-            ok = enviar(u, fila["notificado"], resumen(pid, ahora))
+            ok = enviar(u, fila["notificado"], tapar(usuario_por_id(u["id"]), resumen(pid, ahora)))
         except Exception:  # noqa: BLE001
             log.exception("no se pudo mandar el correo de cobros al profesional %s", pid)
             continue

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from . import db
-from .auth import es_admin, exigir, sesion_actual, ve_clientes
+from .auth import es_admin, exigir, sesion_actual, sin_clientes, ve_clientes
 from .listas import estado_pendiente
 
 # Va montado antes del CRUD genérico: su /{recurso}/{id} se tragaría
@@ -92,7 +92,10 @@ def obras(u: dict = Depends(sesion_actual)):
                          FROM obras WHERE {cond} ORDER BY id DESC""", params)
     for f in filas:
         f["cliente_id"] = f.pop("_cliente")
-    return filas
+        # El importe del presupuesto no hace falta para echar un parte.
+        if not es_admin(u):
+            f.pop("importe_venta", None)
+    return sin_clientes(u, filas)
 
 
 @router.get("/clientes")
