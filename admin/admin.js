@@ -7832,10 +7832,12 @@ var REC_PRIORIDADES = [
 // Los partes de trabajo de Velvet International: una lista y un editor con
 // firmas y fotos. Se guardan en el servidor (velvet.py) y el PDF se escribe
 // sobre el impreso de Velvet al descargarlo. Solo el administrador.
-var VELVET_CLIENTE = "Andrés Alonso Martínez";   // cliente por defecto (pedido el 2026-12-03)
+// El cliente es el de la obra. Los partes de antes nacían con este nombre
+// puesto: se reconoce para cambiarlo por el del cliente.
+var VELVET_CLIENTE_ANTIGUO = "Andrés Alonso Martínez";
 
 function velvetVacio() {
-  return { id: null, obra_id: null, cliente: VELVET_CLIENTE, direccion: "", trabajos: "", materiales: "",
+  return { id: null, obra_id: null, cliente: "", direccion: "", trabajos: "", materiales: "",
            observaciones: "", firma_cliente: null, firma_operario: null, fotos: [],
            filas: [{ fecha: isoDia(new Date()), operarios: "", entrada: "", salida: "" }] };
 }
@@ -7975,6 +7977,14 @@ function editarVelvet(id) {
                cargarRef("obras"), cargarRef("clientes"), api("/api/admin/tiempos")]).then(function (res) {
     var v = res[0], partes = res[3] || [];
     if (!v.filas || !v.filas.length) v.filas = [{ fecha: "", operarios: "", entrada: "", salida: "" }];
+    function clienteDeLaObra() {
+      var o = (cache.obras || []).filter(function (x) { return x.id === v.obra_id; })[0];
+      var c = o && (cache.clientes || []).filter(function (x) { return x.id === o.cliente_id; })[0];
+      return c ? nombreCliente(c) : "";
+    }
+    // Un parte de antes, con el nombre que se ponía solo: al abrirlo se propone
+    // el cliente de su obra. Si el cliente ya lo firmó, no se toca.
+    if (v.cliente === VELVET_CLIENTE_ANTIGUO && !v.firma_cliente) v.cliente = clienteDeLaObra() || v.cliente;
     $("#vista-acciones").innerHTML =
       '<button class="btn btn--fant" id="vv-volver">← Partes</button>' +
       '<button class="btn btn--fant" id="vv-pdf">' + svg(ico.descarga) + "Guardar y descargar PDF</button>" +
@@ -7994,7 +8004,7 @@ function editarVelvet(id) {
             return '<option value="' + o.id + '"' + (String(o.id) === String(v.obra_id || "") ? " selected" : "") + ">" +
                    esc(o.titulo) + "</option>";
           }).join("") + "</select>" +
-          '<small style="color:var(--muted-2);font-size:.79rem">Al elegirla se pone su dirección y, en cada día, ' +
+          '<small style="color:var(--muted-2);font-size:.79rem">Al elegirla se ponen su cliente, su dirección y, en cada día, ' +
           "cuántos profesionales tienen parte de horas en ella.</small></div>" +
         '<div class="rejilla-2">' +
           '<div class="campo"><label for="vv-cliente">Cliente</label><input id="vv-cliente" value="' + esc(v.cliente || "") + '"></div>' +
@@ -8063,18 +8073,18 @@ function editarVelvet(id) {
     pintarFilas();
 
     $("#vv-obra").addEventListener("change", function () {
+      // El cliente se cambia si estaba vacío o venía puesto solo (de la obra
+      // anterior o del nombre antiguo); si se escribió a mano, se respeta.
+      var actual = String(v.cliente || "").trim();
+      var puestoSolo = !actual || actual === VELVET_CLIENTE_ANTIGUO || actual === clienteDeLaObra().trim();
       v.obra_id = this.value ? Number(this.value) : null;
       var o = (cache.obras || []).filter(function (x) { return x.id === v.obra_id; })[0];
       if (!o) return;
-      // La dirección, la de la obra. El cliente se deja (por defecto el de
-      // Velvet); solo se pone el de la obra si estaba vacío.
+      // La dirección y el cliente, los de la obra.
       var dir = [[o.direccion, o.numero, o.piso].filter(Boolean).join(" "),
                  [o.cp, o.ciudad].filter(Boolean).join(" ")].filter(Boolean).join(", ");
       if (dir) { v.direccion = dir; $("#vv-direccion").value = dir; }
-      if (!v.cliente.trim()) {
-        var c = (cache.clientes || []).filter(function (x) { return x.id === o.cliente_id; })[0];
-        if (c) { v.cliente = nombreCliente(c); $("#vv-cliente").value = v.cliente; }
-      }
+      if (puestoSolo) { v.cliente = clienteDeLaObra(); $("#vv-cliente").value = v.cliente; }
       v.filas.forEach(function (f) { if (!String(f.operarios || "").trim()) f.operarios = operariosDe(f.fecha); });
       pintarFilas();
     });
