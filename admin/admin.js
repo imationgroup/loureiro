@@ -1018,11 +1018,12 @@ var MODULOS = {
       { c: "estado", t: "Estado", tipo: "estadoGasto" }
     ],
     campos: [
-      { c: "concepto", t: "Concepto", req: true },
       // La mano de obra no se apunta aquí: sale del parte de horas.
       { c: "categoria", t: "Categoría", tipo: "lista", de: "listas/gasto-categorias", mitad: true,
         soloAdminSi: function (x) { return esManoDeObra(x.nombre); } },
       { c: "fecha", t: "Fecha", tipo: "fecha", mitad: true, pordefecto: "hoy" },
+      // Se monta solo con la categoría; detrás se añade lo que haga falta.
+      { c: "concepto", t: "Concepto", req: true, ayuda: "Empieza por la categoría. Añade detrás lo que quieras." },
       { c: "importe", t: "Importe con IVA incluido (€)", tipo: "numero", mitad: true, req: true },
       { c: "iva", t: "IVA", tipo: "select", ops: IVAS, mitad: true, pordefecto: 21 },
       // Es por una obra, por una visita u otro (de la empresa: seguros,
@@ -2133,6 +2134,40 @@ function textoAvisos(avisos) {
                             : partes[0]) + " antes";
 }
 
+// El concepto de un gasto: la categoría y, detrás, lo que se quiera añadir
+// («Material · Cable de 2,5»). Al cambiar de categoría cambia solo el
+// principio. Editando no se toca nada hasta que se cambia la categoría.
+var SEP_CONCEPTO = " · ";
+function montarConcepto(esNuevo) {
+  var sel = $("#c-categoria"), inp = $("#c-concepto");
+  if (!sel || !inp) return;
+  function delante() {
+    var c = sel.value.trim();
+    return c.charAt(0).toUpperCase() + c.slice(1);
+  }
+  // Sin nada detrás, el separador sobra.
+  function limpiar() { inp.value = inp.value.replace(/\s*·\s*$/, "").trim(); }
+  var puesta = delante();
+  function montar() {
+    limpiar();
+    var resto = inp.value;
+    if (puesta && resto === puesta) resto = "";
+    else if (puesta && resto.indexOf(puesta + SEP_CONCEPTO) === 0) resto = resto.slice((puesta + SEP_CONCEPTO).length);
+    puesta = delante();
+    inp.value = [puesta, resto].filter(Boolean).join(SEP_CONCEPTO);
+  }
+  if (esNuevo) montar();
+  sel.addEventListener("change", montar);
+  // Al entrar en el campo queda listo para seguir escribiendo.
+  inp.addEventListener("focus", function () {
+    if (!puesta || inp.value !== puesta) return;
+    inp.value = puesta + SEP_CONCEPTO;
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+  });
+  inp.addEventListener("blur", limpiar);
+  $("#f-guardar").addEventListener("click", limpiar);   // antes que el que guarda
+}
+
 function abrirFormulario(clave, registro, inicial) {
   var m = MODULOS[clave], editando = !!registro;
   // Un miembro no edita lo que es «solo alta» (los gastos): propone cambios.
@@ -2413,6 +2448,8 @@ function abrirFormulario(clave, registro, inicial) {
       repintar();
       mando.addEventListener("change", repintar);
     });
+
+    if (clave === "costes" && !(registro && registro.tiempo_id)) montarConcepto(!editando);
 
     $("#f-cancelar").addEventListener("click", cerrarModal);
     if ($("#f-borrar")) $("#f-borrar").addEventListener("click", function () {
@@ -5432,9 +5469,10 @@ function facturaDeObra(o) {
 }
 
 var TRABAJOS_FILTRO = "";
-// Los trabajos: una fila por presupuesto (o por visita o solicitud que aún no
-// lo tiene), con su solicitud, su visita, su obra y sus facturas. Lo usan la
-// vista «Trabajos» y la ficha de cliente.
+// Los trabajos: una fila por obra o por lo que aún no la tiene (los
+// presupuestos sin obra de una misma visita o solicitud van juntos), con su
+// solicitud, su visita y sus facturas. Lo usan la vista «Trabajos» y la ficha
+// de cliente.
 function cargarTrabajos() {
   invalidar();
   var vacio = function () { return Promise.resolve([]); };
@@ -5451,9 +5489,13 @@ function cargarTrabajos() {
     function obraDe(p) {
       return obras.filter(function (o) { return o.id === p.obra_id || o.presupuesto_id === p.id; })[0] || null;
     }
-    function trabajo(s, v, p, o, nDe) {
+    // «juntos»: los presupuestos sin obra que comparten fila (p es el último).
+    // «todos»: los de la solicitud entera, entre los que se elige.
+    function trabajo(s, v, p, o, nDe, juntos, todos) {
+      juntos = juntos || (p ? [p] : []);
+      todos = todos || juntos;
       if (v) usadaV[v.id] = true;
-      if (p) usadoP[p.id] = true;
+      juntos.forEach(function (x) { usadoP[x.id] = true; });
       if (o) usadaO[o.id] = true;
       var fs = o ? facturas.filter(function (f) { return f.obra_id === o.id && f.estado !== "anulada"; }) : [];
       // El paso en el que está el trabajo, el que toca ahora. Con la visita
@@ -5468,9 +5510,11 @@ function cargarTrabajos() {
       var ids = [s && s.cliente_id, v && v.cliente_id, v && v.cliente_final_id, p && p.cliente_id,
                  p && p.cliente_final_id, o && o.cliente_id]
         .filter(Boolean).map(String);
-      return { s: s, v: v, p: p, o: o, fs: fs, paso: paso, cerrado: cerrado, nDe: nDe || "", ids: ids,
+      return { s: s, v: v, p: p, o: o, fs: fs, juntos: juntos, todos: todos,
+               libres: todos.filter(function (x) { return !obraDe(x); }), paso: paso, cerrado: cerrado, nDe: nDe || "", ids: ids,
                clienteId: (v && v.cliente_id) || (p && p.cliente_id) || (o && o.cliente_id) || (s && s.cliente_id) || null,
-               titulo: (v && tituloVisita(v)) || (o && o.titulo) || (p && "Presupuesto " + (p.numero || p.id)) ||
+               titulo: (v && tituloVisita(v)) || (o && o.titulo) || (juntos.length > 1 && s && s.servicio) ||
+                       (p && "Presupuesto " + (p.numero || p.id)) ||
                        (s && (s.servicio || "Solicitud")),
                cliente: (v && clientesVisita(v)) || (p && p.cliente) || clienteObra(o) || (s && s.nombre) || "",
                fecha: (fs[0] && fs[0].fecha) || (o && (o.fecha_inicio || o.creado)) || (p && p.fecha) || (v && v.fecha) ||
@@ -5479,6 +5523,17 @@ function cargarTrabajos() {
     function presusDe(v) {
       return presus.filter(function (p) { return p.visita_id === v.id && p.estado !== "cancelado"; })
         .sort(function (a, b) { return a.id - b.id; });
+    }
+    // Las filas de los presupuestos de una visita (o de los directos de una
+    // solicitud): cada uno con obra, la suya; los que no la tienen, juntos.
+    function filasDe(s, v, suyos, todos) {
+      var sinObra = suyos.filter(function (p) { return !obraDe(p); });
+      suyos.forEach(function (p, i) {
+        var o = obraDe(p);
+        if (o) lista.push(trabajo(s, v, p, o, suyos.length > 1 ? "Presupuesto " + (i + 1) + " de " + suyos.length : "", null, todos));
+      });
+      if (sinObra.length) lista.push(trabajo(s, v, sinObra[sinObra.length - 1], null,
+        sinObra.length > 1 ? sinObra.length + " presupuestos sin obra" : "", sinObra, todos));
     }
     var lista = [];
     // Cada solicitud, con lo que ha salido de ella: sus visitas (con sus
@@ -5489,33 +5544,27 @@ function cargarTrabajos() {
       var directos = presus.filter(function (p) {
         return p.solicitud_id === s.id && !p.visita_id && p.estado !== "cancelado";
       }).sort(function (a, b) { return a.id - b.id; });
-      var filas = [];
-      vs.forEach(function (v) {
-        var suyos = presusDe(v);
-        if (!suyos.length) filas.push([v, null, ""]);
-        suyos.forEach(function (p, i) {
-          filas.push([v, p, suyos.length > 1 ? "Presupuesto " + (i + 1) + " de " + suyos.length : ""]);
-        });
-      });
-      directos.forEach(function (p, i) {
-        filas.push([null, p, directos.length > 1 ? "Presupuesto " + (i + 1) + " de " + directos.length : ""]);
-      });
-      if (!filas.length) {
+      var todos = vs.reduce(function (a, v) { return a.concat(presusDe(v)); }, directos)
+        .sort(function (a, b) { return a.id - b.id; });
+      if (!vs.length && !todos.length) {
         if (s.estado !== "descartada") lista.push(trabajo(s, null, null, null));
         return;
       }
-      filas.forEach(function (f) { lista.push(trabajo(s, f[0], f[1], f[1] ? obraDe(f[1]) : null, f[2])); });
+      vs.forEach(function (v) {
+        var suyos = presusDe(v);
+        if (suyos.length) filasDe(s, v, suyos, todos);
+        else lista.push(trabajo(s, v, null, null));
+      });
+      filasDe(s, null, directos, todos);
     });
     visitas.forEach(function (v) {
       if (usadaV[v.id]) return;
       // De una visita pueden salir varios presupuestos (el baño y la cocina,
-      // o una opción cara y otra barata): cada uno es su propio trabajo y
-      // sigue solo hasta la obra y la factura.
+      // o una opción cara y otra barata): al crear la obra se elige cuál, y
+      // desde ahí cada uno sigue por su lado.
       var suyos = presusDe(v);
       if (!suyos.length) lista.push(trabajo(null, v, null, null));
-      suyos.forEach(function (p, i) {
-        lista.push(trabajo(null, v, p, obraDe(p), suyos.length > 1 ? "Presupuesto " + (i + 1) + " de " + suyos.length : ""));
-      });
+      filasDe(null, v, suyos, suyos);
     });
     // Lo de antes del flujo (presupuestos sin visita, obras sin presupuesto)
     // también sale, para que no se pierda nada de vista.
@@ -5527,6 +5576,15 @@ function cargarTrabajos() {
     lista.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
     return lista;
   });
+}
+
+// Con varios presupuestos se pregunta cuál; con uno solo, se va directo.
+function elegirPresupuesto(presus, titulo, explica, alElegir) {
+  if (presus.length < 2) { alElegir(presus[0]); return; }
+  elegirOrigen(titulo, explica, presus.map(function (p) {
+    return { fila: p, txt: (p.numero || "#" + p.id) + " · " + eur(p.total),
+             sub: [fecha(p.fecha), p.estado, p.cliente].filter(Boolean).join(" · ") };
+  }), "", alElegir);
 }
 
 // Pinta los trabajos en «caja»: los cuatro pasos y el botón del siguiente.
@@ -5580,7 +5638,10 @@ function pintarTrabajos(caja, vis, volver) {
         pastilla(2, "Visita", t.paso > 2 ? (t.v ? true : "salto") : false, t.paso === 2,
                  t.v ? ' data-abre="v"' : null, t.v ? fecha(t.v.fecha) : (t.paso > 2 ? "sin visita" : "")) +
         pastilla(3, "Presupuesto", t.paso > 3, t.paso === 3,
-                 t.p ? ' data-abre="p"' : null, t.p ? (t.p.numero || "") + " · " + t.p.estado + " · " + eur(t.p.total) : t.paso === 3 ? "pendiente" : "") +
+                 t.p ? ' data-abre="p"' : null, t.juntos.length > 1
+                   ? plural(t.juntos.length, "presupuesto", "presupuestos") + ": " +
+                     t.juntos.map(function (p) { return eur(p.total); }).join(" / ")
+                   : t.p ? (t.p.numero || "") + " · " + t.p.estado + " · " + eur(t.p.total) : t.paso === 3 ? "pendiente" : "") +
         pastilla(4, "Obra", t.paso > 4, t.paso === 4, t.o ? ' data-abre="o"' : null, t.o ? (t.o.estado || "") : "") +
         pastilla(5, "Factura", t.cerrado, t.paso === 5 && !t.cerrado, f ? ' data-abre="f"' : null,
                  f ? (t.fs.length > 1 ? plural(t.fs.length, "factura", "facturas") : (f.numero || "") + " · " + f.estado) +
@@ -5597,7 +5658,10 @@ function pintarTrabajos(caja, vis, volver) {
         VOLVER = volver;
         if (a === "s") abrirFormulario("solicitudes", t.s);
         else if (a === "v") abrirVisita(t.v.id);
-        else if (a === "p") editarDocumento("presupuestos", t.p.id);
+        else if (a === "p") elegirPresupuesto(t.todos, "¿Qué presupuesto quieres ver?",
+          "Este trabajo tiene varios presupuestos." +
+            (t.o ? " El de esta obra es el " + esc(t.p.numero || "#" + t.p.id) + "." : ""),
+          function (p) { VOLVER = volver; editarDocumento("presupuestos", p.id); });
         else if (a === "o") abrirFichaObra(t.o.id);
         else editarDocumento("facturas", t.fs[0].id);
       });
@@ -5616,7 +5680,9 @@ function pintarTrabajos(caja, vis, volver) {
       else if (sig.dataset.sig === "presupuesto")
         editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
           cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id, solicitud_id: t.v.solicitud_id || null });
-      else if (sig.dataset.sig === "obra") obraDePresupuesto(t.p);
+      else if (sig.dataset.sig === "obra") elegirPresupuesto(t.libres, "Crear obra: ¿de qué presupuesto?",
+        "Hay varios presupuestos sin obra. Elige el que se va a hacer.",
+        function (p) { VOLVER = volver; obraDePresupuesto(p); });
       else facturaDeObra(t.o);
     }); });
   });
@@ -5650,9 +5716,9 @@ function verTrabajos() {
       actualizarUrl({ q: $("#buscar").value });
       var q = llano($("#buscar").value);
       var vis = lista.filter(function (t) {
-        return encaja(t, TRABAJOS_FILTRO) && (!q || llano([t.titulo, t.cliente, t.p && t.p.numero, t.o && t.o.titulo,
+        return encaja(t, TRABAJOS_FILTRO) && (!q || llano([t.titulo, t.cliente, t.o && t.o.titulo,
                                                             t.s && t.s.nombre, t.s && t.s.servicio]
-          .concat(t.fs.map(function (f) { return f.numero; })).join(" ")).indexOf(q) >= 0);
+          .concat(t.fs.concat(t.p ? [t.p] : [], t.juntos).map(function (f) { return f.numero; })).join(" ")).indexOf(q) >= 0);
       });
       var caja = $("#tr-lista");
       if (!vis.length) {
