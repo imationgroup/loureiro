@@ -541,10 +541,12 @@ def contact(payload: ContactPayload, request: Request, tareas: BackgroundTasks):
                 # creó con DEFAULT 'nueva', y SQLite no deja cambiar un valor por
                 # defecto sin rehacer la tabla entera.
                 """INSERT INTO solicitudes
-                       (nombre, email, telefono, servicio, mensaje, ip, estado, origen, procedencia)
-                   VALUES (?,?,?,?,?,?,'pendiente',?,?)""",
+                       (nombre, email, telefono, servicio, mensaje, ip, estado, origen, procedencia,
+                        usuario_id)
+                   VALUES (?,?,?,?,?,?,'pendiente',?,?,?)""",
                 (name, sender_email, phone if phone != "No facilitado" else None,
-                 service, payload.message.strip(), ip, origen, web["nombre"] if web else None),
+                 service, payload.message.strip(), ip, origen, web["nombre"] if web else None,
+                 auth.responsable_por_defecto()),
             ).lastrowid
         guardada = True
     except Exception:  # noqa: BLE001

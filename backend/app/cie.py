@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import cie_pdf, db
-from .auth import (comprobar_referencias, es_admin, exigir, filtro_responsable,
+from .auth import (comprobar_referencias, es_admin, exigir, filtro_responsable, responsable_por_defecto,
                    sesion_actual)
 from .documentos import siguiente_numero
 
@@ -172,7 +172,7 @@ def crear(cert: Certificado, u: dict = Depends(sesion_actual)):
     circuitos = cert.circuitos
     comprobar_referencias(u, datos)
     # Lo que se crea es de quien lo crea; el administrador puede repartirlo.
-    datos["usuario_id"] = datos.get("usuario_id") if es_admin(u) else u["id"]
+    datos["usuario_id"] = (datos.get("usuario_id") or responsable_por_defecto()) if es_admin(u) else u["id"]
     datos["fecha"] = datos.get("fecha") or date.today().isoformat()
 
     columnas = [k for k in CAMPOS if k in datos] + ["usuario_id", "numero"]

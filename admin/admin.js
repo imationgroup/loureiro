@@ -266,6 +266,9 @@ var YO = null;
 // Categorías de gasto en las que se pide el proveedor. La misma lista que
 // CATEGORIAS_CON_PROVEEDOR en listas.py.
 var CATEGORIAS_CON_PROVEEDOR = ["material", "subcontrata", "desplazamiento", "empresa", "otros"];
+// En quién empieza el responsable de lo nuevo: lo dice el servidor (Andrés
+// Alonso Martínez, si está en Equipo). A un miembro, siempre él mismo.
+function respDefecto() { return (YO && (YO.responsable_defecto || YO.id)) || ""; }
 function esAdmin() { return !!YO && YO.rol === "admin"; }
 // Ver clientes es un permiso (Equipo → Clientes). Sin él no sale nada de
 // ningún cliente en ninguna parte: ni columnas, ni campos, ni filtros. El
@@ -1210,8 +1213,8 @@ MODULOS.facturas.menu = "Factura";
 // lo que crea un miembro es suyo sin preguntar.
 ["agenda", "solicitudes", "clientes", "obras", "notas", "costes", "ingresos", "tiempos"].forEach(function (k) {
   MODULOS[k].campos.push({ c: "usuario_id", t: "Responsable", tipo: "ref", de: "equipo",
-    soloAdmin: true, pordefecto: "yo",
-    ayuda: "Solo lo ven esa persona y el administrador. Empieza puesto en ti." });
+    soloAdmin: true, pordefecto: "responsable",
+    ayuda: "Solo lo ven esa persona y el administrador." });
   if (MODULOS[k].columnas) {
     MODULOS[k].columnas.push({ c: "usuario_id", t: "Responsable", tipo: "ref", de: "equipo", soloAdmin: true });
   }
@@ -1885,13 +1888,13 @@ function campoHTML(campo, valor, esNuevo) {
     // para que el campo no salga vacío y se pierda al guardar.
     if (/^\d{4}-\d{2}-\d{2}$/.test(v)) v += "T00:00";
   }
-  // El responsable y el profesional se ponen en quien ha entrado siempre que
+  // El responsable por defecto y el profesional de quien ha entrado se ponen siempre que
   // estén vacíos, también al editar algo que no tenía a nadie. El resto de
   // valores por defecto, solo en lo nuevo.
-  var deSesion = campo.pordefecto === "yo" || campo.pordefecto === "miProfesional";
+  var deSesion = campo.pordefecto === "responsable" || campo.pordefecto === "miProfesional";
   if ((esNuevo || deSesion) && v === "" && campo.pordefecto !== undefined) {
     v = campo.pordefecto === "hoy" ? new Date().toISOString().slice(0, 10)
-      : campo.pordefecto === "yo" ? ((YO && YO.id) || "")
+      : campo.pordefecto === "responsable" ? respDefecto()
       : campo.pordefecto === "miProfesional" ? ((YO && YO.profesional_id) || "")
       : campo.pordefecto;
   }
@@ -5732,7 +5735,7 @@ function abrirVisita(id, inicial) {
   ].concat(esAdmin() ? [cargarRef("equipo")] : [])).then(function (res) {
     var v = res[0] || Object.assign({
       fecha: new Date().toISOString().slice(0, 10), fotos: [], presupuestos: [],
-      usuario_id: YO && YO.id      // lo que se crea es de quien lo crea
+      usuario_id: respDefecto()
     }, inicial || {});
     var nuevas = [];               // fotos elegidas, ya reducidas, sin subir
 
@@ -5783,7 +5786,7 @@ function abrirVisita(id, inicial) {
         ? '<div class="campo"><label for="v-resp">Responsable</label><select id="v-resp">' +
           '<option value="">— nadie: solo el administrador —</option>' +
           (cache.equipo || []).map(function (o) {
-            return '<option value="' + o.id + '"' + (String(o.id) === String(v.usuario_id || (YO && YO.id)) ? " selected" : "") + ">" +
+            return '<option value="' + o.id + '"' + (String(o.id) === String(v.usuario_id || respDefecto()) ? " selected" : "") + ">" +
                    esc(o.nombre || o.email) + "</option>";
           }).join("") + "</select>" +
           '<small style="color:var(--muted-2);font-size:.79rem">Solo lo ven esa persona y el administrador.</small></div>'
@@ -6862,7 +6865,7 @@ function editarDocumento(tipo, id, inicial) {
     var doc = res[0] || Object.assign({
       lineas: [], estado: ESTADOS_DOC[tipo][0],
       fecha: new Date().toISOString().slice(0, 10),
-      usuario_id: YO && YO.id      // lo que se crea es de quien lo crea
+      usuario_id: respDefecto()
     }, inicial || {});
     var estadoAntes = doc.estado;   // para saber si al guardar pasa a aceptado
     var lineas = (doc.lineas || []).map(function (l) {
@@ -7014,7 +7017,7 @@ function editarDocumento(tipo, id, inicial) {
         : "") +
       (esAdmin()
         ? '<div class="campo"><label for="d-resp">Responsable</label><select id="d-resp">' +
-          opciones("equipo", doc.usuario_id || (YO && YO.id)) + "</select>" +
+          opciones("equipo", doc.usuario_id || respDefecto()) + "</select>" +
           '<small style="color:var(--muted-2);font-size:.79rem">Solo lo ven esa persona y el administrador.</small></div>'
         : "") +
       '<label style="font-size:.83rem;color:var(--muted);display:block;margin:18px 0 8px">Líneas</label>' +
@@ -7633,7 +7636,7 @@ function editarCie(id) {
       empresa_nif: CIE_FIRMA.empresa_nif,
       instalador: CIE_FIRMA.instalador,
       instalador_nif: CIE_FIRMA.instalador_nif,
-      usuario_id: YO && YO.id
+      usuario_id: respDefecto()
     };
     var circuitos = (c.circuitos || []).slice(0, CIE_FILAS);
     while (circuitos.length < CIE_FILAS) circuitos.push({});
@@ -8266,7 +8269,7 @@ function editarRecomendacion(id) {
     var h = res[0] || {
       fecha: new Date().toISOString().slice(0, 10),
       autor: (YO && YO.nombre) || "",
-      usuario_id: YO && YO.id,
+      usuario_id: respDefecto(),
       puntos: []
     };
     // Las recomendaciones, tal como se van escribiendo. Se pintan desde aquí.
@@ -8571,7 +8574,7 @@ function editarTest(id) {
     var t = res[1] || {
       fecha: new Date().toISOString().slice(0, 10),
       instalador: (YO && YO.nombre) || "",
-      usuario_id: YO && YO.id,
+      usuario_id: respDefecto(),
       respuestas: { estados: {}, valores: {} }
     };
     // Lo marcado. Es lo único que se manda al servidor para que haga la cuenta.
