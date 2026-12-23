@@ -967,6 +967,17 @@ var MODULOS = {
             .catch(error);
         } }
     ],
+    // Casillas para marcar varios como pagados de una vez (solo el
+    // administrador). Los que tienen una modificación pedida, no: primero se
+    // aprueba o se rechaza.
+    seleccion: {
+      puede: function (f) { return !Number(f.pagado) && !gastoConClave(f, "modificacion"); },
+      resumen: function (filas) {
+        return plural(filas.length, "gasto", "gastos") + " · " +
+               eur(filas.reduce(function (a, f) { return a + conIva(f); }, 0));
+      },
+      boton: "Marcar como pagados", fn: function (filas) { pagarGastos(filas); }
+    },
     // Desplegable encima de la tabla para ver los gastos de una sola obra.
     filtro: { c: "obra_id", de: "obras", todos: "Todas las obras", vacio: "Sin obra",
               cliente: "clientes" },
@@ -1586,7 +1597,7 @@ function verTabla(clave) {
           : "") +
         (m.encima ? '<div id="tabla-encima"></div>' : "") +
         (m.resumen ? '<div id="tabla-resumen"></div>' : "") +
-        '<div class="tabla-caja"><div class="tabla-scroll" id="caja-tabla"></div>' +
+        '<div class="tabla-caja"><div class="tabla-sel" id="tabla-sel" hidden></div><div class="tabla-scroll" id="caja-tabla"></div>' +
         (m.suma ? '<div class="tabla-suma" id="tabla-suma"></div>' : "") + "</div>";
 
       function clientesEscritos() { return clientesQueEncajan(fil.cliente, est && est.cliente); }
@@ -1783,21 +1794,51 @@ function celda(col, fila) {
   return esc(v) || "—";
 }
 
+// Las casillas de una tabla y la barra con lo marcado y su botón.
+function activarSeleccion(sel, caja, filas) {
+  var barra = $("#tabla-sel"), todos = $("#sel-todos"), casillas = $$("[data-sel]", caja);
+  function marcadas() {
+    var ids = casillas.filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.sel; });
+    return filas.filter(function (f) { return ids.indexOf(String(f.id)) >= 0; });
+  }
+  function pintar() {
+    var ms = marcadas();
+    casillas.forEach(function (c) { c.closest("tr").classList.toggle("is-sel", c.checked); });
+    todos.checked = ms.length === casillas.length;
+    todos.indeterminate = ms.length > 0 && ms.length < casillas.length;
+    barra.hidden = !ms.length;
+    if (!ms.length) return;
+    barra.innerHTML = "<b>" + esc(sel.resumen(ms)) + "</b>" +
+      '<button class="btn btn--fant btn--sm" id="sel-nada">Quitar selección</button>' +
+      '<button class="btn btn--amber btn--sm" id="sel-ok">' + svg(ico.ok) + esc(sel.boton) + "</button>";
+    $("#sel-nada").addEventListener("click", function () { marcar(false); });
+    $("#sel-ok").addEventListener("click", function () { sel.fn(marcadas()); });
+  }
+  function marcar(v) { casillas.forEach(function (c) { c.checked = v; }); pintar(); }
+  todos.addEventListener("change", function () { marcar(todos.checked); });
+  casillas.forEach(function (c) { c.addEventListener("change", pintar); });
+}
+
 // Botones propios de cada fila, además de editar y borrar.
 function accionesDe(m) { return m.acciones || (m.accion ? [m.accion] : []); }
 
 function pintarFilas(clave, filas) {
   var m = MODULOS[clave], caja = $("#caja-tabla");
+  // Al filtrar o buscar se empieza de cero: nunca queda marcado algo que no se ve.
+  if ($("#tabla-sel")) $("#tabla-sel").hidden = true;
   if (!filas.length) {
     caja.innerHTML = '<div class="vacia">Todavía no hay nada aquí. Pulsa «Nuevo» para empezar.</div>';
     return;
   }
-  var h = "<table><thead><tr>";
   var cols = columnasDe(m);
+  var sel = m.seleccion && esAdmin() && filas.some(m.seleccion.puede) ? m.seleccion : null;
+  var h = "<table><thead><tr>" + (sel
+    ? '<th class="sel"><input type="checkbox" id="sel-todos" aria-label="Seleccionar todos los que se ven"></th>' : "");
   cols.forEach(function (c) { h += '<th' + (c.num ? ' class="num"' : "") + ">" + esc(c.t) + "</th>"; });
   h += '<th class="num">Acciones</th></tr></thead><tbody>';
   filas.forEach(function (f) {
-    h += "<tr>";
+    h += "<tr>" + (sel ? '<td class="sel">' + (sel.puede(f)
+      ? '<input type="checkbox" data-sel="' + f.id + '" aria-label="Seleccionar ' + esc(f.concepto || f.nombre || "") + '">' : "") + "</td>" : "");
     cols.forEach(function (c, i) {
       // La primera columna (el nombre) lleva a la ficha, si el módulo la tiene.
       var v = celda(c, f);
@@ -1816,6 +1857,7 @@ function pintarFilas(clave, filas) {
   });
   caja.innerHTML = h + "</tbody></table>";
   activarEnlacesFicha(caja);
+  if (sel) activarSeleccion(sel, caja, filas);
 
   $$("[data-editar]", caja).forEach(function (b) {
     b.addEventListener("click", function () {
@@ -6338,9 +6380,44 @@ var TAREAS_FILTRO = "pendiente";
 
 // ¿Está el gasto esperando a que lo apruebe el administrador? Se mira por la
 // clave del estado, no por el nombre, que se puede cambiar.
-function gastoEnAprobacion(f) {
+function gastoConClave(f, clave) {
   return (cache["listas/gasto-estados"] || []).some(function (e) {
-    return e.clave === "validacion" && e.nombre === f.estado;
+    return e.clave === clave && e.nombre === f.estado;
+  });
+}
+function gastoEnAprobacion(f) { return gastoConClave(f, "validacion"); }
+// Varios gastos pagados de una vez. Se confirma antes, con el total delante; si
+// hay más de un estado que cuente como pagado, se elige cuál.
+function pagarGastos(filas) {
+  var estados = (cache["listas/gasto-estados"] || []).filter(function (e) { return e.pagado; });
+  if (!estados.length) { avisar("No hay ningún estado de pagado en Gastos › Estados", "err"); return; }
+  var sinAprobar = filas.filter(gastoEnAprobacion).length;
+  modal("Marcar como pagados",
+    '<div class="aviso aviso--err" id="pg-err" hidden></div>' +
+    '<p style="margin-top:0">' + esc(MODULOS.costes.seleccion.resumen(filas)) + " (IVA incluido)</p>" +
+    (sinAprobar
+      ? '<div class="aviso aviso--aviso">' + (sinAprobar === 1 ? "Uno está pendiente de aprobación: quedará aprobado y pagado."
+          : sinAprobar + " están pendientes de aprobación: quedarán aprobados y pagados.") + "</div>" : "") +
+    (estados.length > 1
+      ? '<div class="campo"><label for="pg-estado">Estado</label><select id="pg-estado">' + estados.map(function (e) {
+          return "<option>" + esc(e.nombre) + "</option>"; }).join("") + "</select></div>" : ""),
+    '<button class="btn btn--fant" id="pg-no">Cancelar</button>' +
+    '<button class="btn btn--amber" id="pg-si">Marcar como pagados</button>');
+  $("#pg-no").addEventListener("click", cerrarModal);
+  $("#pg-si").addEventListener("click", function () {
+    var btn = this;
+    btn.disabled = true;
+    api("/api/admin/costes/pagar", { metodo: "POST", datos: {
+      ids: filas.map(function (f) { return f.id; }),
+      estado: $("#pg-estado") ? $("#pg-estado").value : estados[0].nombre
+    } }).then(function (r) {
+      invalidar(); cerrarModal(); actualizarCampana();
+      avisar(plural(r.pagados, "gasto pagado", "gastos pagados"));
+      ir("costes");
+    }).catch(function (e) {
+      $("#pg-err").textContent = e.message; $("#pg-err").hidden = false;
+      btn.disabled = false;
+    });
   });
 }
 // Opciones del filtro de fechas: cada año con los meses que tienen algo,
