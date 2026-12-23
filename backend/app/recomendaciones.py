@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import db, recomendaciones_pdf
-from .auth import (comprobar_referencias, es_admin, exigir, filtro_responsable,
+from .auth import (comprobar_referencias, es_admin, exigir, filtro_responsable, responsable_por_defecto,
                    sesion_actual)
 from .documentos import siguiente_numero
 
@@ -119,7 +119,7 @@ def crear(hoja: Hoja, u: dict = Depends(sesion_actual)):
     datos = hoja.model_dump()
     comprobar_referencias(u, datos)
     # Lo que se crea es de quien lo crea; el administrador puede repartirlo.
-    datos["usuario_id"] = datos.get("usuario_id") if es_admin(u) else u["id"]
+    datos["usuario_id"] = (datos.get("usuario_id") or responsable_por_defecto()) if es_admin(u) else u["id"]
     datos["fecha"] = datos.get("fecha") or date.today().isoformat()
     puntos = _limpios(hoja.puntos)
     recuento = _recuento(puntos)

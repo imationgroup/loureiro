@@ -43,7 +43,7 @@ from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
                    cerrar_sesion, es_admin, exigir, filtro_responsable, fijar_responsable,
                    exigir_admin, proveedores_suyos, sin_clientes, ve_clientes,
                    limpiar_intentos, obras_suyas, clientes_suyos, publico, puede,
-                   registrar_intento, sesion_actual,
+                   registrar_intento, responsable_por_defecto, sesion_actual,
                    usuario_por_email, verificar_password)
 
 router = APIRouter(prefix="/api/admin", tags=["panel"])
@@ -1107,7 +1107,7 @@ def _enlazar_con_cliente(s: dict, u: dict, origen: str = "una solicitud de la we
     existente, como = _cliente_que_encaja(u, email, s.get("nombre") or "", por_nombre)
 
     # El cliente nuevo es de quien lleva la solicitud.
-    responsable = s.get("usuario_id") if es_admin(u) else u["id"]
+    responsable = (s.get("usuario_id") or responsable_por_defecto()) if es_admin(u) else u["id"]
 
     with db.tx() as con:
         if existente:

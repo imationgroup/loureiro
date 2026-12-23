@@ -42,6 +42,7 @@ import logging
 import os
 import secrets
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request, status
@@ -306,13 +307,33 @@ def comprobar_referencias(u: dict, datos: dict, existente: dict | None = None):
             raise HTTPException(422, f"No puedes usar {que}: lo lleva otra persona del equipo.")
 
 
+# Quién lleva las cosas mientras el administrador no diga otra cosa (pedido el
+# 2026-12-24). Se busca por el nombre que tiene en Equipo, sin mirar tildes ni
+# mayúsculas; el completo gana al corto.
+RESPONSABLE_POR_DEFECTO = ("andres alonso martinez", "andres alonso")
+
+
+def _nombre_llano(nombre: str | None) -> str:
+    sin_tildes = unicodedata.normalize("NFD", nombre or "").encode("ascii", "ignore").decode()
+    return " ".join(sin_tildes.lower().split())
+
+
+def responsable_por_defecto() -> int | None:
+    """El id del responsable por defecto, o None si no está en Equipo o su
+    cuenta está desactivada."""
+    por_nombre = {}
+    for r in db.filas("SELECT id, nombre FROM usuarios WHERE activo = 1 ORDER BY id"):
+        por_nombre.setdefault(_nombre_llano(r["nombre"]), r["id"])
+    return next((por_nombre[n] for n in RESPONSABLE_POR_DEFECTO if n in por_nombre), None)
+
+
 def fijar_responsable(u: dict, entrada: dict, datos: dict, creando: bool):
     """Decide el responsable (usuario_id) de lo que se va a guardar.
 
     - Un miembro no elige: lo que crea es suyo y no se lo puede pasar a otro.
     - El administrador puede ponerlo o cambiarlo. Si al crear no dice nada,
-      lo que hace es suyo: es lo normal, y así lo que se da de alta desde
-      fuera del panel no queda sin dueño. Para dejarlo en blanco a propósito
+      es del responsable por defecto (y si no está en Equipo, suyo): así lo
+      que se da de alta desde fuera del panel no queda sin dueño. Para dejarlo en blanco a propósito
       hay que mandar el responsable vacío, que es lo que hace el desplegable
       con «— nadie —».
 
@@ -326,7 +347,7 @@ def fijar_responsable(u: dict, entrada: dict, datos: dict, creando: bool):
         return
     if "usuario_id" not in entrada:
         if creando:
-            datos["usuario_id"] = u["id"]
+            datos["usuario_id"] = responsable_por_defecto() or u["id"]
         return
     valor = entrada["usuario_id"]
     if valor in (None, ""):
@@ -370,6 +391,8 @@ def publico(u: dict) -> dict:
         "ve_clientes": ve_clientes(u),
         "profesional_id": u.get("profesional_id"),
         "suplantado_por": u.get("suplantado_por"),
+        # En quién empieza el desplegable de responsable, que solo ve el admin.
+        "responsable_defecto": (responsable_por_defecto() or u["id"]) if es_admin(u) else None,
     }
 
 

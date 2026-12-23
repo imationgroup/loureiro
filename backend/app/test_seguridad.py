@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from . import db, test_seguridad_pdf
 from . import test_seguridad_puntos as puntos
-from .auth import (comprobar_referencias, es_admin, exigir, filtro_responsable,
+from .auth import (comprobar_referencias, es_admin, exigir, filtro_responsable, responsable_por_defecto,
                    sesion_actual)
 from .documentos import siguiente_numero
 
@@ -122,7 +122,7 @@ def crear(test: Test, u: dict = Depends(sesion_actual)):
     datos = test.model_dump()
     comprobar_referencias(u, datos)
     # Lo que se crea es de quien lo crea; el administrador puede repartirlo.
-    datos["usuario_id"] = datos.get("usuario_id") if es_admin(u) else u["id"]
+    datos["usuario_id"] = (datos.get("usuario_id") or responsable_por_defecto()) if es_admin(u) else u["id"]
     datos["fecha"] = datos.get("fecha") or date.today().isoformat()
     respuestas = puntos.limpiar(datos["respuestas"])
     resumen = _resumen(puntos.evaluar(respuestas))
