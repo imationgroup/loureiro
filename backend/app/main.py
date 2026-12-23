@@ -164,6 +164,7 @@ def _arranque():
     documentos.rehacer_ingresos_de_facturas()
     cerrar_cronometros()
     auth.sembrar_admin()
+    auth.clientes_al_responsable()
     rellenar_terminadas()
     log.info("base de datos lista en %s", db.RUTA_DB)
     recordatorios.arrancar()

@@ -38,6 +38,7 @@ desde la siguiente petición, sin esperar a que caduque nada.
 import base64
 import hashlib
 import hmac
+import json
 import logging
 import os
 import secrets
@@ -325,6 +326,26 @@ def responsable_por_defecto() -> int | None:
     for r in db.filas("SELECT id, nombre FROM usuarios WHERE activo = 1 ORDER BY id"):
         por_nombre.setdefault(_nombre_llano(r["nombre"]), r["id"])
     return next((por_nombre[n] for n in RESPONSABLE_POR_DEFECTO if n in por_nombre), None)
+
+
+def clientes_al_responsable():
+    """Una vez (pedido el 2026-12-24): todos los clientes pasan al responsable
+    por defecto. En `ajustes` queda quién llevaba cada uno ({cliente: usuario},
+    con null si nadie), por si hay que deshacerlo. Si el responsable aún no
+    está en Equipo no se hace nada y se vuelve a mirar en el próximo arranque."""
+    marca = "migracion_clientes_responsable_2026_12_24"
+    if db.fila("SELECT 1 FROM ajustes WHERE clave = ?", (marca,)):
+        return
+    id_ = responsable_por_defecto()
+    if not id_:
+        log.warning("clientes sin pasar al responsable por defecto: no está en Equipo")
+        return
+    with db.tx() as con:
+        antes = {r["id"]: r["usuario_id"] for r in con.execute(
+            "SELECT id, usuario_id FROM clientes WHERE usuario_id IS NOT ?", (id_,))}
+        con.execute("UPDATE clientes SET usuario_id = ? WHERE usuario_id IS NOT ?", (id_, id_))
+        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?)", (marca, json.dumps(antes)))
+    log.info("%d clientes pasados al responsable por defecto", len(antes))
 
 
 def fijar_responsable(u: dict, entrada: dict, datos: dict, creando: bool):
