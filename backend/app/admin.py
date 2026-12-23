@@ -704,6 +704,41 @@ def validar_gasto(id_: int, u: dict = Depends(sesion_actual)):
     return _validar_gasto(id_)
 
 
+class PagoGastos(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=5000)
+    estado: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/costes/pagar")
+def pagar_gastos(p: PagoGastos, u: dict = Depends(sesion_actual)):
+    """El administrador marca varios gastos como pagados de una vez.
+
+    O todos o ninguno: si alguno ya no existe o tiene una modificación
+    esperando, no se toca nada. Los que estaban pendientes de aprobación
+    quedan aprobados, como al cambiarles el estado a mano."""
+    exigir_admin(u)
+    e = db.fila("SELECT nombre, pagado FROM gasto_estados WHERE nombre = ? COLLATE NOCASE", (p.estado,))
+    if not e or not e["pagado"]:
+        raise HTTPException(422, "Ese estado no cuenta como pagado.")
+    mod = estado_con_clave("modificacion")
+    ids = sorted(set(p.ids))
+    n = 0
+    with db.tx() as con:
+        for id_ in ids:
+            g = con.execute("SELECT concepto, estado, pagado FROM costes WHERE id = ?", (id_,)).fetchone()
+            if not g:
+                raise HTTPException(404, "Uno de los gastos ya no existe. Recarga la lista.")
+            if mod and g["estado"] == mod["nombre"]:
+                raise HTTPException(409, f"«{g['concepto']}» tiene una modificación pedida: "
+                                         "apruébala o recházala antes de pagarlo.")
+            if g["pagado"]:
+                continue
+            con.execute("UPDATE costes SET estado = ?, pagado = 1 WHERE id = ?", (e["nombre"], id_))
+            _cerrar_validacion(con, id_)
+            n += 1
+    return {"ok": True, "pagados": n}
+
+
 class PeticionEdicion(BaseModel):
     cambios: dict[str, Any] = Field(default_factory=dict)
     motivo: str = Field(default="", max_length=1000)
