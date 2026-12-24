@@ -910,6 +910,11 @@ var MODULOS = {
       var inp = $('#f-form [data-busca="presupuesto_id"]');
       var campo = MODULOS.obras.campos.filter(function (c) { return c.c === "presupuesto_id"; })[0];
       var op = inp && campo && buscaElegida(campo, inp.value);
+      if (!inp) {
+        var marcado = $("#f-presus input:checked");
+        op = marcado && { fila: (cache["documentos/presupuestos"] || []).filter(function (p) {
+          return String(p.id) === marcado.value; })[0] || {} };
+      }
       return op && op.fila.cliente_final_id;
     } },
     campos: [
@@ -924,6 +929,9 @@ var MODULOS = {
         filtra: function (p) { return p.estado !== "cancelado"; },
         trae: [{ campo: "importe_venta", de: "base" },
                { campo: "cliente_id", de: "cliente_id" }],
+        // Al editar, casillas para marcar uno o varios (ver marcasDeObra). Un
+        // buscador ya relleno solo sugiere lo que tiene escrito: no dejaba elegir.
+        marcasAlEditar: true,
         ayuda: "De aquí salen el importe y el cliente de la obra. Los cancelados no se ofrecen." },
       { c: "importe_venta", t: "Importe presupuestado al cliente (sin IVA)", tipo: "eurofijo", soloAdmin: true,
         placeholder: "Sale del presupuesto que elijas" },
@@ -1997,6 +2005,8 @@ function campoHTML(campo, valor, esNuevo) {
          ' list="lista-' + campo.c + '" autocomplete="off"' +
          ' placeholder="Escribe para filtrar…" value="' + esc(v) + '">' +
          '<datalist id="lista-' + campo.c + '"></datalist>';
+  } else if (campo.marcasAlEditar && !esNuevo) {
+    h += '<div id="f-presus"><small style="color:var(--muted)">Cargando presupuestos…</small></div>';
   } else if (campo.tipo === "busca") {
     // Desplegable con buscador. Un <select> con doscientos presupuestos no hay
     // quien lo mire: aquí se escribe el número o el nombre del cliente y la
@@ -2399,6 +2409,8 @@ function abrirFormulario(clave, registro, inicial) {
       selCliente.addEventListener("change", filtrarSugerencias);
     }
 
+    var marcas = $("#f-presus") ? marcasDeObra(registro, selCliente) : null;
+
     // Al elegir en un desplegable con buscador, el campo que depende de él se
     // rellena solo (el importe de la obra sale del presupuesto). Si lo escrito
     // no es ninguna de las opciones se borra: dejar un texto a medias haría
@@ -2701,6 +2713,11 @@ function abrirFormulario(clave, registro, inicial) {
         var elegido = clientePorNombre(inpCli.dataset.cliente, inpCli.value);
         if (elegido) datos.cliente_id = elegido.id;
       }
+      if (marcas && marcas.listo()) {
+        if (marcas.cambia() && !marcas.ids().length) falta = falta || "Presupuesto (marca al menos uno)";
+        // El importe lo calcula el servidor con los presupuestos marcados.
+        if (marcas.ids().length) delete datos.importe_venta;
+      }
       if (falta) { var e = $("#f-err"); e.textContent = "Falta: " + falta; e.hidden = false; return; }
       if (m.conIva && datos.importe !== undefined) {
         // Con cuatro decimales: la base de 110 € al 10 % es 100, no 99,999999…
@@ -2734,8 +2751,13 @@ function abrirFormulario(clave, registro, inicial) {
           });
         return;
       }
-      api("/api/admin/" + m.recurso + (editando ? "/" + registro.id : ""),
-          { metodo: editando ? "PUT" : "POST", datos: datos })
+      // Primero los presupuestos: si alguno no se puede poner, no se guarda nada.
+      Promise.resolve(marcas && marcas.listo() && marcas.cambia()
+        ? api("/api/admin/obras/" + registro.id + "/presupuestos", { metodo: "PUT", datos: { ids: marcas.ids() } }) : null)
+        .then(function () {
+          return api("/api/admin/" + m.recurso + (editando ? "/" + registro.id : ""),
+                     { metodo: editando ? "PUT" : "POST", datos: datos });
+        })
         .then(function (r) {
           // A partir de aquí ya existe: si falla una imagen, el siguiente
           // Guardar edita en vez de crear otra.
@@ -4659,71 +4681,132 @@ function verFichaObra() {
     }).catch(fichaFallida("obras", "No se pudo abrir la obra."));
 }
 
-// Qué presupuesto o presupuestos lleva la obra. Se ofrecen los que ya tiene, los
-// de la misma solicitud o visita y los demás del cliente que no sean de otra obra.
+// Qué presupuesto o presupuestos lleva la obra: lo usan la ficha y el
+// formulario de editar. Se ofrecen los que ya tiene, los de la misma solicitud
+// o visita y los demás del cliente; sin cliente, todos. Los que cuentan en otra
+// obra salen sin poder marcarse, diciendo en cuál están.
+function presusParaObra(o, todos, obras, cliente) {
+  var ocupa = {}, titulos = {};
+  obras.forEach(function (x) {
+    titulos[x.id] = x.titulo;
+    if (x.id !== o.id && x.presupuesto_id) ocupa[x.presupuesto_id] = x.titulo;
+  });
+  todos.forEach(function (p) {
+    if (p.obra_id && p.obra_id !== o.id && Number(p.en_obra)) ocupa[p.id] = titulos[p.obra_id] || p.obra || "otra obra";
+  });
+  function va(p) { return p.id === o.presupuesto_id || (p.obra_id === o.id && Number(p.en_obra) && p.estado !== "cancelado"); }
+  var suyos = todos.filter(function (p) { return p.id === o.presupuesto_id || p.obra_id === o.id; });
+  function mismo(p) {
+    return p.obra_id === o.id || suyos.some(function (x) {
+      return (x.solicitud_id && x.solicitud_id === p.solicitud_id) || (x.visita_id && x.visita_id === p.visita_id);
+    });
+  }
+  var clientes = suyos.map(function (x) { return x.cliente_id; }).concat([Number(cliente) || null]).filter(Boolean);
+  function delCliente(p) {
+    return !clientes.length || clientes.indexOf(p.cliente_id) >= 0 || clientes.indexOf(p.cliente_final_id) >= 0;
+  }
+  function orden(p) { return va(p) ? 0 : ocupa[p.id] ? 3 : mismo(p) ? 1 : 2; }
+  var lista = todos.filter(function (p) {
+    return va(p) || (p.estado !== "cancelado" && (mismo(p) || delCliente(p)));
+  }).sort(function (a, b) { return orden(a) - orden(b) || b.id - a.id; });
+  return { lista: lista, va: va, mismo: mismo, ocupa: ocupa };
+}
+function sumaPresus(ps) { return ps.reduce(function (a, p) { return a + (Number(p.total) || 0); }, 0); }
+// Las casillas dentro de «caja». «marcados», los ids puestos; «alCambiar(ps)».
+function pintarMarcasPresus(caja, d, marcados, alCambiar) {
+  caja.innerHTML = '<div class="eo-lista eo-lista--marcas">' + d.lista.map(function (p) {
+    var enOtra = !d.va(p) && d.ocupa[p.id];
+    return '<label class="eo-item eo-item--marca' + (enOtra ? " eo-item--no" : "") + '"><input type="checkbox" value="' + p.id + '"' +
+      (marcados.indexOf(p.id) >= 0 && !enOtra ? " checked" : "") + (enOtra ? " disabled" : "") + ">" +
+      "<span><b>" + esc((p.numero || "#" + p.id) + " · " + eur(p.total)) + "</b><small>" +
+      esc([fecha(p.fecha), p.firmado_el ? "firmado" : p.estado, p.cliente,
+           enOtra ? "ya está en la obra «" + enOtra + "»" : d.mismo(p) ? "" : "de otra solicitud"]
+        .filter(Boolean).join(" · ")) + "</small></span></label>";
+  }).join("") + '</div><p class="eo-total"></p>';
+  function leer() {
+    var ids = $$("input", caja).filter(function (i) { return i.checked; }).map(function (i) { return Number(i.value); });
+    return d.lista.filter(function (p) { return ids.indexOf(p.id) >= 0; });
+  }
+  function total() {
+    var ms = leer();
+    $(".eo-total", caja).innerHTML = ms.length ? "Total de la obra: <b>" + eur(sumaPresus(ms)) + "</b> con IVA"
+      : d.lista.length ? "Marca al menos uno." : "Este cliente no tiene presupuestos.";
+    return ms;
+  }
+  $$("input", caja).forEach(function (i) { i.addEventListener("change", function () { alCambiar(total()); }); });
+  total();
+  return leer;
+}
+// El principal (del que salen el cliente final y las notas) va el primero, y no
+// cambia mientras siga marcado.
+function idsDeMarcados(o, ms) {
+  var ids = ms.map(function (p) { return p.id; });
+  return ids.indexOf(o.presupuesto_id) >= 0
+    ? [o.presupuesto_id].concat(ids.filter(function (i) { return i !== o.presupuesto_id; })) : ids;
+}
+// El título automático de la obra con los presupuestos marcados, o null.
+function tituloConMarcados(o, d, ms) {
+  if (!ms.length) return null;
+  var antes = d.lista.filter(d.va), nombres = d.lista.map(tituloDePresupuesto);
+  if (antes.length) nombres.unshift(tituloDePresupuesto(Object.assign({}, antes.filter(function (p) {
+    return p.id === o.presupuesto_id; })[0] || antes[0], { total: sumaPresus(antes) })));
+  var principal = ms.filter(function (p) { return p.id === idsDeMarcados(o, ms)[0]; })[0];
+  return tituloConOtroPresupuesto(o.titulo, nombres, Object.assign({}, principal, { total: sumaPresus(ms) }));
+}
+// Las casillas del formulario de editar la obra.
+function marcasDeObra(o, selCliente) {
+  var caja = $("#f-presus"), d = null, leer = null, obras = [], antes = [];
+  var tit = $("#c-titulo"), puesto = o.titulo;
+  function alCambiar(ms) {
+    // El título automático y el importe se ponen al día a la vista.
+    var t = tituloConMarcados(o, d, ms);
+    if (t && tit && tit.value === puesto) { tit.value = t; puesto = t; }
+    var imp = $("#c-importe_venta");
+    if (imp && ms.length) {
+      var base = ms.reduce(function (a, p) { return a + (Number(p.base) || 0); }, 0);
+      imp.dataset.valor = base; imp.value = eur(base);
+    }
+    if (ms.length && selCliente && !selCliente.value && ms[0].cliente_id) selCliente.value = ms[0].cliente_id;
+  }
+  function pintar(ids) {
+    d = presusParaObra(o, cache["documentos/presupuestos"] || [], obras, selCliente && selCliente.value);
+    leer = pintarMarcasPresus(caja, d, ids, alCambiar);
+  }
+  function ids() { return idsDeMarcados(o, leer()); }
+  api("/api/admin/obras").then(function (res) {
+    if (!document.body.contains(caja)) return;
+    obras = res;
+    d = presusParaObra(o, cache["documentos/presupuestos"] || [], obras, selCliente && selCliente.value);
+    pintar(d.lista.filter(d.va).map(function (p) { return p.id; }));
+    antes = ids();
+    if (selCliente) selCliente.addEventListener("change", function () { pintar(ids()); });
+  }).catch(function () { caja.innerHTML = '<small style="color:var(--muted)">No se pudieron cargar los presupuestos.</small>'; });
+  return {
+    listo: function () { return !!leer; }, ids: ids,
+    cambia: function () { return ids().slice().sort().join() !== antes.slice().sort().join(); }
+  };
+}
 function elegirPresupuestosDeObra(o) {
   Promise.all([api("/api/admin/documentos/presupuestos"), api("/api/admin/obras")]).then(function (res) {
-    var todos = res[0], deOtra = {};
-    res[1].forEach(function (x) { if (x.id !== o.id && x.presupuesto_id) deOtra[x.presupuesto_id] = true; });
-    function va(p) { return p.id === o.presupuesto_id || (p.obra_id === o.id && Number(p.en_obra) && p.estado !== "cancelado"); }
-    var suyos = todos.filter(function (p) { return p.id === o.presupuesto_id || p.obra_id === o.id; });
-    function mismo(p) {
-      return suyos.some(function (x) {
-        return (x.solicitud_id && x.solicitud_id === p.solicitud_id) || (x.visita_id && x.visita_id === p.visita_id);
-      });
-    }
-    function delCliente(p) {
-      return suyos.concat([o]).some(function (x) {
-        return x.cliente_id && (x.cliente_id === p.cliente_id || x.cliente_id === p.cliente_final_id);
-      });
-    }
-    var orden = function (p) { return va(p) ? 0 : p.obra_id === o.id ? 1 : mismo(p) ? 2 : 3; };
-    var lista = todos.filter(function (p) {
-      if (p.id === o.presupuesto_id) return true;
-      return p.estado !== "cancelado" && !deOtra[p.id] && (!p.obra_id || p.obra_id === o.id) &&
-             (p.obra_id === o.id || mismo(p) || delCliente(p));
-    }).sort(function (a, b) { return orden(a) - orden(b) || b.id - a.id; });
-    if (!lista.length) { avisar("No hay presupuestos de este cliente sin obra", "err"); return; }
+    var d = presusParaObra(o, res[0], res[1], o.cliente_id);
+    if (!d.lista.length) { avisar("Este cliente no tiene presupuestos", "err"); return; }
     modal("Presupuestos de la obra",
       '<div class="aviso aviso--err" id="ep-err" hidden></div>' +
       '<p style="color:var(--muted);margin-top:0">Marca el que va con esta obra, o varios si se suman. ' +
-        "Los que quites quedan sin obra; los gastos no se tocan.</p>" +
-      '<div class="eo-lista">' + lista.map(function (p) {
-        return '<label class="eo-item eo-item--marca"><input type="checkbox" value="' + p.id + '"' + (va(p) ? " checked" : "") + ">" +
-          "<span><b>" + esc((p.numero || "#" + p.id) + " · " + eur(p.total)) + "</b><small>" +
-          esc([fecha(p.fecha), p.firmado_el ? "firmado" : p.estado, p.cliente, mismo(p) || p.obra_id === o.id ? "" : "de otra solicitud"]
-            .filter(Boolean).join(" · ")) + "</small></span></label>";
-      }).join("") + '</div><p id="ep-total" style="margin:14px 0 0"></p>',
+        "Los que quites quedan sin obra; los gastos no se tocan.</p>" + '<div id="ep-caja"></div>',
       '<button class="btn btn--fant" id="ep-no">Cancelar</button>' +
       '<button class="btn btn--amber" id="ep-si">Guardar</button>');
-    function marcados() {
-      var ids = $$(".eo-item--marca input").filter(function (i) { return i.checked; }).map(function (i) { return Number(i.value); });
-      return lista.filter(function (p) { return ids.indexOf(p.id) >= 0; });
-    }
-    function suma(ps) { return ps.reduce(function (a, p) { return a + (Number(p.total) || 0); }, 0); }
-    function pintar() {
-      var ms = marcados();
-      $("#ep-si").disabled = !ms.length;
-      $("#ep-total").innerHTML = ms.length ? "Total de la obra: <b>" + eur(suma(ms)) + "</b> con IVA" : "Marca al menos uno.";
-    }
-    $$(".eo-item--marca input").forEach(function (i) { i.addEventListener("change", pintar); });
-    pintar();
+    function alCambiar(ms) { $("#ep-si").disabled = !ms.length; }
+    var leer = pintarMarcasPresus($("#ep-caja"), d, d.lista.filter(d.va).map(function (p) { return p.id; }), alCambiar);
+    alCambiar(leer());
     $("#ep-no").addEventListener("click", cerrarModal);
     $("#ep-si").addEventListener("click", function () {
-      var ms = marcados(), btn = this;
-      var principal = ms.filter(function (p) { return p.id === o.presupuesto_id; })[0] || ms[0];
-      // El principal va el primero. El nombre automático se pone al día.
-      var datos = { ids: [principal].concat(ms.filter(function (p) { return p !== principal; })).map(function (p) { return p.id; }) };
-      var antes = lista.filter(va);
-      var nombres = lista.map(tituloDePresupuesto);
-      if (antes.length) nombres.unshift(tituloDePresupuesto(Object.assign({}, antes.filter(function (p) {
-        return p.id === o.presupuesto_id; })[0] || antes[0], { total: suma(antes) })));
-      var titulo = tituloConOtroPresupuesto(o.titulo, nombres, Object.assign({}, principal, { total: suma(ms) }));
+      var ms = leer(), btn = this, datos = { ids: idsDeMarcados(o, ms) }, titulo = tituloConMarcados(o, d, ms);
       if (titulo) datos.titulo = titulo;
       btn.disabled = true;
       api("/api/admin/obras/" + o.id + "/presupuestos", { metodo: "PUT", datos: datos }).then(function () {
         invalidar(); cerrarModal();
-        avisar("La obra lleva " + plural(ms.length, "presupuesto", "presupuestos") + ": " + eur(suma(ms)));
+        avisar("La obra lleva " + plural(ms.length, "presupuesto", "presupuestos") + ": " + eur(sumaPresus(ms)));
         abrirFichaObra(o.id);
       }).catch(function (e) {
         $("#ep-err").textContent = e.message; $("#ep-err").hidden = false; btn.disabled = false;
