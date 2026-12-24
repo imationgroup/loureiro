@@ -265,15 +265,21 @@ def _con_cliente(d: dict, existente: dict | None = None):
         raise HTTPException(422, "Una visita sale siempre de una solicitud: elige de cuál.")
 
 
-def _presupuesto_a_la_obra(obra_id: int, d: dict):
+def _presupuesto_a_la_obra(obra_id: int, d: dict, antes: int | None = None):
     """El presupuesto elegido en una obra queda también apuntando a ella.
 
     La relación se guarda en los dos lados (obras.presupuesto_id y
     presupuestos.obra_id). Si solo se escribe uno, la lista de presupuestos
     enseña un guion en la obra de un presupuesto que sí tiene obra.
+
+    `antes` es el presupuesto que tenía la obra: si cambia, el viejo se suelta
+    (pedido el 2026-12-24). Si no, la obra saldría en los dos.
     """
     if d.get("presupuesto_id"):
         with db.tx() as con:
+            if antes and str(antes) != str(d["presupuesto_id"]):
+                con.execute("UPDATE presupuestos SET obra_id = NULL WHERE id = ? AND obra_id = ?",
+                            (antes, obra_id))
             con.execute("UPDATE presupuestos SET obra_id = ? WHERE id = ?",
                         (obra_id, d["presupuesto_id"]))
             # Y la obra sin cliente se queda con el de su presupuesto.
@@ -576,7 +582,7 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
         if t.nombre == "costes":
             _cerrar_validacion(con, id_)
     if t.nombre == "obras":
-        _presupuesto_a_la_obra(id_, d)
+        _presupuesto_a_la_obra(id_, d, existente.get("presupuesto_id"))
         al_guardar_obra(id_)
         cita_de_obra(id_)
     if avisar_a:
