@@ -1244,3 +1244,18 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
   border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.35); padding:4px; }
 .sugiere__op{ padding:8px 10px; border-radius:7px; cursor:pointer; font-size:.9rem; color:var(--txt); }
 .sugiere__op:hover, .sugiere__op.is-on{ background:var(--amber-soft); color:var(--amber); }
+
+/* Horario de los clientes que son empresa */
+.horario-cli{ margin:-4px 0 14px; padding:10px 13px; border-radius:9px; background:var(--ink-2); font-size:.85rem; line-height:1.5; color:var(--muted); }
+.horario-cli b{ color:var(--txt); }
+.horario-cli small{ display:block; font-size:.76rem; opacity:.8; }
+.horario-cli--mal{ background:var(--amber-soft); color:#FDBA74; }
+.horario-cli--mal b{ color:inherit; }
+.fh-google{ font-size:.85rem; color:var(--muted); margin-bottom:10px; }
+.fh-google p{ margin:6px 0; }
+.fh-dia{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; margin-bottom:6px; font-size:.85rem; }
+.fh-dia > span{ width:78px; color:var(--muted); }
+.fh-dia > div{ display:flex; align-items:center; gap:4px; }
+.campo .fh-dia input{ width:86px; padding:6px 8px; }
+.fh-dia input::-webkit-calendar-picker-indicator{ display:none; }
+@media (max-width:560px){ .fh-dia > span{ width:100%; } .fh-dia{ gap:4px 8px; } .campo .fh-dia input{ width:62px; padding:6px 5px; } }

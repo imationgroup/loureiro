@@ -35,6 +35,7 @@ from . import auth, comunicaciones, db, documentos, empresa, nombres
 from .admin import router as router_admin, router_crud as router_admin_crud
 from .fichas import router as router_fichas
 from .geo import router as router_geo
+from .horarios import clasificar_clientes, router as router_horarios
 from .equipo import router as router_equipo
 from .estatutos import router as router_estatutos
 from .tiques import router as router_tiques
@@ -165,6 +166,7 @@ def _arranque():
     cerrar_cronometros()
     auth.sembrar_admin()
     auth.clientes_al_responsable()
+    clasificar_clientes()
     rellenar_terminadas()
     log.info("base de datos lista en %s", db.RUTA_DB)
     recordatorios.arrancar()
@@ -177,6 +179,7 @@ def _arranque():
 app.include_router(router_admin)
 app.include_router(router_fichas)
 app.include_router(router_geo)
+app.include_router(router_horarios)
 app.include_router(router_equipo)
 app.include_router(recordatorios.router)
 app.include_router(router_estatutos)

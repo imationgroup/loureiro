@@ -870,6 +870,12 @@ def sql_nombre_cliente(alias: str = "c") -> str:
 # Columnas añadidas después de la primera versión. CREATE TABLE IF NOT
 # EXISTS no toca una tabla que ya existe, así que hay que añadirlas a mano.
 MIGRACIONES = [
+    # Persona física o jurídica (pedido el 2026-12-24). La jurídica no tiene
+    # apellidos y lleva su horario de atención: ver horarios.py.
+    ("clientes", "tipo", "TEXT NOT NULL DEFAULT 'fisica'"),
+    ("clientes", "horario", "TEXT"),
+    ("clientes", "google_place_id", "TEXT"),
+    ("visitas", "hora", "TEXT"),
     # Una obra puede llevar varios presupuestos (pedido el 2026-12-24): el
     # principal (obras.presupuesto_id) y los que tienen obra_id y en_obra = 1.
     # Los enlazados de antes, con en_obra = 0, no suman: como hasta ahora.
