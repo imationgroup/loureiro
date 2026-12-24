@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, EmailStr, Field
 
-from . import auth, comunicaciones, db, documentos, empresa, nombres
+from . import auth, comunicaciones, db, documentos, nombres, sociedades
 from .admin import router as router_admin, router_crud as router_admin_crud
 from .fichas import router as router_fichas
 from .geo import router as router_geo
@@ -179,6 +179,7 @@ def _arranque():
 app.include_router(router_admin)
 app.include_router(router_fichas)
 app.include_router(router_geo)
+app.include_router(sociedades.router)
 app.include_router(router_horarios)
 app.include_router(router_equipo)
 app.include_router(recordatorios.router)
@@ -212,7 +213,7 @@ def datos_empresa():
     para que el dato salga del mismo sitio que en los PDF. Es un dato
     público por ley (art. 10 LSSI-CE), así que no lleva sesión.
     """
-    return {"nif": empresa.NIF}
+    return {"nif": sociedades.sociedad(sociedades.PRINCIPAL)["nif"] or ""}
 
 
 @app.get("/api/health")

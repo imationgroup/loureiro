@@ -16,32 +16,41 @@ cambiar en cualquier momento y volver atrás sin perder nada.
 
 from . import db
 
-CLAVE = "opera_con_iva"
+# Cada sociedad tiene lo suyo (tabla `sociedades`), así que el SQL mira la de
+# cada apunte: en una misma suma puede haber gastos de una que opera con IVA y
+# de otra que no.
 
 
-def con_iva() -> bool:
+def _sociedad(campo: str, sociedad_id=1):
+    return db.escalar(f"SELECT {campo} FROM sociedades WHERE id = ?", (sociedad_id or 1,), None)
+
+
+def con_iva(sociedad_id=1) -> bool:
     """Por defecto, con IVA: es como ha funcionado siempre el panel."""
-    fila = db.fila("SELECT valor FROM ajustes WHERE clave = ?", (CLAVE,))
-    return (fila or {}).get("valor") != "0"
+    return _sociedad("opera_con_iva", sociedad_id) != 0
 
 
-def fijar(valor: bool):
-    with db.tx() as con:
-        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
-                    "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-                    (CLAVE, "1" if valor else "0"))
+def _segun(col: str, con: str, sin: str) -> str:
+    """SQL: `con` en las sociedades que operan con IVA, `sin` en las que no."""
+    ids = {bool(r["c"]): r["ids"] for r in db.filas(
+        "SELECT opera_con_iva AS c, GROUP_CONCAT(id) AS ids FROM sociedades GROUP BY opera_con_iva")}
+    if False not in ids:
+        return con
+    if True not in ids:
+        return sin
+    return f"(CASE WHEN {col} IN ({ids[False]}) THEN {sin} ELSE {con} END)"
 
 
 def imp(alias: str = "") -> str:
     """SQL del importe de un gasto o un ingreso tal como cuenta en el resultado."""
     p = f"{alias}." if alias else ""
-    return f"{p}importe" if con_iva() else f"({p}importe * (1 + {p}iva / 100.0))"
+    return _segun(f"{p}sociedad_id", f"{p}importe", f"({p}importe * (1 + {p}iva / 100.0))")
 
 
-def linea(alias: str = "l") -> str:
-    """SQL del importe de una línea de presupuesto o factura."""
+def linea(alias: str = "l", doc: str = "f") -> str:
+    """SQL del importe de una línea de presupuesto o factura (`doc`, su documento)."""
     base = f"{alias}.cantidad * {alias}.precio"
-    return base if con_iva() else f"({base} * (1 + {alias}.iva / 100.0))"
+    return _segun(f"{doc}.sociedad_id", base, f"({base} * (1 + {alias}.iva / 100.0))")
 
 
 def facturado_obra(alias: str = "o", total: bool = False) -> str:
@@ -68,13 +77,14 @@ def venta(alias: str = "o") -> str:
     sin IVA cuenta el total, que se saca de las líneas del presupuesto; las
     obras sin presupuesto (las de antes) se quedan con su importe.
     """
-    if con_iva():
-        return f"COALESCE({facturado_obra(alias)}, {alias}.importe_venta)"
-    return (f"COALESCE({facturado_obra(alias, True)}, "
+    return _segun(
+        f"{alias}.sociedad_id",
+        f"COALESCE({facturado_obra(alias)}, {alias}.importe_venta)",
+        (f"COALESCE({facturado_obra(alias, True)}, "
             f"(SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0)) "
             f"FROM presupuesto_lineas l JOIN presupuestos px ON px.id = l.presupuesto_id "
             f"WHERE {va_en_obra(alias)}), "
-            f"{alias}.importe_venta)")
+            f"{alias}.importe_venta)"))
 
 
 # ── Presupuestos sin IVA ────────────────────────────────────────────────
@@ -84,19 +94,9 @@ def venta(alias: str = "o") -> str:
 # el total es la suma. Los datos no cambian (cada línea sigue guardando su
 # base y su IVA), así que facturas, obras y contabilidad no se enteran.
 
-CLAVE_PRESUPUESTOS = "presupuestos_con_iva"
 
-
-def presupuestos_con_iva() -> bool:
-    fila = db.fila("SELECT valor FROM ajustes WHERE clave = ?", (CLAVE_PRESUPUESTOS,))
-    return (fila or {}).get("valor") != "0"
-
-
-def fijar_presupuestos(valor: bool):
-    with db.tx() as con:
-        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
-                    "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-                    (CLAVE_PRESUPUESTOS, "1" if valor else "0"))
+def presupuestos_con_iva(sociedad_id=1) -> bool:
+    return _sociedad("presupuestos_con_iva", sociedad_id) != 0
 
 
 # ── IRPF ────────────────────────────────────────────────────────────────
@@ -105,39 +105,6 @@ def fijar_presupuestos(valor: bool):
 # IVA), no a la base imponible de lo facturado: el IRPF de un autónomo grava
 # el rendimiento neto, y la retención que ponen algunas facturas es solo un
 # adelanto de ese mismo impuesto. Con margen negativo no hay IRPF. El panel
-# hace la cuenta (ver irpfDe en admin.js); aquí solo se guarda el porcentaje.
-
-CLAVE_IRPF = "irpf_pct"
-
-
-def irpf_pct() -> float:
-    fila = db.fila("SELECT valor FROM ajustes WHERE clave = ?", (CLAVE_IRPF,))
-    try:
-        return float((fila or {}).get("valor") or 0)
-    except ValueError:
-        return 0.0
-
-
-def fijar_irpf(valor: float):
-    with db.tx() as con:
-        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
-                    "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-                    (CLAVE_IRPF, f"{valor:g}"))
-
-
-# Interruptor del IRPF, aparte del porcentaje: apagado, el panel no descuenta
-# nada pero el porcentaje se queda guardado para cuando se vuelva a encender
-# (pedido el 2026-12-10). Por defecto encendido, como funcionaba antes.
-CLAVE_IRPF_ACTIVO = "irpf_activo"
-
-
-def irpf_activo() -> bool:
-    fila = db.fila("SELECT valor FROM ajustes WHERE clave = ?", (CLAVE_IRPF_ACTIVO,))
-    return (fila or {}).get("valor") != "0"
-
-
-def fijar_irpf_activo(valor: bool):
-    with db.tx() as con:
-        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
-                    "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-                    (CLAVE_IRPF_ACTIVO, "1" if valor else "0"))
+# hace la cuenta (ver irpfDe en admin.js); cada
+# sociedad guarda su porcentaje y si está encendido (apagado, no se descuenta
+# nada pero el porcentaje se conserva; pedido el 2026-12-10).

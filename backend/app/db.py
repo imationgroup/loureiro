@@ -10,10 +10,13 @@ dentro del repo: el despliegue hace `git reset --hard` y no debe poder
 llevarse los datos por delante.
 """
 
+import logging
 import os
 import sqlite3
 import threading
 from contextlib import contextmanager
+
+from .empresa import EMPRESA
 
 RUTA_DB = os.getenv("DB_PATH", "/data/loureiro.db")
 
@@ -79,6 +82,27 @@ CREATE TABLE IF NOT EXISTS comunicaciones (
 CREATE INDEX IF NOT EXISTS idx_comunicaciones_momento ON comunicaciones(momento);
 
 -- ── Clientes ─────────────────────────────────────────────────────────
+-- Las empresas con las que se trabaja (ver sociedades.py). La 1 es la de siempre.
+CREATE TABLE IF NOT EXISTS sociedades (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre        TEXT NOT NULL,             -- razón social
+  marca         TEXT,
+  nif           TEXT,                      -- vacío en la 1: el del .env
+  direccion     TEXT,
+  telefono      TEXT,
+  email         TEXT,
+  web           TEXT,
+  prefijo       TEXT,                      -- delante de sus números: «B» → B-F-2026-001
+  pie_factura   TEXT,                      -- mención legal en sus facturas (exención…)
+  iva_defecto   REAL NOT NULL DEFAULT 21,  -- el que se propone en sus líneas; 0 = no lleva
+  opera_con_iva INTEGER NOT NULL DEFAULT 1,
+  presupuestos_con_iva INTEGER NOT NULL DEFAULT 1,
+  irpf_activo   INTEGER NOT NULL DEFAULT 1,
+  irpf_pct      REAL NOT NULL DEFAULT 0,
+  activa        INTEGER NOT NULL DEFAULT 1,
+  creado        TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS clientes (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   nombre      TEXT NOT NULL,     -- el de pila, o la razón social
@@ -1049,6 +1073,53 @@ TABLAS_CON_RESPONSABLE = ("clientes", "obras", "citas", "presupuestos", "proform
                           "recomendaciones", "tareas")
 MIGRACIONES += [(t, "usuario_id", "INTEGER") for t in TABLAS_CON_RESPONSABLE]
 
+# De qué sociedad es cada cosa (ver sociedades.py). Lo que ya había es de la 1.
+TABLAS_CON_SOCIEDAD = ("clientes", "obras", "presupuestos", "facturas", "proformas", "costes", "ingresos")
+MIGRACIONES += [(t, "sociedad_id", "INTEGER NOT NULL DEFAULT 1") for t in TABLAS_CON_SOCIEDAD]
+
+
+def _sociedades(con):
+    """La sociedad de siempre, con los ajustes que tenía el panel, y las reglas
+    que atan los apuntes de una obra a su sociedad."""
+    if not con.execute("SELECT COUNT(*) FROM sociedades").fetchone()[0]:
+        aj = {r["clave"]: r["valor"] for r in con.execute(
+            "SELECT clave, valor FROM ajustes WHERE clave IN "
+            "('opera_con_iva', 'presupuestos_con_iva', 'irpf_activo', 'irpf_pct')")}
+        try:
+            irpf = float(aj.get("irpf_pct") or 0)
+        except ValueError:
+            irpf = 0.0
+        con.execute("""INSERT INTO sociedades (id, nombre, marca, direccion, telefono, email, web,
+                         opera_con_iva, presupuestos_con_iva, irpf_activo, irpf_pct)
+                       VALUES (1,?,?,?,?,?,?,?,?,?,?)""",
+                    (*(EMPRESA[k] for k in ("nombre", "marca", "direccion", "telefono", "email", "web")),
+                     *(0 if aj.get(k) == "0" else 1
+                       for k in ("opera_con_iva", "presupuestos_con_iva", "irpf_activo")), irpf))
+    for t in TABLAS_CON_SOCIEDAD:
+        con.execute(f"CREATE INDEX IF NOT EXISTS idx_{t}_sociedad ON {t}(sociedad_id)")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS clave_obras ON obras(sociedad_id, id)")
+    # Si en una base antigua hay dos facturas con el mismo número (se ponían a
+    # mano), el índice no se puede crear: se avisa y el panel sigue funcionando.
+    try:
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS clave_facturas ON facturas(sociedad_id, numero) "
+                    "WHERE numero IS NOT NULL AND numero != ''")
+    except sqlite3.IntegrityError:
+        logging.getLogger("loureiro").warning("[sociedades] hay facturas con el número repetido: sin índice único")
+    for t in ("costes", "ingresos", "proformas"):
+        for cuando, nombre in (("INSERT", "ai"), ("UPDATE OF obra_id, sociedad_id", "au")):
+            con.execute(f"""CREATE TRIGGER IF NOT EXISTS sociedad_{t}_{nombre} AFTER {cuando} ON {t}
+                WHEN NEW.obra_id IS NOT NULL
+                 AND NEW.sociedad_id != (SELECT sociedad_id FROM obras WHERE id = NEW.obra_id)
+                BEGIN
+                  UPDATE {t} SET sociedad_id = (SELECT sociedad_id FROM obras WHERE id = NEW.obra_id)
+                  WHERE id = NEW.id;
+                END""")
+        con.execute(f"""CREATE TRIGGER IF NOT EXISTS sociedad_obra_{t} AFTER UPDATE OF sociedad_id ON obras
+            WHEN NEW.sociedad_id != OLD.sociedad_id
+            BEGIN
+              UPDATE {t} SET sociedad_id = NEW.sociedad_id WHERE obra_id = NEW.id;
+            END""")
+
 
 # Estados de las solicitudes, simplificados el 2026-09-10 a tres: pendiente,
 # atendida y descartada. Los antiguos se traducen al arrancar; es idempotente,
@@ -1156,6 +1227,7 @@ def migrar():
         existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabla})")}
         if columna not in existentes:
             con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+    _sociedades(con)
     # El historial de accesos guardó unas horas la IP y el aparato: fuera, con
     # lo que hubiera apuntado.
     for columna in ("ip", "agente"):

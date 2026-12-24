@@ -289,37 +289,98 @@ function lugarObra(o) {
   return esc(partes.join(" · "));
 }
 
-// Configuración del panel, la misma para toda la empresa (Configuración, solo
-// el administrador la cambia). Se carga al entrar.
-var CONFIG = { opera_con_iva: true, presupuestos_con_iva: true, irpf_pct: 0, irpf_activo: true };
+// Las sociedades (Configuración, solo el administrador las cambia): cada una
+// con sus impuestos y sus datos de emisor. Se cargan al entrar.
+var CONFIG = { sociedades: [] };
+var SOC_BASE = { id: 1, nombre: "Loureiro Soluciones", opera_con_iva: true, presupuestos_con_iva: true,
+                 irpf_pct: 0, irpf_activo: true, iva_defecto: 21, activa: true };
 function cargarConfiguracion() {
   return api("/api/admin/configuracion")
-    .then(function (c) { CONFIG = c; })
+    .then(function (c) { CONFIG = c; pintarSociedades(); })
     .catch(function () {});
 }
-// Cómo van ingresos, gastos y márgenes: sin IVA si la empresa opera con IVA
+function sociedadDe(id) {
+  return CONFIG.sociedades.filter(function (s) { return String(s.id) === String(id || 1); })[0] ||
+         CONFIG.sociedades[0] || SOC_BASE;
+}
+// Con una sola sociedad el panel no habla de ellas: ni columnas ni casillas.
+function variasSociedades() { return CONFIG.sociedades.length > 1; }
+function nombreSociedad(id) { var s = sociedadDe(id); return s.marca || s.nombre; }
+// La elegida arriba del menú (0 = todas). Solo la usa el administrador.
+var SOCIEDAD = 0;
+try { SOCIEDAD = Number(localStorage.getItem("loureiro_sociedad")) || 0; } catch (e) {}
+function socElegida() {
+  return esAdmin() && variasSociedades() && CONFIG.sociedades.some(function (s) { return s.id === SOCIEDAD; }) ? SOCIEDAD : 0;
+}
+function deSociedad(f) { return !socElegida() || Number(f.sociedad_id || 1) === socElegida(); }
+function qsSociedad() { return socElegida() ? "&sociedad=" + socElegida() : ""; }
+function tagSociedad(id) {
+  return variasSociedades() && !socElegida() ? ' <span class="tag tag--soc">' + esc(nombreSociedad(id)) + "</span>" : "";
+}
+function pintarSociedades() {
+  var caja = $("#sel-sociedad");
+  caja.hidden = !(esAdmin() && variasSociedades());
+  if (caja.hidden) { caja.innerHTML = ""; return; }
+  caja.innerHTML = '<label for="soc-ver">Sociedad</label><select id="soc-ver"><option value="0">Todas</option>' +
+    CONFIG.sociedades.map(function (s) {
+      return '<option value="' + s.id + '"' + (s.id === socElegida() ? " selected" : "") + ">" + esc(s.marca || s.nombre) + "</option>";
+    }).join("") + "</select>";
+  $("#soc-ver").addEventListener("change", function () {
+    SOCIEDAD = Number(this.value);
+    try { localStorage.setItem("loureiro_sociedad", SOCIEDAD); } catch (e) {}
+    ir(vistaActual);
+  });
+}
+// Opciones de un desplegable de sociedad: las que están de alta y la puesta.
+function opsSociedad(puesta) {
+  return CONFIG.sociedades.filter(function (s) { return s.activa || String(s.id) === String(puesta); })
+    .map(function (s) { return { v: String(s.id), t: s.nombre + (s.activa ? "" : " (de baja)") }; });
+}
+// Las sociedades que cuentan en lo que se está viendo.
+function socsAlaVista(id) {
+  return id ? [sociedadDe(id)] : socElegida() ? [sociedadDe(socElegida())]
+    : CONFIG.sociedades.length ? CONFIG.sociedades : [SOC_BASE];
+}
+
+// Cómo van ingresos, gastos y márgenes: sin IVA si la sociedad opera con IVA
 // (el IVA es de Hacienda) y con IVA si no (lo que pone el tique es lo que sale
 // de caja). Lo calcula el servidor; aquí solo se dice en las etiquetas.
-function etiquetaIva() { return CONFIG.opera_con_iva ? "sin IVA" : "con IVA"; }
+function operaIva(id) { return sociedadDe(id).opera_con_iva; }
+function etiquetaIva(id) {
+  var v = socsAlaVista(id), con = v.filter(function (s) { return s.opera_con_iva; }).length;
+  return con === v.length ? "sin IVA" : con ? "IVA según sociedad" : "con IVA";
+}
 
-// IRPF (Configuración): un porcentaje del beneficio, no de lo facturado. El
+// IRPF de cada sociedad: un porcentaje del beneficio, no de lo facturado. El
 // IRPF de un autónomo grava el rendimiento neto (ingresos − gastos); la
 // retención de las facturas es un adelanto de ese impuesto, no otro aparte.
 // Si el margen es negativo, no hay IRPF. Con el IRPF apagado, como si fuera 0 %
 // (el porcentaje sigue guardado para cuando se encienda).
-function pctIrpf() { return CONFIG.irpf_activo === false ? 0 : Number(CONFIG.irpf_pct) || 0; }
-function irpfDe(margen) {
-  return margen > 0 && pctIrpf() > 0 ? Math.round(margen * pctIrpf()) / 100 : 0;
+function pctIrpf(id) { var s = sociedadDe(id); return s.irpf_activo === false ? 0 : Number(s.irpf_pct) || 0; }
+function hayIrpf(id) { return socsAlaVista(id).some(function (s) { return pctIrpf(s.id) > 0; }); }
+// «20 %», o nada si cada sociedad tiene el suyo.
+function txtIrpf() {
+  var p = socsAlaVista().map(function (s) { return pctIrpf(s.id); });
+  return p.every(function (x) { return x === p[0]; }) ? p[0] + " %" : "";
 }
-function margenNeto(margen) { return margen - irpfDe(margen); }
+function irpfDe(margen, id) {
+  return margen > 0 && pctIrpf(id) > 0 ? Math.round(margen * pctIrpf(id)) / 100 : 0;
+}
+// El de varias a la vez: cada sociedad paga por lo que gana ella.
+function irpfDeVarias(porSociedad) {
+  return (porSociedad || []).reduce(function (a, x) {
+    return a + irpfDe((x.ingresos || 0) - (x.gastos || 0), x.sociedad_id);
+  }, 0);
+}
+function margenNeto(margen, id) { return margen - irpfDe(margen, id); }
 // Texto debajo del margen de una obra: el % y lo que se lleva el IRPF.
-function notaMargen(margen, venta) {
-  var neto = margenNeto(margen), irpf = irpfDe(margen), partes = [];
+function notaMargen(margen, venta, id) {
+  var neto = margenNeto(margen, id), irpf = irpfDe(margen, id), partes = [];
   if (venta) partes.push(Math.round(neto / venta * 100) + "%");
   if (irpf) partes.push("IRPF −" + eur(irpf));
   return partes.length ? '<div style="font-size:.76rem;color:var(--muted)">' + partes.join(" · ") + "</div>" : "";
 }
-function etiquetaMargen() { return pctIrpf() ? "Margen tras IRPF" : "Margen"; }
+function etiquetaMargen() { return hayIrpf() ? "Margen tras IRPF" : "Margen"; }
 function puedeVer(k) {
   if (!YO) return false;
   if (MODULOS[k] && MODULOS[k].permiso) k = MODULOS[k].permiso;
@@ -855,6 +916,7 @@ var MODULOS = {
       { c: "ciudad", t: "Población" }, { c: "origen", t: "Nos conoció por" }
     ],
     campos: [
+      { c: "sociedad_id", t: "Sociedad", tipo: "select", sociedad: "" },
       { c: "tipo", t: "Tipo de cliente", tipo: "select",
         ops: [{ v: "fisica", t: "Persona física" }, { v: "juridica", t: "Persona jurídica (empresa, comunidad, asociación…)" }] },
       // Con persona jurídica es la razón social (ver tipoDeCliente).
@@ -927,6 +989,7 @@ var MODULOS = {
     } },
     campos: [
       { c: "titulo", t: "Título de la obra", req: true },
+      { c: "sociedad_id", t: "Sociedad", tipo: "select", sociedad: "La de su presupuesto" },
       { c: "estado", t: "Estado", tipo: "lista", de: "listas/obra-estados", mitad: true },
       { c: "cliente_id", t: "Cliente", tipo: "ref", de: "clientes", mitad: true },
       { c: "presupuesto_id", t: "Presupuesto", tipo: "busca", de: "documentos/presupuestos", conModulo: "presupuestos",
@@ -1061,6 +1124,8 @@ var MODULOS = {
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", soloSi: { campo: "motivo", valores: ["obra"] } },
       { c: "visita_id", t: "Visita", tipo: "ref", de: "visitas", soloSi: { campo: "motivo", valores: ["visita"] },
         etiqueta: function (v) { return etiquetaVisita(v); } },
+      // El de una obra es de la sociedad de la obra (lo pone el servidor).
+      { c: "sociedad_id", t: "Sociedad", tipo: "select", sociedad: "La de su cliente", soloSi: { campo: "motivo", valores: ["visita", "otro"] } },
       // Como en la visita: el cliente, a quien se le repercute; el cliente
       // final, la casa. Escribir el cliente deja solo sus obras.
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
@@ -1110,6 +1175,7 @@ var MODULOS = {
       { c: "iva", t: "IVA", tipo: "select", ops: IVAS, mitad: true, pordefecto: 21 },
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", mitad: true },
       { c: "cliente_id", t: "Cliente", tipo: "ref", de: "clientes", mitad: true },
+      { c: "sociedad_id", t: "Sociedad", tipo: "select", sociedad: "La de la obra o el cliente" },
       { c: "cobrado", t: "Estado", tipo: "select", ops: [{ v: 0, t: "Pendiente de cobro" }, { v: 1, t: "Cobrado" }] },
       { c: "notas", t: "Notas", tipo: "area" }
     ]
@@ -1363,13 +1429,15 @@ function clientePorNombre(lista, nombre) {
 function camposDe(m) {
   return (m.campos || []).filter(function (c) {
     return (!c.soloAdmin || esAdmin()) && (!c.soloMiembro || !esAdmin()) &&
-           (!c.conModulo || puedeVer(c.conModulo)) && (veClientes() || !esDeCliente(c));
+           (!c.conModulo || puedeVer(c.conModulo)) && (veClientes() || !esDeCliente(c)) &&
+           (c.sociedad === undefined || variasSociedades());
   });
 }
 function columnasDe(m) {
+  var deSoc = variasSociedades() && !socElegida() && (m.campos || []).some(function (c) { return c.sociedad !== undefined; });
   return (m.columnas || []).filter(function (c) {
     return (!c.soloAdmin || esAdmin()) && (veClientes() || !esDeCliente(c));
-  });
+  }).concat(deSoc ? [{ c: "sociedad_id", t: "Sociedad", tipo: "sociedad" }] : []);
 }
 
 /* ── Router ───────────────────────────────────────────────────────────── */
@@ -1575,7 +1643,7 @@ function verTabla(clave) {
 
   Promise.all([api("/api/admin/" + m.recurso)].concat(refs.map(cargarRef)))
     .then(function (res) {
-      var filas = res[0];
+      var filas = res[0].filter(function (f) { return f.sociedad_id === undefined || deSociedad(f); });
       // Filtro por cliente y por obra. El cliente se escribe (va filtrando la
       // lista según se teclea) y, con él puesto, el desplegable de obras solo
       // ofrece las suyas.
@@ -1750,6 +1818,7 @@ function clienteDeObra(obraId) {
 function celda(col, fila) {
   var v = fila[col.c];
   if (col.tipo === "eur") return v ? eur(v) : "—";
+  if (col.tipo === "sociedad") return esc(nombreSociedad(v));
   // Lo que genera un parte (horas × tarifa, con su IVA) y en qué estado está.
   if (col.tipo === "importeParte") {
     // El estado del gasto que genera el parte, el mismo que en Gastos.
@@ -1940,6 +2009,12 @@ function valoresSoloSi(s) {
 }
 
 function campoHTML(campo, valor, esNuevo) {
+  // La sociedad: en lo nuevo se puede dejar la que toque (la de su obra, su
+  // presupuesto o su cliente), que la pone el servidor.
+  if (campo.sociedad !== undefined) {
+    campo = Object.assign({}, campo, { ops: (esNuevo && campo.sociedad ? [{ v: "", t: campo.sociedad }] : []).concat(opsSociedad(valor)) });
+    if (esNuevo && !valor) valor = campo.c === "sociedad_id" && campo.sociedad === "La de su presupuesto" ? "" : socElegida() || (campo.sociedad ? "" : 1);
+  }
   var v = valor === null || valor === undefined ? "" : valor;
   if (campo.tipo === "fechahora" && v) {
     v = String(v).replace(" ", "T").slice(0, 16);
@@ -2913,7 +2988,7 @@ function abrirFormulario(clave, registro, inicial) {
         }
         else if (campo.tipo === "ref" && campo.sinObra && val === "ninguna") datos[el.dataset.c] = null;
         else if (campo.tipo === "ref") datos[el.dataset.c] = val === "" ? null : Number(val);
-        else if (campo.tipo === "select" && campo.ops.length && typeof campo.ops[0] === "object" &&
+        else if (campo.tipo === "select" && campo.ops && campo.ops.length && typeof campo.ops[0] === "object" &&
                  typeof campo.ops[0].v === "number")
           datos[el.dataset.c] = Number(val);
         else if (campo.tipo === "fecha") { if (val !== "") datos[el.dataset.c] = val; }
@@ -3440,10 +3515,10 @@ function verDashboard() {
   var periodo = pintarPeriodo(verDashboard, esAdmin() ? "anio" : "mes");
   var esAnio = periodo.length === 4;
 
-  api("/api/admin/dashboard?periodo=" + periodo).then(function (d) {
+  api("/api/admin/dashboard?periodo=" + periodo + qsSociedad()).then(function (d) {
     if (d.miembro) return panelMiembro(d, periodo);
     var c = d.contadores, margenBruto = (d.periodo.ingresos || 0) - (d.periodo.gastos || 0);
-    var margen = margenNeto(margenBruto);
+    var irpfPer = irpfDeVarias(d.periodo.por_sociedad), margen = margenBruto - irpfPer;
     var del = esAnio ? "del año" : "del mes";
 
     var h = '<div class="metricas">' +
@@ -3460,7 +3535,7 @@ function verDashboard() {
                     puedeVer("costes") && "#costes?mes=" + periodo) +
       // El margen no es una lista: abre de dónde sale.
       metricaBoton(eur(margen), etiquetaMargen() + " " + del + " · " + etiquetaIva() +
-              (irpfDe(margenBruto) ? " · IRPF " + eur(irpfDe(margenBruto)) : ""),
+              (irpfPer ? " · IRPF " + eur(irpfPer) : ""),
               margen >= 0 ? "metrica--verde" : "metrica--rojo", "pd-margen") +
       "</div>";
 
@@ -3506,7 +3581,7 @@ function verDashboard() {
     h += '<div class="paneles" style="margin-top:16px">';
     h += '<div class="tarjeta"><h3>Últimas obras <span>' + etiquetaMargen().toLowerCase() + " " + etiquetaIva() + "</span></h3>" + (d.obras_recientes.length
       ? '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' + d.obras_recientes.map(function (o) {
-          var m2 = margenNeto((o.importe_venta || 0) - (o.costes || 0));
+          var m2 = margenNeto((o.importe_venta || 0) - (o.costes || 0), o.sociedad_id);
           return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b><div style='font-size:.8rem;color:var(--muted)'>" +
                  lugarObra(o) + "</div></td>" +
                  '<td><span class="tag">' + esc(o.estado) + "</span></td>" +
@@ -3546,7 +3621,7 @@ function verDashboard() {
 // si se aplica, el IRPF. Con un enlace a cada lista, filtrada igual.
 function desgloseMargen(per, periodo, del) {
   var ingresos = per.ingresos || 0, gastos = per.gastos || 0;
-  var bruto = ingresos - gastos, irpf = irpfDe(bruto);
+  var bruto = ingresos - gastos, irpf = irpfDeVarias(per.por_sociedad);
   var fila = function (txt, importe, fuerte, clase) {
     return "<tr><td>" + (fuerte ? "<b>" + txt + "</b>" : txt) + '</td><td class="num' + (clase ? " " + clase : "") +
            '" style="white-space:nowrap">' + (fuerte ? "<b>" + eur(importe) + "</b>" : eur(importe)) + "</td></tr>";
@@ -3554,9 +3629,9 @@ function desgloseMargen(per, periodo, del) {
   var cuerpo = '<div class="tabla-scroll"><table class="tabla-corta"><tbody>' +
     fila("Ingresos " + del, ingresos) +
     fila("− Gastos " + del, gastos, false, "fx-txt-rojo") +
-    (pctIrpf()
+    (hayIrpf()
       ? fila("Margen antes de IRPF", bruto, true) +
-        fila("− IRPF (" + pctIrpf() + " %" + (bruto > 0 ? "" : ", no se aplica: no hay beneficio") + ")", irpf, false, irpf ? "fx-txt-rojo" : "") +
+        fila("− IRPF (" + (txtIrpf() || "el de cada sociedad") + (irpf || bruto > 0 ? "" : ", no se aplica: no hay beneficio") + ")", irpf, false, irpf ? "fx-txt-rojo" : "") +
         fila("Margen tras IRPF", bruto - irpf, true, bruto - irpf < 0 ? "fx-txt-rojo" : "")
       : fila("Margen", bruto, true, bruto < 0 ? "fx-txt-rojo" : "")) +
     "</tbody></table></div>" +
@@ -3706,7 +3781,7 @@ function metricaBoton(valor, etiqueta, clase, id) {
 
 // De dónde sale la cifra de «Gastos» de una obra: cada apunte que suma.
 function desgloseGastos(o, din, filas) {
-  var conIva = CONFIG.opera_con_iva;
+  var conIva = operaIva(o.sociedad_id);
   var cuerpo = filas.length
     ? '<p style="margin:0 0 12px;color:var(--muted);font-size:.9rem">Es la suma de estos ' +
         plural(filas.length, "gasto", "gastos") + " apuntados a la obra" +
@@ -3799,7 +3874,7 @@ function verObras() {
               .concat([esAdmin() ? cargarRef("equipo") : null, conNotas ? api("/api/admin/notas") : [],
                        cargarRef("listas/obra-estados")]))
     .then(function (res) {
-      var obras = res[0];
+      var obras = res[0].filter(deSociedad);
       var nNotas = {};
       res[4].forEach(function (n) { if (n.obra_id) nNotas[n.obra_id] = (nNotas[n.obra_id] || 0) + 1; });
       if (!obras.length) {
@@ -3828,8 +3903,8 @@ function verObras() {
         '<div class="tabla-caja"><div class="tabla-scroll" id="obras-tabla"></div></div>';
 
       function fila(o) {
-        var bruto = (o.importe_venta || 0) - (o.costes || 0), margen = margenNeto(bruto);
-        return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" +
+        var bruto = (o.importe_venta || 0) - (o.costes || 0), margen = margenNeto(bruto, o.sociedad_id);
+        return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" + tagSociedad(o.sociedad_id) +
              "</td>" + (veClientes() ? "<td>" + (o.cliente && o.cliente_id && puedeVer("clientes")
                ? enlaceFicha("ficha_cliente", o.cliente_id, esc(o.cliente)) : esc(o.cliente) || "—") + "</td>" : "") +
              (esAdmin() ? "<td>" + (esc(nombreDe("equipo", o.usuario_id)) || "—") + "</td>" : "") +
@@ -3850,15 +3925,15 @@ function verObras() {
              // Los gastos llevan a la lista de Gastos con esta obra filtrada.
              // Es un enlace: Ctrl+clic la abre en otra pestaña.
              (puedeVer("costes")
-               ? '<a class="enlace-num" href="#costes?obra=' + o.id + '" title="' + (CONFIG.opera_con_iva
+               ? '<a class="enlace-num" href="#costes?obra=' + o.id + '" title="' + (operaIva(o.sociedad_id)
                  ? "Sin IVA. En la lista de Gastos salen con IVA; abajo verás la base, que es esta cifra"
                  : "Con IVA, como en la lista de Gastos") + '">' + eur(o.costes) + "</a>"
                : eur(o.costes)) +
              "</td>" + (puedeVer("facturas")
                ? '<td class="num">' + enlaceObra("facturas", o.id, eur(o.facturado), "Ver las facturas de esta obra") + "</td>" : "") +
              (veImporteObra() ? '<td class="num" style="color:' + (margen >= 0 ? "var(--verde)" : "var(--rojo)") + '"' +
-               (irpfDe(bruto) ? ' title="Antes de IRPF: ' + eur(bruto) + '"' : "") + "><b>" + eur(margen) + "</b>" +
-             notaMargen(bruto, o.importe_venta) + "</td>" : "") +
+               (irpfDe(bruto, o.sociedad_id) ? ' title="Antes de IRPF: ' + eur(bruto) + '"' : "") + "><b>" + eur(margen) + "</b>" +
+             notaMargen(bruto, o.importe_venta, o.sociedad_id) + "</td>" : "") +
              '<td class="acciones"><button data-ver="' + o.id + '" title="Resumen de la obra">' + svg(ico.ojo) + "</button>" +
              '<button data-editar="' + o.id + '" title="Editar">' + svg(ico.lapiz) + "</button>" +
              '<button class="borrar" data-borrar="' + o.id + '" title="Borrar">' + svg(ico.papelera) + "</button></td></tr>";
@@ -3880,8 +3955,13 @@ function verObras() {
         var sum = function (c) { return vistas.reduce(function (a, o) { return a + (Number(o[c]) || 0); }, 0); };
         var venta = sum("importe_venta"), gastos = sum("costes"), bruto = venta - gastos;
         // El IRPF va sobre el beneficio de todas juntas: lo que pierde una
-        // obra resta de lo que ganan las demás, como en la declaración.
-        var irpf = irpfDe(bruto), margen = bruto - irpf;
+        // obra resta de lo que ganan las demás de su sociedad, como en la declaración.
+        var irpf = irpfDeVarias(CONFIG.sociedades.map(function (s) {
+          var suyas = vistas.filter(function (o) { return Number(o.sociedad_id) === s.id; });
+          return { sociedad_id: s.id,
+                   ingresos: suyas.reduce(function (a, o) { return a + (Number(o.importe_venta) || 0); }, 0),
+                   gastos: suyas.reduce(function (a, o) { return a + (Number(o.costes) || 0); }, 0) };
+        })), margen = bruto - irpf;
         $("#obras-resumen").innerHTML = '<div class="metricas">' +
           (veImporteObra()
             ? metrica(eur(venta), "Presupuestado " + etiquetaIva() + " · " + vistas.length + " obra" + (vistas.length === 1 ? "" : "s"), "metrica--azul")
@@ -3889,7 +3969,7 @@ function verObras() {
           (conHoras ? metrica(duracion(sum("segundos")), "Horas imputadas", "") : "") +
           metrica(eur(gastos), "Gastos " + etiquetaIva(), "metrica--rojo") +
           (!veImporteObra() ? "" :
-          (pctIrpf() ? metrica(eur(irpf), "IRPF " + pctIrpf() + " % del margen de " + eur(bruto), "") : "") +
+          (hayIrpf() ? metrica(eur(irpf), "IRPF " + txtIrpf() + (txtIrpf() ? " del" : "sobre el") + " margen de " + eur(bruto), "") : "") +
           metrica(eur(margen), etiquetaMargen() + (venta ? " · " + Math.round(margen / venta * 100) + " %" : ""),
                   margen >= 0 ? "metrica--verde" : "metrica--rojo")) +
           "</div>";
@@ -4414,7 +4494,7 @@ function verFichaCliente() {
                      Math.round(aceptados.length / decididos.length * 100) + " %", "");
       // Lo que ha dejado el cliente: la suma del margen de sus obras.
       if (d.obras && obras.length && veImporteObra()) {
-        var benef = obras.reduce(function (a, o) { return a + margenNeto((o.importe_venta || 0) - (o.costes || 0)); }, 0);
+        var benef = obras.reduce(function (a, o) { return a + margenNeto((o.importe_venta || 0) - (o.costes || 0), o.sociedad_id); }, 0);
         h += metrica(eur(benef), etiquetaMargen() + " de sus obras", benef >= 0 ? "metrica--verde" : "metrica--rojo");
       }
       if (d.cuentas) {
@@ -4439,6 +4519,7 @@ function verFichaCliente() {
              (telefonoWhatsApp(c.telefono) ? ' · <a href="https://wa.me/' + telefonoWhatsApp(c.telefono) +
                '" target="_blank" rel="noopener">WhatsApp</a>' : "") : "") +
         dato("Email", c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") +
+        (variasSociedades() ? dato("Sociedad", esc(sociedadDe(c.sociedad_id).nombre)) : "") +
         dato("Tipo", c.tipo === "juridica" ? "Persona jurídica" : "Persona física") +
         dato("NIF", esc(c.nif)) +
         (c.tipo === "juridica" ? dato("Horario", '<span id="fc-horario">Consultando…</span>') : "") +
@@ -4468,7 +4549,7 @@ function verFichaCliente() {
       // Obras.
       if (d.obras) {
         h += seccion("Obras", obras.length, obras.map(function (o) {
-          var margen = margenNeto((o.importe_venta || 0) - (o.costes || 0));
+          var margen = margenNeto((o.importe_venta || 0) - (o.costes || 0), o.sociedad_id);
           return '<tr data-obra="' + o.id + '"><td><b>' + esc(o.titulo) + "</b>" +
             "</td>" +
             '<td><span class="tag ' + claseEstadoObra(o.estado, cache["listas/obra-estados"]) + '">' + esc(o.estado) + "</span></td>" +
@@ -4664,7 +4745,7 @@ function verFichaObra() {
       var d = res[0], o = d.obra, din = d.dinero, hoy = isoDia(new Date());
       actualizarUrl({ id: id });
       $("#vista-titulo").textContent = o.titulo;
-      $("#vista-sub").textContent = ["Obra", veClientes() ? o.cliente : "", o.ciudad].filter(Boolean).join(" · ");
+      $("#vista-sub").textContent = ["Obra", veClientes() ? o.cliente : "", o.ciudad, variasSociedades() ? nombreSociedad(o.sociedad_id) : ""].filter(Boolean).join(" · ");
 
       var acc = '<button class="btn btn--fant" id="fo-volver">← Obras</button>' +
         '<button class="btn btn--fant" id="fo-editar">' + svg(ico.lapiz) + "Editar</button>" +
@@ -4677,7 +4758,7 @@ function verFichaObra() {
       var margen = din.venta - din.gastos;
       // Con facturas, la venta es lo facturado (de ahí margen e IRPF).
       var deFact = din.venta_de === "facturas", nomVenta = deFact ? "Facturado" : "Presupuestado";
-      var irpfObra = irpfDe(margen), neto = margen - irpfObra;
+      var irpfObra = irpfDe(margen, o.sociedad_id), neto = margen - irpfObra;
       var pctGasto = din.venta ? Math.round(din.gastos / din.venta * 100) : null;
       var conFacturas = d.facturas !== null;
       var asignados = d.equipo.filter(function (e) { return e.asignado; });
@@ -4716,16 +4797,16 @@ function verFichaObra() {
       h += '<div class="metricas">' +
         // Lo presupuestado, siempre con IVA (lo que paga el cliente). Si se
         // opera con IVA, el margen sale de la base, que se indica debajo.
-        (!conImporte ? "" : din.venta_con_iva != null && CONFIG.opera_con_iva
+        (!conImporte ? "" : din.venta_con_iva != null && operaIva(o.sociedad_id)
           ? cajaVenta(eur(din.venta_con_iva), nomVenta + " · con IVA · base " + eur(din.venta), "metrica--azul")
-          : cajaVenta(eur(din.venta), nomVenta + " · " + etiquetaIva(), "metrica--azul")) +
+          : cajaVenta(eur(din.venta), nomVenta + " · " + etiquetaIva(o.sociedad_id), "metrica--azul")) +
         // Gastos: lo que cuesta de verdad y, operando con IVA, lo que se paga
         // con el IVA de los tiques (que luego se recupera).
-        (CONFIG.opera_con_iva && din.gastos_con_iva != null
+        (operaIva(o.sociedad_id) && din.gastos_con_iva != null
           ? metricaBoton(eur(din.gastos), "Gastos · sin IVA · total pagado " + eur(din.gastos_con_iva), "metrica--rojo", "fo-gastos")
-          : metricaBoton(eur(din.gastos), "Gastos · " + etiquetaIva(), "metrica--rojo", "fo-gastos")) +
+          : metricaBoton(eur(din.gastos), "Gastos · " + etiquetaIva(o.sociedad_id), "metrica--rojo", "fo-gastos")) +
         (!conImporte ? "" : irpfObra
-          ? metrica(eur(irpfObra), "IRPF · " + pctIrpf() + " % del margen", "") +
+          ? metrica(eur(irpfObra), "IRPF · " + pctIrpf(o.sociedad_id) + " % del margen", "") +
             metrica(eur(neto), "Margen tras IRPF" + (din.venta ? " · " + Math.round(neto / din.venta * 100) + " %" : ""),
                     neto >= 0 ? "metrica--verde" : "metrica--rojo")
           : metrica(eur(margen), "Margen" + (din.venta ? " · " + Math.round(margen / din.venta * 100) + " %" : ""),
@@ -4737,7 +4818,7 @@ function verFichaObra() {
       // Dinero.
       var maxCat = Math.max.apply(null, d.gastos_categoria.map(function (g) { return g.importe || 0; }).concat([1]));
       var cobrable = din.a_cobrar != null ? din.a_cobrar : (din.cobrado || 0) + (din.por_cobrar || 0);
-      h += '<div class="paneles"><div class="tarjeta"><h3>Dinero <span>' + etiquetaIva() + "</span></h3>" +
+      h += '<div class="paneles"><div class="tarjeta"><h3>Dinero <span>' + etiquetaIva(o.sociedad_id) + "</span></h3>" +
         (conImporte
           ? barraFicha("Gastado de lo " + nomVenta.toLowerCase(), din.gastos, din.venta,
                    eur(din.gastos) + " de " + eur(din.venta) + (margen >= 0 ? " · quedan " + eur(margen) : " · " + eur(-margen) + " de más"))
@@ -6179,7 +6260,7 @@ function pintarTrabajos(caja, vis, volver) {
     if (t.clienteId && puedeVer("clientes") && volver !== "ficha_cliente") cli = enlaceFicha("ficha_cliente", t.clienteId, cli);
     return '<div class="tr-item" data-t="' + i + '">' +
       '<div class="tr-item__cab"><b>' + esc(t.titulo) + "</b><small>" + cli +
-        (t.nDe ? " · " + esc(t.nDe) : "") + "</small></div>" +
+        (t.nDe ? " · " + esc(t.nDe) : "") + "</small>" + tagSociedad(sociedadTrabajo(t)) + "</div>" +
       '<div class="tr-pasos">' +
         pastilla(1, "Solicitud", t.paso > 1 ? (t.s ? true : "salto") : false, t.paso === 1,
                  t.s ? ' data-abre="s"' : null,
@@ -6239,6 +6320,11 @@ function pintarTrabajos(caja, vis, volver) {
 }
 
 // Vista «Trabajos»: un renglón por trabajo y, en cada uno, los cuatro pasos.
+// La de su obra, su presupuesto o, si aún no los hay, su cliente.
+function sociedadTrabajo(t) {
+  var c = (cache.clientes || []).filter(function (x) { return x.id === t.clienteId; })[0];
+  return (t.o || t.p || c || {}).sociedad_id || 1;
+}
 function verTrabajos() {
   $("#vista-acciones").innerHTML = puedeVer("solicitudes")
     ? '<button class="btn btn--amber" id="btn-nuevo">' + svg(ico.mas) + "Nueva solicitud</button>" : "";
@@ -6247,6 +6333,7 @@ function verTrabajos() {
     abrirFormulario("solicitudes", null);
   });
   cargarTrabajos().then(function (lista) {
+    lista = lista.filter(function (t) { return deSociedad({ sociedad_id: sociedadTrabajo(t) }); });
     var TABS = [["", "Todos"], ["1", "1 · Solicitud"], ["2", "2 · Visita"], ["3", "3 · Presupuesto"],
                 ["4", "4 · Obra"], ["5", "5 · Factura"], ["fin", "Cobrados"]];
     function encaja(t, f) {
@@ -6644,7 +6731,7 @@ function verDocumentos(clave) {
   Promise.all([api("/api/admin/documentos/" + tipo), cargarRef("clientes"), cargarRef("obras")]
               .concat(esAdmin() ? [cargarRef("equipo")] : []))
     .then(function (res) {
-      var docs = res[0];
+      var docs = res[0].filter(deSociedad);
       if (!docs.length) {
         $("#vista").innerHTML = '<div class="tabla-caja"><div class="vacia">Todavía no hay ' +
           esc(m.titulo.toLowerCase()) + ". Pulsa el botón de arriba para crear el primero.</div></div>";
@@ -6725,7 +6812,7 @@ function verDocumentos(clave) {
           '<th class="num">Acciones</th></tr></thead><tbody>';
         vistas.forEach(function (d) {
           var clase = claseEstadoDoc(d.estado);
-          h += "<tr><td><b>" + (esc(d.numero) || "#" + d.id) + "</b>" +
+          h += "<tr><td><b>" + (esc(d.numero) || "#" + d.id) + "</b>" + tagSociedad(d.sociedad_id) +
                '<div style="font-size:.78rem;color:var(--muted-2)">' + d.n_lineas +
                " línea" + (d.n_lineas === 1 ? "" : "s") + "</div></td>" +
                "<td>" + (d.cliente && d.cliente_id && puedeVer("clientes")
@@ -7517,7 +7604,17 @@ function editarDocumento(tipo, id, inicial) {
   var dePresupuesto = tipo === "facturas" || tipo === "proformas";
   // Presupuestos sin IVA (Configuración): sin columna de IVA ni desglose. El
   // precio se escribe igual, y cada línea guarda su IVA aunque no se vea.
-  var sinIva = tipo === "presupuestos" && !CONFIG.presupuestos_con_iva;
+  var sinIva = false, soc = 1;
+  function ivaNuevo() { return Number(sociedadDe(soc).iva_defecto); }
+  function registro(lista, rid) {
+    return (cache[lista] || []).filter(function (o) { return String(o.id) === String(rid); })[0] || {};
+  }
+  // La sociedad que le toca: la de la obra, la del presupuesto o la del cliente.
+  function socDe(obra, presu, cliente) {
+    return (deVisita ? 0 : registro("obras", obra).sociedad_id || registro("documentos/presupuestos", presu).sociedad_id) ||
+           registro("clientes", cliente).sociedad_id || socElegida() || 1;
+  }
+  function ponerSoc(v) { soc = Number(v) || 1; sinIva = tipo === "presupuestos" && !sociedadDe(soc).presupuestos_con_iva; }
   Promise.all([
     id ? api("/api/admin/documentos/" + tipo + "/" + id) : Promise.resolve(null),
     cargarRef("clientes"), cargarRef("obras")
@@ -7536,7 +7633,8 @@ function editarDocumento(tipo, id, inicial) {
         precio: l.precio, iva: l.iva, pvp: pvpDe(l), dePresu: false
       };
     });
-    if (!lineas.length) lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: 21, pvp: 0 });
+    ponerSoc(doc.sociedad_id || socDe(doc.obra_id, doc.presupuesto_id, doc.cliente_id));
+    if (!lineas.length) lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: ivaNuevo(), pvp: 0 });
 
     function mismaLinea(a, b) {
       return String(a.concepto).trim() === String(b.concepto).trim() &&
@@ -7618,6 +7716,15 @@ function editarDocumento(tipo, id, inicial) {
           "<b>borrador</b>: lo que pone ahora ya no es lo que firmó, y hay que mandárselo " +
           "otra vez.</div>"
         : "") +
+      (variasSociedades()
+        ? '<div class="campo"><label for="d-soc">Sociedad que lo emite</label><select id="d-soc"' + (esFactura && id ? " disabled" : "") + ">" +
+          opsSociedad(soc).map(function (o) {
+            return '<option value="' + o.v + '"' + (o.v === String(soc) ? " selected" : "") + ">" + esc(o.t) + "</option>";
+          }).join("") + "</select>" +
+          (esFactura ? '<small style="color:var(--muted-2);font-size:.79rem">' + (id
+            ? "Su número es de la serie de esta sociedad: ya no se cambia."
+            : "La factura y su obra son siempre de la misma sociedad.") + "</small>" : "") + "</div>"
+        : "") +
       '<div class="rejilla-2">' +
         // El número no se escribe: lo pone la serie al guardar y luego ya no
         // cambia. Se enseña para poder leerlo y copiarlo, nada más. En el
@@ -7683,10 +7790,7 @@ function editarDocumento(tipo, id, inicial) {
           '<small style="color:var(--muted-2);font-size:.79rem">Solo lo ven esa persona y el administrador.</small></div>'
         : "") +
       '<label style="font-size:.83rem;color:var(--muted);display:block;margin:18px 0 8px">Líneas</label>' +
-      '<div class="lineas-cab"><span>Concepto</span><span>Cant.</span><span>Ud.</span>' +
-        (sinIva ? "<span>Precio</span><span></span><span>Importe</span>"
-                : "<span>Precio IVA incl.</span><span>IVA %</span><span>Importe IVA incl.</span>") +
-        "<span></span></div>" +
+      '<div class="lineas-cab" id="d-lineas-cab"></div>' +
       '<div class="lineas" id="d-lineas"></div>' +
       '<button class="btn btn--fant btn--sm" id="d-add" style="margin-top:10px">' +
         svg(ico.mas) + "Añadir línea</button>" +
@@ -7709,6 +7813,9 @@ function editarDocumento(tipo, id, inicial) {
       '<button class="btn btn--amber" id="d-guardar">Guardar</button>', true);
 
     function pintarLineas() {
+      $("#d-lineas-cab").innerHTML = "<span>Concepto</span><span>Cant.</span><span>Ud.</span>" +
+        (sinIva ? "<span>Precio</span><span></span><span>Importe</span>"
+                : "<span>Precio IVA incl.</span><span>IVA %</span><span>Importe IVA incl.</span>") + "<span></span>";
       $("#d-lineas").innerHTML = lineas.map(function (l, i) {
         return '<div class="linea" data-i="' + i + '">' +
           '<input class="l-concepto" placeholder="Concepto" value="' + esc(l.concepto) + '">' +
@@ -7740,7 +7847,7 @@ function editarDocumento(tipo, id, inicial) {
         $$("input, select", fila).forEach(function (inp) { inp.addEventListener("input", leer); });
         $(".l-borrar", fila).addEventListener("click", function () {
           lineas.splice(i, 1);
-          if (!lineas.length) lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: 21, pvp: 0 });
+          if (!lineas.length) lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: ivaNuevo(), pvp: 0 });
           pintarLineas(); pintarTotales();
         });
       });
@@ -7758,6 +7865,36 @@ function editarDocumento(tipo, id, inicial) {
     }
 
     pintarLineas(); pintarTotales();
+
+    // Al cambiar de sociedad cambia el IVA que se propone: las líneas que
+    // llevaban el de la anterior pasan al de la nueva, con el mismo precio final.
+    function cambiarSoc(v, desdeObra) {
+      var antes = ivaNuevo();
+      if (Number(v) === soc) return;
+      ponerSoc(v);
+      if ($("#d-soc")) $("#d-soc").value = String(soc);
+      lineas.forEach(function (l) {
+        if (Number(l.iva) === antes) { l.iva = ivaNuevo(); l.precio = baseDe(Number(l.pvp) || 0, l.iva); }
+      });
+      pintarLineas(); pintarTotales();
+      var o = registro("obras", $("#d-obra").value);
+      if (!deVisita && !desdeObra && o.id && Number(o.sociedad_id) !== soc) {
+        $("#d-obra").value = "";
+        avisar("Se ha quitado la obra: es de otra sociedad");
+      }
+    }
+    // Mientras no se elija a mano, sigue a la obra, el presupuesto o el cliente.
+    var socAMano = !!doc.sociedad_id;
+    function seguirSoc() {
+      var obra = $("#d-obra").value, deObra = !deVisita && registro("obras", obra).sociedad_id;
+      if (esFactura && id) return;
+      if (deObra) return cambiarSoc(deObra, true);
+      if (socAMano) return;
+      var p = $("#d-presu") && buscaElegida(CAMPO_PRESUPUESTO, $("#d-presu").value);
+      cambiarSoc(socDe(null, p && p.id, $("#d-cliente").value));
+    }
+    if ($("#d-soc")) $("#d-soc").addEventListener("change", function () { socAMano = true; cambiarSoc(this.value); });
+    $("#d-obra").addEventListener("change", seguirSoc);
 
     // El motivo solo estorba mientras el presupuesto sigue vivo.
     if ($("#d-motivo-caja")) {
@@ -7809,6 +7946,7 @@ function editarDocumento(tipo, id, inicial) {
         });
         pintarLineas(); pintarTotales();
         filtrarPorCliente();
+        seguirSoc();
         avisar("Traído del presupuesto " + (r.presupuesto.numero || op.id));
       }).catch(function (e) { avisar(e.message, "err"); });
     });
@@ -7865,7 +8003,7 @@ function editarDocumento(tipo, id, inicial) {
         avisar("Se ha quitado " + quitado.join(" y ") + ": era de otro cliente");
       }
     }
-    $("#d-cliente").addEventListener("change", filtrarPorCliente);
+    $("#d-cliente").addEventListener("change", function () { filtrarPorCliente(); seguirSoc(); });
 
     // Elegir la visita antes que el cliente pone el cliente de la visita.
     if ($("#d-visita")) $("#d-visita").addEventListener("change", function () {
@@ -7874,6 +8012,7 @@ function editarDocumento(tipo, id, inicial) {
       if (visita && visita.cliente_id && !$("#d-cliente").value) {
         $("#d-cliente").value = visita.cliente_id;
         filtrarPorCliente();
+        seguirSoc();
       }
       if (visita && visita.cliente_final_id && $("#d-final") && !$("#d-final").value) {
         $("#d-final").value = visita.cliente_final_id;
@@ -7889,6 +8028,7 @@ function editarDocumento(tipo, id, inicial) {
       if (so && so.cliente_id && !$("#d-cliente").value) {
         $("#d-cliente").value = so.cliente_id;
         filtrarPorCliente();
+        seguirSoc();
       }
     });
 
@@ -7918,7 +8058,7 @@ function editarDocumento(tipo, id, inicial) {
     rellenarNotasInt();
 
     $("#d-add").addEventListener("click", function () {
-      lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: 21, pvp: 0 });
+      lineas.push({ concepto: "", cantidad: 1, unidad: "ud", precio: 0, iva: ivaNuevo(), pvp: 0 });
       pintarLineas(); pintarTotales();
     });
     $("#d-cancelar").addEventListener("click", cerrarModal);
@@ -7944,6 +8084,7 @@ function editarDocumento(tipo, id, inicial) {
         estado: $("#d-estado").value,
         notas: $("#d-notas").value.trim() || null
       };
+      if (variasSociedades()) cabecera.sociedad_id = soc;
       if ($("#d-notas-int")) cabecera.notas_internas = $("#d-notas-int").value.trim() || null;
       if ($("#d-final")) {
         cabecera.cliente_final_id = $("#d-final").value ? Number($("#d-final").value) : null;
@@ -7982,22 +8123,22 @@ function editarDocumento(tipo, id, inicial) {
 /* ── Contabilidad ─────────────────────────────────────────────────────── */
 function verContabilidad() {
   var anio = new Date().getFullYear();
-  api("/api/admin/informes/contabilidad?anio=" + anio).then(function (d) {
+  api("/api/admin/informes/contabilidad?anio=" + anio + qsSociedad()).then(function (d) {
     var t = d.totales;
     var resultado = (t.ingresos || 0) - (t.gastos || 0);
     // El IRPF va sobre el resultado del año entero (lo que se pierde un mes
     // resta de lo que se gana otro), como en la declaración. Ver irpfDe.
-    var irpf = irpfDe(resultado), resultadoNeto = resultado - irpf;
+    var irpf = irpfDeVarias(d.por_sociedad), resultadoNeto = resultado - irpf;
     var ivaLiquidar = (t.iva_repercutido || 0) - (t.iva_soportado || 0);
     var hayIva = d.con_iva !== false;
 
     var h = '<div class="metricas">' +
       metrica(eur(t.ingresos), "Ingresos " + anio + " · " + etiquetaIva(), "metrica--verde") +
       metrica(eur(t.gastos), "Gastos " + anio + " · " + etiquetaIva(), "metrica--rojo") +
-      metrica(eur(resultado), pctIrpf() ? "Resultado antes de IRPF" : "Resultado",
-              resultado >= 0 ? (pctIrpf() ? "" : "metrica--verde") : "metrica--rojo") +
-      (pctIrpf()
-        ? metrica(eur(irpf), "IRPF estimado · " + pctIrpf() + " % del resultado", "") +
+      metrica(eur(resultado), hayIrpf() ? "Resultado antes de IRPF" : "Resultado",
+              resultado >= 0 ? (hayIrpf() ? "" : "metrica--verde") : "metrica--rojo") +
+      (hayIrpf()
+        ? metrica(eur(irpf), "IRPF estimado · " + (txtIrpf() ? txtIrpf() + " del resultado" : "el de cada sociedad"), "") +
           metrica(eur(resultadoNeto), "Resultado tras IRPF", resultadoNeto >= 0 ? "metrica--verde" : "metrica--rojo")
         : "") +
       (hayIva ? metrica(eur(ivaLiquidar), "IVA a liquidar", "metrica--azul") : "") +
@@ -8030,17 +8171,17 @@ function verContabilidad() {
     h += "</div>";
 
     h += '<div class="tarjeta" style="margin-top:16px"><h3>IRPF <span>' + anio + "</span></h3>" +
-      (pctIrpf()
+      (hayIrpf()
         ? '<div class="tabla-scroll"><table><tbody>' +
           "<tr><td>Resultado (ingresos − gastos, " + etiquetaIva() + ")</td><td class=\"num\">" + eur(resultado) + "</td></tr>" +
-          "<tr><td>IRPF estimado (" + pctIrpf() + " % del resultado" + (resultado > 0 ? "" : "; sin beneficio no hay") +
+          "<tr><td>IRPF estimado (" + (txtIrpf() ? txtIrpf() + " del resultado" : "el de cada sociedad sobre lo que gana") + (irpf || resultado > 0 ? "" : "; sin beneficio no hay") +
             ")</td><td class=\"num\">" + eur(irpf) + "</td></tr>" +
           "<tr><td><b>Resultado tras IRPF</b></td><td class=\"num\"><b>" + eur(resultadoNeto) + "</b></td></tr>" +
           "</tbody></table></div>" +
           '<p style="color:var(--muted-2);font-size:.83rem;margin-top:10px">Se calcula sobre el resultado del año, no ' +
           "sobre lo facturado. Las retenciones que te practiquen en las facturas y los pagos fraccionados son " +
           "adelantos de este mismo IRPF: no se suman, se descuentan de lo que salga en la declaración.</p>"
-        : '<p style="color:var(--muted)">No hay porcentaje de IRPF puesto. Ponlo en Configuración › IRPF y aquí ' +
+        : '<p style="color:var(--muted)">No hay porcentaje de IRPF puesto. Ponlo en Configuración › Sociedades y aquí ' +
           "verás el IRPF estimado del año y el resultado tras IRPF.</p>") +
       "</div>";
 
@@ -8051,12 +8192,24 @@ function verContabilidad() {
           "<tr><td>IVA soportado (pagado en compras)</td><td class=\"num\">" + eur(t.iva_soportado) + "</td></tr>" +
           "<tr><td><b>Diferencia a liquidar</b></td><td class=\"num\"><b>" + eur(ivaLiquidar) + "</b></td></tr>" +
           "</tbody></table></div>"
-        : '<p style="color:var(--muted)">La empresa opera sin IVA (Configuración): no hay IVA que liquidar y ' +
+        : '<p style="color:var(--muted)">Se opera sin IVA (Configuración › Sociedades): no hay IVA que liquidar y ' +
           "todos los importes de arriba llevan el IVA dentro.</p>") +
       '<p style="color:var(--muted-2);font-size:.83rem;margin-top:14px">' +
       "Estos números son para llevar el control interno del negocio. No sustituyen a tu gestoría " +
       "ni a las declaraciones fiscales: sirven para que sepas en todo momento cómo vas.</p></div>";
 
+    if (variasSociedades() && !socElegida()) {
+      h += '<div class="tarjeta" style="margin-top:16px"><h3>Por sociedad <span>' + anio + "</span></h3>" +
+        '<div class="tabla-scroll"><table><thead><tr><th>Sociedad</th><th class="num">Ingresos</th><th class="num">Gastos</th>' +
+        '<th class="num">IRPF</th><th class="num">Resultado</th></tr></thead><tbody>' +
+        CONFIG.sociedades.map(function (s) {
+          var x = d.por_sociedad.filter(function (p) { return p.sociedad_id === s.id; })[0] || {};
+          var r = (x.ingresos || 0) - (x.gastos || 0), i = irpfDe(r, s.id);
+          return "<tr><td><b>" + esc(s.marca || s.nombre) + '</b><div style="font-size:.76rem;color:var(--muted)">' + etiquetaIva(s.id) +
+            '</div></td><td class="num">' + eur(x.ingresos) + '</td><td class="num">' + eur(x.gastos) + '</td><td class="num">' + eur(i) +
+            '</td><td class="num"><b>' + eur(r - i) + "</b></td></tr>";
+        }).join("") + "</tbody></table></div></div>";
+    }
     $("#vista").innerHTML = h;
   }).catch(error);
 }
@@ -10334,42 +10487,27 @@ var MODULOS_EQUIPO = ["agenda", "solicitudes", "visitas", "obras", "tiempos", "n
 // Cómo funciona el panel para toda la empresa. Solo el administrador.
 function verConfiguracion() {
   Promise.all([api("/api/admin/configuracion"), api("/api/admin/horarios/google")]).then(function (r) {
-    var c = r[0], hayGoogle = r[1].activo;
-    CONFIG = c;
+    var hayGoogle = r[1].activo;
+    CONFIG = r[0];
+    pintarSociedades();
+    function linea(t, v) { return "<div><dt>" + t + "</dt><dd>" + v + "</dd></div>"; }
     $("#vista").innerHTML =
-      '<div class="tarjeta" style="max-width:760px"><h3>IVA</h3>' +
-      '<label class="check"><input type="checkbox" id="cf-iva"' + (c.opera_con_iva ? " checked" : "") + ">" +
-      "<span><b>Operamos con IVA</b></span></label>" +
-      '<div id="cf-iva-texto"></div>' +
-      '<p style="color:var(--muted-2);font-size:.83rem;margin-top:14px">' +
-      "Cambiarlo no toca ningún dato: cada gasto e ingreso sigue guardando su importe y su IVA, y solo " +
-      "cambia cómo se suman en el Panel, Obras, Contabilidad y el resto de resúmenes. Puedes volver atrás " +
-      "cuando quieras. Lo pendiente de cobro y de pago va siempre con IVA, que es lo que se mueve de verdad.</p>" +
-      "</div>" +
-      '<div class="tarjeta" style="max-width:760px;margin-top:16px"><h3>Presupuestos</h3>' +
-      '<label class="check"><input type="checkbox" id="cf-presu"' + (c.presupuestos_con_iva ? " checked" : "") + ">" +
-      "<span><b>Los presupuestos llevan IVA</b></span></label>" +
-      '<div id="cf-presu-texto"></div>' +
-      "</div>" +
-      '<div class="tarjeta" style="max-width:760px;margin-top:16px"><h3>IRPF</h3>' +
-      '<label class="check"><input type="checkbox" id="cf-irpf-activo"' + (c.irpf_activo !== false ? " checked" : "") + ">" +
-      "<span><b>Descontar IRPF del margen</b></span></label>" +
-      '<div id="cf-irpf-caja"' + (c.irpf_activo !== false ? "" : ' hidden') + ">" +
-      '<div class="campo" style="max-width:260px;margin-top:10px"><label for="cf-irpf">Porcentaje de IRPF que pagas</label>' +
-        '<div style="display:flex;gap:8px;align-items:center">' +
-        '<input id="cf-irpf" type="number" min="0" max="60" step="0.5" inputmode="decimal" value="' + esc(c.irpf_pct || 0) + '">' +
-        '<span>%</span><button class="btn btn--amber btn--sm" id="cf-irpf-guardar">Guardar</button></div></div>' +
-      "<p>Se descuenta del <b>margen</b> de cada obra (presupuestado menos gastos, " +
-      "contados como diga el ajuste del IVA): el IRPF grava lo que ganas, no lo que facturas. La retención del " +
-      "15 % que llevan algunas facturas es un adelanto de este mismo impuesto, no un gasto más. " +
-      "Si una obra pierde dinero, no lleva IRPF. Con 0 % no se descuenta nada.</p>" +
-      '<p style="color:var(--muted)">Ejemplo con el 20 %: presupuestado 10.000 €, gastos 6.000 € → margen ' +
-      "4.000 €, IRPF 800 €, margen tras IRPF 3.200 €.</p>" +
-      "</div>" +
-      '<p id="cf-irpf-off" style="color:var(--muted)"' + (c.irpf_activo !== false ? " hidden" : "") + ">" +
-      "Apagado: el margen de obras, Panel y Contabilidad sale sin descontar IRPF. El porcentaje se queda " +
-      "guardado para cuando lo vuelvas a encender.</p>" +
-      "</div>" +
+      '<div class="tarjeta" style="max-width:760px"><h3>Sociedades</h3>' +
+      "<p>Cada sociedad es una empresa independiente, con sus datos, sus impuestos y su numeración de presupuestos y facturas. " +
+      "Cada cliente es de una, y de ahí sale la que se propone en lo que se le haga; en cada presupuesto, obra o gasto se puede elegir otra.</p>" +
+      CONFIG.sociedades.map(function (s) {
+        return '<div class="soc"><div class="soc__cab"><b>' + esc(s.nombre) + "</b>" +
+          (s.id === 1 ? '<span class="tag">Por defecto</span>' : "") +
+          (s.activa ? "" : '<span class="tag tag--rojo">De baja</span>') +
+          '<button class="btn btn--fant btn--sm" data-soc="' + s.id + '">' + svg(ico.lapiz) + "Editar</button></div><dl>" +
+          linea("NIF", s.nif ? esc(s.nif) : '<span style="color:var(--amber)">Falta: sin él no salen sus facturas</span>') +
+          linea("IVA", s.opera_con_iva ? "Opera con IVA · pone el " + num(s.iva_defecto) + " %" : "Opera sin IVA" +
+            (s.iva_defecto ? " · pone el " + num(s.iva_defecto) + " %" : "")) +
+          linea("IRPF", s.irpf_activo && s.irpf_pct ? num(s.irpf_pct) + " % del margen" : "No se descuenta") +
+          linea("Sus facturas", esc((s.prefijo ? s.prefijo + "-" : "") + "F-" + new Date().getFullYear() + "-…")) +
+          "</dl></div>";
+      }).join("") +
+      '<button class="btn btn--amber btn--sm" id="cf-soc-nueva">' + svg(ico.mas) + "Nueva sociedad</button></div>" +
       '<div class="tarjeta" style="max-width:760px;margin-top:16px"><h3>Horario de los clientes en Google</h3>' +
       "<p>" + (hayGoogle ? "<b>Hay una clave guardada.</b> El horario de los clientes enlazados se consulta en Google al abrir su ficha y al agendar."
         : "Sin clave: el horario de cada cliente se escribe a mano en su ficha.") + "</p>" +
@@ -10386,88 +10524,66 @@ function verConfiguracion() {
         verConfiguracion();
       }).catch(error);
     });
-
-    function explicar() {
-      $("#cf-iva-texto").innerHTML = CONFIG.opera_con_iva
-        ? "<p>El IVA que cobras se lo debes a Hacienda y el que pagas te lo devuelven: no es tuyo. " +
-          "Ingresos, gastos y márgenes se cuentan <b>sin IVA</b>.</p>" +
-          '<p style="color:var(--muted)">Ejemplo: un tique de 260 € con el 21 % cuenta como 214,88 € de gasto.</p>'
-        : "<p>Ni cobras el IVA aparte ni te lo devuelven: lo que pone el tique es lo que sale de caja y lo que " +
-          "paga el cliente es lo que entra. Ingresos, gastos y márgenes se cuentan <b>con el IVA dentro</b>.</p>" +
-          '<p style="color:var(--muted)">Ejemplo: un tique de 260 € cuenta como 260 € de gasto, y 1.000 € ' +
-          "cobrados cuentan como 1.000 € de ingreso.</p>";
-    }
-    explicar();
-
-    function explicarPresu() {
-      $("#cf-presu-texto").innerHTML = CONFIG.presupuestos_con_iva
-        ? "<p>El presupuesto lleva la columna de IVA y el desglose: base imponible, IVA y total.</p>"
-        : "<p>El presupuesto sale <b>sin IVA</b>: sin columna de IVA ni desglose. Cada línea lleva el precio " +
-          "que escribes y el total es la suma. Vale para el PDF, el editor y la página donde firma el cliente.</p>" +
-          '<p style="color:var(--muted)">Las facturas no cambian: siguen con su IVA.</p>';
-    }
-    explicarPresu();
-
-    var presu = $("#cf-presu");
-    presu.addEventListener("change", function () {
-      var v = presu.checked;
-      presu.disabled = true;
-      api("/api/admin/configuracion", { metodo: "PUT", datos: { presupuestos_con_iva: v } })
-        .then(function (r) {
-          CONFIG = r;
-          explicarPresu();
-          avisar(r.presupuestos_con_iva ? "Guardado: los presupuestos llevan IVA." : "Guardado: los presupuestos salen sin IVA.");
-        })
-        .catch(function (err) { presu.checked = !v; avisar(err.message, "err"); })
-        .finally(function () { presu.disabled = false; });
-    });
-
-    var irpfOn = $("#cf-irpf-activo");
-    irpfOn.addEventListener("change", function () {
-      var v = irpfOn.checked;
-      irpfOn.disabled = true;
-      api("/api/admin/configuracion", { metodo: "PUT", datos: { irpf_activo: v } })
-        .then(function (r) {
-          CONFIG = r;
-          $("#cf-irpf-caja").hidden = !r.irpf_activo;
-          $("#cf-irpf-off").hidden = r.irpf_activo;
-          avisar(r.irpf_activo
-            ? "Guardado: IRPF activado" + (r.irpf_pct ? " (" + r.irpf_pct + " %)." : "; pon el porcentaje.")
-            : "Guardado: IRPF desactivado.");
-        })
-        .catch(function (err) { irpfOn.checked = !v; avisar(err.message, "err"); })
-        .finally(function () { irpfOn.disabled = false; });
-    });
-
-    $("#cf-irpf-guardar").addEventListener("click", function () {
-      var inp = $("#cf-irpf"), btn = this, v = Number(String(inp.value).replace(",", "."));
-      if (!(v >= 0 && v <= 60)) { avisar("El IRPF tiene que estar entre 0 y 60 %", "err"); return; }
-      btn.disabled = true;
-      api("/api/admin/configuracion", { metodo: "PUT", datos: { irpf_pct: v } })
-        .then(function (r) {
-          CONFIG = r;
-          inp.value = r.irpf_pct;
-          avisar(r.irpf_pct ? "Guardado: el margen descuenta un " + r.irpf_pct + " % de IRPF." : "Guardado: sin IRPF.");
-        })
-        .catch(function (err) { avisar(err.message, "err"); })
-        .finally(function () { btn.disabled = false; });
-    });
-
-    var casilla = $("#cf-iva");
-    casilla.addEventListener("change", function () {
-      var v = casilla.checked;
-      casilla.disabled = true;
-      api("/api/admin/configuracion", { metodo: "PUT", datos: { opera_con_iva: v } })
-        .then(function (r) {
-          CONFIG = r;
-          invalidar();
-          explicar();
-          avisar(r.opera_con_iva ? "Guardado: se cuenta sin IVA." : "Guardado: se cuenta con el IVA dentro.");
-        })
-        .catch(function (err) { casilla.checked = !v; avisar(err.message, "err"); })
-        .finally(function () { casilla.disabled = false; });
+    $("#cf-soc-nueva").addEventListener("click", function () { editarSociedad(null); });
+    $$("[data-soc]").forEach(function (b) {
+      b.addEventListener("click", function () { editarSociedad(sociedadDe(b.dataset.soc)); });
     });
   }).catch(error);
+}
+
+function editarSociedad(s) {
+  var nueva = !s;
+  s = s || Object.assign({}, SOC_BASE, { id: 0, nombre: "" });
+  function txt(k, t, ayuda, max) {
+    return '<div class="campo"><label for="so-' + k + '">' + t + '</label><input id="so-' + k + '" data-so="' + k + '" maxlength="' + (max || 160) +
+      '" value="' + esc(s[k] || "") + '">' + (ayuda ? '<small style="color:var(--muted-2);font-size:.79rem">' + ayuda + "</small>" : "") + "</div>";
+  }
+  function si(k, t, ayuda) {
+    return '<label class="check"><input type="checkbox" data-so="' + k + '"' + (s[k] ? " checked" : "") + "><span><b>" + t + "</b><br>" +
+      '<small style="color:var(--muted)">' + ayuda + "</small></span></label>";
+  }
+  modal(nueva ? "Nueva sociedad" : "Editar " + s.nombre,
+    '<div class="aviso aviso--err" id="so-err" hidden></div><div id="so-form">' +
+    txt("nombre", "Razón social *") +
+    '<div class="rejilla-2">' + txt("marca", "Nombre comercial", "El que encabeza sus documentos. Vacío = la razón social", 80) + txt("nif", "NIF", "", 20) + "</div>" +
+    txt("direccion", "Dirección completa", "", 200) +
+    '<div class="rejilla-2">' + txt("telefono", "Teléfono", "", 40) + txt("email", "Email") + "</div>" +
+    '<div class="rejilla-2">' + txt("web", "Web") +
+      txt("prefijo", "Prefijo de su numeración", "Por ejemplo B → B-F-" + new Date().getFullYear() + "-001. Solo afecta a los números nuevos", 6) + "</div>" +
+    '<h4 class="soc__h">Impuestos</h4>' +
+    si("opera_con_iva", "Opera con IVA", "Ingresos, gastos y márgenes se cuentan sin IVA, porque se liquida con Hacienda. Sin marcar, el IVA que paga no se recupera y todo se cuenta con él dentro.") +
+    '<div class="campo" style="margin-top:12px"><label for="so-iva">IVA que pone en presupuestos y facturas</label><select id="so-iva" data-so="iva_defecto">' +
+      opcionesIva(s.iva_defecto).replace(">0 %<", ">No lleva IVA (0 %)<") + "</select>" +
+      '<small style="color:var(--muted-2);font-size:.79rem">Es el que sale en cada línea nueva; se puede cambiar línea a línea</small></div>' +
+    txt("pie_factura", "Mención legal en sus facturas", "Si no lleva IVA, el motivo de la exención. Pregúntale el texto a tu gestoría", 300) +
+    si("presupuestos_con_iva", "Presupuestos con el IVA desglosado", "En el editor. Sin marcar, cada línea lleva su precio final y el total es la suma.") +
+    si("irpf_activo", "Descontar IRPF del margen", "Grava lo que se gana, no lo que se factura. Si una obra pierde dinero, no lleva IRPF.") +
+    '<div class="campo" id="so-irpf-caja" style="max-width:220px;margin-top:12px"><label for="so-irpf">Porcentaje de IRPF</label><input id="so-irpf" data-so="irpf_pct" type="number" min="0" max="60" step="0.5" value="' + esc(s.irpf_pct || 0) + '"></div>' +
+    (s.id > 1 ? si("activa", "De alta", "De baja no se ofrece para nada nuevo; lo que ya tiene se conserva.") : "") + "</div>",
+    (s.id > 1 ? '<button class="btn btn--peligro" id="so-borrar" style="margin-right:auto">Borrar</button>' : "") +
+    '<button class="btn btn--fant" id="so-cancelar">Cancelar</button><button class="btn btn--amber" id="so-guardar">Guardar</button>');
+  function irpf() { $("#so-irpf-caja").hidden = !$('[data-so="irpf_activo"]').checked; }
+  irpf();
+  $('[data-so="irpf_activo"]').addEventListener("change", irpf);
+  function fallo(e) { var c = $("#so-err"); c.textContent = e.message; c.hidden = false; c.scrollIntoView({ block: "center" }); }
+  function hecho(t) { return function () { invalidar(); cerrarModal(); avisar(t); verConfiguracion(); }; }
+  $("#so-cancelar").addEventListener("click", cerrarModal);
+  if ($("#so-borrar")) $("#so-borrar").addEventListener("click", function () {
+    if (!confirm("¿Borrar " + s.nombre + "? No se puede deshacer.")) return;
+    api("/api/admin/sociedades/" + s.id, { metodo: "DELETE" }).then(hecho("Sociedad borrada")).catch(fallo);
+  });
+  $("#so-guardar").addEventListener("click", function () {
+    var d = {}, btn = this;
+    $$("#so-form [data-so]").forEach(function (el) {
+      d[el.dataset.so] = el.type === "checkbox" ? el.checked
+        : el.type === "number" || el.tagName === "SELECT" ? Number(el.value) || 0 : el.value.trim();
+    });
+    if (!d.nombre) return fallo(new Error("Pon la razón social de la sociedad."));
+    if (!(d.irpf_pct >= 0 && d.irpf_pct <= 60)) return fallo(new Error("El IRPF tiene que estar entre 0 y 60 %."));
+    btn.disabled = true;
+    api("/api/admin/sociedades" + (nueva ? "" : "/" + s.id), { metodo: nueva ? "POST" : "PUT", datos: d })
+      .then(hecho(nueva ? "Sociedad creada" : "Guardado")).catch(function (e) { btn.disabled = false; fallo(e); });
+  });
 }
 
 // Historial de accesos (accesos.py): inicios de sesión e intentos fallidos de

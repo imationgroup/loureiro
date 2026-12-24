@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
-from . import db, pdf
+from . import db, pdf, sociedades
 from .iva import va_en_obra
 from .auth import (comprobar_referencias, exigir, fijar_responsable, filtro_responsable, puede, sin_clientes,
                    sesion_actual)
@@ -34,19 +34,19 @@ DOCUMENTOS = {
         # contable y legal. cliente_final_id: la casa donde se trabaja, de la
         # que sale la dirección (vacío = la del cliente).
         "campos": ["numero", "cliente_id", "cliente_final_id", "obra_id", "visita_id", "solicitud_id", "fecha", "validez",
-                   "estado", "notas", "notas_internas", "motivo_cancelacion", "cancelado_el"],
+                   "estado", "notas", "notas_internas", "motivo_cancelacion", "cancelado_el", "sociedad_id"],
     },
     "facturas": {
         "tabla": "facturas", "lineas": "factura_lineas",
         "fk": "factura_id",
         "campos": ["numero", "cliente_id", "obra_id", "presupuesto_id",
-                   "fecha", "vencimiento", "estado", "notas"],
+                   "fecha", "vencimiento", "estado", "notas", "sociedad_id"],
     },
     "proformas": {
         "tabla": "proformas", "lineas": "proforma_lineas",
         "fk": "proforma_id",
         "campos": ["numero", "cliente_id", "obra_id", "presupuesto_id",
-                   "fecha", "validez", "estado", "notas"],
+                   "fecha", "validez", "estado", "notas", "sociedad_id"],
     },
 }
 
@@ -77,7 +77,7 @@ ESTADOS = {
 CONTINUAN_DETRAS = {"facturas"}
 
 
-def _mayor_existente(con, serie: str, anio: int) -> int:
+def _mayor_existente(con, serie: str, anio: int, sociedad_id: int = 1) -> int:
     """El número de secuencia más alto entre los documentos de ese año.
 
     Se leen las cifras finales del número sea cual sea su formato, así que
@@ -88,7 +88,7 @@ def _mayor_existente(con, serie: str, anio: int) -> int:
     mayor = 0
     filas = con.execute(
         f"SELECT numero FROM {DOCUMENTOS[serie]['tabla']} "
-        "WHERE substr(fecha, 1, 4) = ? AND numero IS NOT NULL", (str(anio),))
+        "WHERE substr(fecha, 1, 4) = ? AND numero IS NOT NULL AND sociedad_id = ?", (str(anio), sociedad_id))
     for fila in filas:
         cifras = ""
         for ch in reversed(str(fila[0]).strip()):
@@ -100,24 +100,29 @@ def _mayor_existente(con, serie: str, anio: int) -> int:
     return mayor
 
 
-def siguiente_numero(con, serie: str, anio: int) -> str:
+def siguiente_numero(con, serie: str, anio: int, sociedad_id: int = 1) -> str:
     """Reserva y devuelve el siguiente número de la serie, tipo P-2026-087.
+
+    Cada sociedad lleva su propia cuenta: la de la principal es la de siempre
+    («facturas») y las demás van con su id detrás («facturas:2»).
 
     Se llama dentro de la transacción que crea el documento: en SQLite las
     escrituras se serializan, así que dos altas simultáneas no pueden llevarse
     el mismo número.
     """
+    cuenta = serie if sociedad_id == 1 else f"{serie}:{sociedad_id}"
     con.execute("INSERT OR IGNORE INTO contadores (serie, anio, ultimo) VALUES (?,?,0)",
-                (serie, anio))
+                (cuenta, anio))
     if serie in CONTINUAN_DETRAS:
         con.execute(
             "UPDATE contadores SET ultimo = MAX(ultimo, ?) WHERE serie = ? AND anio = ?",
-            (_mayor_existente(con, serie, anio), serie, anio))
+            (_mayor_existente(con, serie, anio, sociedad_id), cuenta, anio))
     con.execute("UPDATE contadores SET ultimo = ultimo + 1 WHERE serie = ? AND anio = ?",
-                (serie, anio))
+                (cuenta, anio))
     n = con.execute("SELECT ultimo FROM contadores WHERE serie = ? AND anio = ?",
-                    (serie, anio)).fetchone()[0]
-    return f"{SERIES[serie]}-{anio}-{n:03d}"
+                    (cuenta, anio)).fetchone()[0]
+    prefijo = con.execute("SELECT prefijo FROM sociedades WHERE id = ?", (sociedad_id,)).fetchone()
+    return (f"{prefijo[0]}-" if prefijo and prefijo[0] else "") + f"{SERIES[serie]}-{anio}-{n:03d}"
 
 
 class Linea(BaseModel):
@@ -211,12 +216,13 @@ def _cancelacion(tipo: str, cab: dict, existente: dict | None = None):
 def total_obra_con_iva(o: dict) -> float:
     """Lo que paga el cliente por una obra, con IVA: el total de sus
     presupuestos o, sin presupuesto, el importe escrito a mano (la base) con
-    el 21 %."""
+    el IVA de su sociedad."""
     t = db.escalar(f"""SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0))
                        FROM obras o JOIN presupuestos px ON {va_en_obra('o')}
                        JOIN presupuesto_lineas l ON l.presupuesto_id = px.id
                        WHERE o.id = ?""", (o["id"],), None)
-    return t if t is not None else (o.get("importe_venta") or 0) * 1.21
+    return t if t is not None else (o.get("importe_venta") or 0) * (
+        1 + sociedades.sociedad(db.escalar("SELECT sociedad_id FROM obras WHERE id = ?", (o["id"],)))["iva_defecto"] / 100)
 
 
 def totales(lineas: list[dict]) -> dict:
@@ -255,16 +261,16 @@ def sincronizar_ingreso(factura_id: int):
         # su contabilidad.
         datos = (f"Factura {f['numero'] or f['id']}", base, iva_pct, f["fecha"],
                  f["numero"], 1 if f["estado"] == "cobrada" else 0,
-                 f["obra_id"], f["cliente_id"], f.get("usuario_id"), factura_id)
+                 f["obra_id"], f["cliente_id"], f.get("usuario_id"), f["sociedad_id"], factura_id)
         if existente:
             con.execute("""UPDATE ingresos SET concepto=?, importe=?, iva=?,
                            fecha=?, factura_ref=?, cobrado=?, obra_id=?,
-                           cliente_id=?, usuario_id=? WHERE factura_id=?""", datos)
+                           cliente_id=?, usuario_id=?, sociedad_id=? WHERE factura_id=?""", datos)
         else:
             con.execute("""INSERT INTO ingresos
                            (concepto, importe, iva, fecha, factura_ref, cobrado,
-                            obra_id, cliente_id, usuario_id, factura_id)
-                           VALUES (?,?,?,?,?,?,?,?,?,?)""", datos)
+                            obra_id, cliente_id, usuario_id, sociedad_id, factura_id)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?)""", datos)
 
 
 # Corrección de una sola vez (2026-09-18). Hasta el PR #70 el precio de las
@@ -463,10 +469,11 @@ def crear(tipo: str, doc: Documento, u: dict = Depends(sesion_actual)):
     comprobar_referencias(u, cab)
     _cancelacion(tipo, cab)
     _exigir_paso_anterior(tipo, cab)
+    sociedades.completar(tipo, cab)
     with db.tx() as con:
         if tipo in SERIES:
             anio = int(str(cab.get("fecha") or date.today().isoformat())[:4])
-            cab["numero"] = siguiente_numero(con, tipo, anio)
+            cab["numero"] = siguiente_numero(con, tipo, anio, cab["sociedad_id"])
         if cab:
             cols = ", ".join(cab)
             cur = con.execute(
@@ -520,6 +527,10 @@ def actualizar(tipo: str, id_: int, doc: Documento, u: dict = Depends(sesion_act
     cab.pop("numero", None)
     fijar_responsable(u, doc.cabecera, cab, creando=False)
     comprobar_referencias(u, cab, existente)
+    sociedades.completar(tipo, cab, existente)
+    # Un presupuesto o proforma que pasa a otra sociedad es de otro emisor:
+    # toma el número que toque en la serie de esa.
+    renumerar = cab.get("sociedad_id", existente["sociedad_id"]) != existente["sociedad_id"]
     # Editar un presupuesto firmado lo devuelve a borrador: lo que hay delante
     # ya no es lo que firmó el cliente, así que hay que volver a mandárselo.
     # Salvo que lo que se esté haciendo sea cancelarlo, que es una decisión
@@ -535,6 +546,9 @@ def actualizar(tipo: str, id_: int, doc: Documento, u: dict = Depends(sesion_act
     with db.tx() as con:
         if firmado:
             _archivar_firma(con, existente)
+        if renumerar:
+            anio = int(str(cab.get("fecha") or existente["fecha"])[:4])
+            cab["numero"] = siguiente_numero(con, tipo, anio, cab["sociedad_id"])
         if cab:
             sets = ", ".join(f"{k} = ?" for k in cab)
             con.execute(f"UPDATE {d['tabla']} SET {sets} WHERE id = ?",
@@ -626,7 +640,7 @@ def descargar_pdf(tipo: str, id_: int, u: dict = Depends(sesion_actual)):
         from .firma import condiciones
         datos, nombre = pdf.documento_pdf(
             tipo, id_,
-            condiciones_texto=condiciones() if tipo == "presupuestos" else None)
+            condiciones_texto=condiciones(existente["sociedad_id"]) if tipo == "presupuestos" else None)
     except pdf.DocumentoIncompleto as e:
         raise HTTPException(422, str(e))
     if datos is None:
@@ -663,9 +677,13 @@ def _copiar(origen: str, id_: int, destino: str, estado_origen: str, u: dict) ->
         # La factura o proforma es de quien llevaba el documento de origen.
         "usuario_id": doc.get("usuario_id"),
     }
+    # Con obra, la de la obra; si no, la del documento del que sale.
+    if not doc["obra_id"]:
+        cab["sociedad_id"] = doc["sociedad_id"]
+    sociedades.completar(destino, cab)
     with db.tx() as con:
         if destino in SERIES:
-            cab["numero"] = siguiente_numero(con, destino, date.today().year)
+            cab["numero"] = siguiente_numero(con, destino, date.today().year, cab["sociedad_id"])
         cols = ", ".join(cab)
         nuevo = con.execute(
             f"INSERT INTO {d['tabla']} ({cols}) VALUES ({', '.join('?' * len(cab))})",
@@ -710,6 +728,8 @@ def desde_presupuesto(tipo: str, id_: int, u: dict = Depends(sesion_actual)):
             # Cliente final si lo hay; si no, el cliente (ver _copiar).
             "cliente_id": p.get("cliente_final_id") or p["cliente_id"],
             "obra_id": p["obra_id"],
+            "sociedad_id": db.escalar("SELECT sociedad_id FROM obras WHERE id = ?", (p["obra_id"],), None)
+                           or p["sociedad_id"],
             # Las notas del presupuesto son las condiciones que se hablaron con
             # el cliente; si no puso ninguna, al menos queda de dónde sale.
             "notas": p["notas"] or f"Según el presupuesto {p['numero'] or p['id']}",
