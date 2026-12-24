@@ -1218,6 +1218,9 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .eo-item{ display:flex; flex-direction:column; text-align:left; background:var(--ink-2); font:inherit; color:var(--txt);
   border:1px solid var(--line); border-radius:9px; padding:10px 12px; cursor:pointer; }
 .eo-item:hover{ border-color:var(--amber); }
+.eo-item--marca{ flex-direction:row; align-items:center; gap:12px; cursor:pointer; }
+.eo-item--marca input{ width:18px; height:18px; margin:0; flex:none; accent-color:var(--amber); }
+.eo-item--marca span{ display:flex; flex-direction:column; }
 .eo-item small{ color:var(--muted); font-size:.8rem; }
 
 /* Con cinco pasos no caben en la misma línea que el título y el botón en

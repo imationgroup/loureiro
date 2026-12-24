@@ -52,12 +52,19 @@ def facturado_obra(alias: str = "o", total: bool = False) -> str:
             f"WHERE fx.obra_id = {alias}.id AND fx.estado != 'anulada')")
 
 
+def va_en_obra(alias: str = "o") -> str:
+    """SQL: ¿el presupuesto `px` es de los que lleva la obra? El principal y
+    los que se le han sumado desde su ficha, salvo que se cancelen."""
+    return (f"(px.id = {alias}.presupuesto_id OR "
+            f"(px.obra_id = {alias}.id AND px.en_obra = 1 AND px.estado != 'cancelado'))")
+
+
 def venta(alias: str = "o") -> str:
     """SQL de lo que se vende en una obra, de lo que salen margen e IRPF.
 
     Con facturas mandan ellas: si se factura distinto de lo presupuestado
     (extras, rebajas), el margen sale de lo facturado (pedido el 2026-12-05).
-    Sin facturas, lo presupuestado: la obra guarda la base de su presupuesto;
+    Sin facturas, lo presupuestado: la obra guarda la base de sus presupuestos;
     sin IVA cuenta el total, que se saca de las líneas del presupuesto; las
     obras sin presupuesto (las de antes) se quedan con su importe.
     """
@@ -65,7 +72,8 @@ def venta(alias: str = "o") -> str:
         return f"COALESCE({facturado_obra(alias)}, {alias}.importe_venta)"
     return (f"COALESCE({facturado_obra(alias, True)}, "
             f"(SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0)) "
-            f"FROM presupuesto_lineas l WHERE l.presupuesto_id = {alias}.presupuesto_id), "
+            f"FROM presupuesto_lineas l JOIN presupuestos px ON px.id = l.presupuesto_id "
+            f"WHERE {va_en_obra(alias)}), "
             f"{alias}.importe_venta)")
 
 
