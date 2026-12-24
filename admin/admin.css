@@ -1259,3 +1259,18 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .campo .fh-dia input{ width:86px; padding:6px 8px; }
 .fh-dia input::-webkit-calendar-picker-indicator{ display:none; }
 @media (max-width:560px){ .fh-dia > span{ width:100%; } .fh-dia{ gap:4px 8px; } .campo .fh-dia input{ width:62px; padding:6px 5px; } }
+
+/* Sociedades */
+.lat__soc{ padding:12px 14px 0; }
+.lat__soc label{ display:block; font-size:.72rem; color:var(--muted); margin-bottom:4px; }
+.lat__soc select{ width:100%; padding:8px 10px; font:inherit; font-size:.86rem; color:var(--txt); background:var(--ink-3); border:1px solid var(--line-2); border-radius:10px; }
+#so-form .rejilla-2{ align-items:start; }
+.tag--soc{ font-size:.7rem; font-weight:500; white-space:nowrap; }
+.soc{ border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:14px 0; }
+.soc__cab{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.soc__cab .btn{ margin-left:auto; }
+.soc dl{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px 18px; margin:12px 0 0; font-size:.88rem; }
+.soc dt{ color:var(--muted); font-size:.78rem; }
+.soc dd{ margin:0; }
+.soc__h{ margin:22px 0 10px; }
+#so-form .check{ margin-top:10px; }

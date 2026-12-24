@@ -9,6 +9,7 @@
 .fi{ background:#F4F5F7; color:#242A36; }
 
 .fi__cab{ background:#1E2533; color:#fff; padding:14px 0; }
+.fi__cab .brand{ color:#fff; }
 .fi__cab-in{ display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .fi__tel{ color:#fff; font-weight:600; font-size:.95rem; text-decoration:none; }
 .fi__tel:hover{ color:var(--amber); }

@@ -32,7 +32,7 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
-from . import db, empresa, pdf
+from . import db, pdf, sociedades
 from .iva import presupuestos_con_iva
 from .auth import es_admin, exigir, exigir_admin, filtro_responsable, sesion_actual
 
@@ -73,11 +73,21 @@ def _ip(request: Request) -> str:
 
 # ── Condiciones de contratación ──────────────────────────────────────────
 
-def condiciones() -> str:
+def condiciones(sociedad_id: int = 1) -> str:
+    """Las mismas para todas las sociedades, con el nombre de cada una."""
     fila = db.fila("SELECT valor FROM ajustes WHERE clave = ?", (CLAVE_CONDICIONES,))
-    if fila and (fila["valor"] or "").strip():
-        return fila["valor"]
-    return CONDICIONES_POR_DEFECTO
+    texto = fila["valor"] if fila and (fila["valor"] or "").strip() else CONDICIONES_POR_DEFECTO
+    if sociedad_id == 1:
+        return texto
+    nombre = _firma_como(sociedad_id)
+    if nombre.endswith("."):  # «Beta, S.L.» a final de frase, sin punto doble
+        texto = texto.replace("Loureiro Soluciones.", nombre)
+    return texto.replace("Loureiro Soluciones", nombre)
+
+
+def _firma_como(sociedad_id: int) -> str:
+    """Cómo se presenta la sociedad en correos y condiciones."""
+    return "Loureiro Soluciones" if sociedad_id == 1 else sociedades.emisor(sociedad_id)["nombre"]
 
 
 class Condiciones(BaseModel):
@@ -118,26 +128,32 @@ def _correo_firma(doc: dict, cliente: dict, enlace: str) -> bool:
 
     numero = doc["numero"] or f"#{doc['id']}"
     nombre = (cliente.get("nombre") or "").split(" ")[0] if cliente else ""
+    e = sociedades.emisor(doc["sociedad_id"])
+    quien = _firma_como(doc["sociedad_id"])
+    llama = f" o llámanos al {e['telefono']}" if e["telefono"] else ""
+    cab = ('<span style="font-size:19px;font-weight:bold;color:#FFFFFF">Loureiro</span>'
+           '<span style="font-size:19px;color:#9AA2B1">soluciones</span>') if e["id"] == 1 else \
+        f'<span style="font-size:19px;font-weight:bold;color:#FFFFFF">{escape(e["marca"])}</span>'
     texto = (f"Hola{(' ' + nombre) if nombre else ''},\n\n"
-             f"Te enviamos el presupuesto {numero} de Loureiro Soluciones para que lo revises.\n\n"
+             f"Te enviamos el presupuesto {numero} de {quien} para que lo revises.\n\n"
              "Puedes leerlo y, si estás de acuerdo, firmarlo desde el móvil en este enlace:\n"
              f"{enlace}\n\n"
              "El enlace es personal: no lo compartas. Si prefieres comentarlo antes, "
-             "responde a este correo o llámanos al 603 905 128.\n\n"
-             "Un saludo,\nLoureiro Soluciones\n")
+             f"responde a este correo{llama}.\n\n"
+             f"Un saludo,\n{quien}\n")
     html = f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Presupuesto {escape(numero)}</title></head><body style="margin:0;padding:0;background:#F4F5F7">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5F7;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#242A36">
-  <tr><td style="background:#1E2533;padding:20px 28px"><span style="font-size:19px;font-weight:bold;color:#FFFFFF">Loureiro</span><span style="font-size:19px;color:#9AA2B1">soluciones</span></td></tr>
+  <tr><td style="background:#1E2533;padding:20px 28px">{cab}</td></tr>
   <tr><td style="padding:28px">
     <p style="margin:0 0 14px;font-size:20px;font-weight:bold;color:#1E2533">Hola{(' ' + escape(nombre)) if nombre else ''},</p>
     <p style="margin:0 0 14px;font-size:15px;line-height:1.6">Aquí tienes el presupuesto <b>{escape(numero)}</b>. Puedes leerlo entero y, si estás de acuerdo, firmarlo desde el móvil.</p>
     <p style="margin:24px 0"><a href="{escape(enlace)}" style="display:inline-block;background:#F2A81C;color:#2C3444;font-weight:bold;font-size:15px;text-decoration:none;padding:13px 24px;border-radius:999px">Ver y firmar el presupuesto</a></p>
-    <p style="margin:0;font-size:13px;line-height:1.6;color:#6B7180">El enlace es personal, no lo compartas. ¿Dudas? Responde a este correo o llámanos al 603 905 128.</p>
+    <p style="margin:0;font-size:13px;line-height:1.6;color:#6B7180">El enlace es personal, no lo compartas. ¿Dudas? Responde a este correo{llama}.</p>
   </td></tr>
 </table></td></tr></table></body></html>"""
-    return send_email(to=cliente["email"], subject=f"Tu presupuesto {numero} · Loureiro Soluciones",
+    return send_email(to=cliente["email"], subject=f"Tu presupuesto {numero} · {quien}",
                       body=texto, html=html)
 
 
@@ -250,7 +266,9 @@ def _huella(doc: dict, lineas: list[dict]) -> str:
               str(doc.get("cliente_id") or "")]
     for l in lineas:
         partes.append(f"{l['concepto']}|{l['cantidad']}|{l['unidad']}|{l['precio']}|{l['iva']}")
-    partes.append(condiciones())
+    partes.append(condiciones(doc["sociedad_id"]))
+    if doc["sociedad_id"] != 1:
+        partes.append(f"sociedad {doc['sociedad_id']}")
     return hashlib.sha256("\n".join(partes).encode("utf-8")).hexdigest()
 
 
@@ -275,9 +293,10 @@ def _datos_publicos(doc: dict) -> dict:
                     "precio": l["precio"], "iva": l["iva"]} for l in lineas],
         "totales": totales(lineas),
         # Sin IVA, la página no lo desglosa: como el PDF (ver iva.py).
-        "con_iva": presupuestos_con_iva(),
-        "condiciones": condiciones(),
-        "empresa": {k: empresa.EMPRESA[k] for k in ("nombre", "nif", "direccion", "telefono", "email")},
+        "con_iva": presupuestos_con_iva(doc["sociedad_id"]),
+        "condiciones": condiciones(doc["sociedad_id"]),
+        "empresa": {k: v for k, v in sociedades.emisor(doc["sociedad_id"]).items()
+                    if k in ("id", "marca", "nombre", "nif", "direccion", "telefono", "email")},
         "firmado_el": doc.get("firmado_el"),
         "firmante_nombre": doc.get("firmante_nombre"),
     }
@@ -318,7 +337,7 @@ def firmar(datos: Firma, request: Request):
         "firma_inicio_inmediato": 1 if datos.inicio_inmediato else 0,
     }
     datos_pdf, _ = pdf.documento_pdf("presupuestos", doc["id"], firma=firma,
-                                     condiciones_texto=condiciones())
+                                     condiciones_texto=condiciones(doc["sociedad_id"]))
     firma["firma_pdf"] = datos_pdf
     firma["firma_hash_pdf"] = hashlib.sha256(datos_pdf).hexdigest()
 
@@ -338,18 +357,21 @@ def _avisar_firmado(doc: dict, firma: dict, datos_pdf: bytes):
     from .main import AVISO_EMAILS, SUPPORT_EMAIL, send_email
 
     numero = doc.get("numero") or f"#{doc['id']}"
+    quien = _firma_como(doc["sociedad_id"])
+    tel = sociedades.emisor(doc["sociedad_id"])["telefono"]
     cliente = db.fila("SELECT nombre, email FROM clientes WHERE id = ?", (doc["cliente_id"],)) \
         if doc["cliente_id"] else None
     try:
         if cliente and (cliente.get("email") or "").strip():
             send_email(
                 to=cliente["email"],
-                subject=f"Presupuesto {numero} firmado · Loureiro Soluciones",
+                subject=f"Presupuesto {numero} firmado · {quien}",
                 body=("Gracias por firmar el presupuesto " + numero + ".\n\n"
                       "Guardamos una copia firmada con la fecha y hora de la firma. "
                       "Nos pondremos en contacto para concretar las fechas de los trabajos.\n\n"
-                      "Si tienes cualquier duda, responde a este correo o llámanos al 603 905 128.\n\n"
-                      "Un saludo,\nLoureiro Soluciones\n"),
+                      "Si tienes cualquier duda, responde a este correo"
+                      + (f" o llámanos al {tel}" if tel else "") + ".\n\n"
+                      f"Un saludo,\n{quien}\n"),
                 adjuntos=[(f"{numero}-firmado.pdf", datos_pdf)])
         destinos = AVISO_EMAILS or [SUPPORT_EMAIL]
         send_email(to=destinos, subject=f"Presupuesto {numero} firmado",

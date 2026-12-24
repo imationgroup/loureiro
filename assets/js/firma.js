@@ -59,6 +59,13 @@ function condicionesHTML(txt) {
   }).join("");
 }
 
+// «llámanos al…» con el teléfono de quien firma el presupuesto, o nada si no tiene.
+function llamanos(antes) {
+  var t = datos.empresa.id === 1 ? "603 905 128" : datos.empresa.telefono;
+  return t ? " " + antes + ', llámanos al <a href="tel:' + (datos.empresa.id === 1 ? "+34603905128" : esc(t.replace(/[^+\d]/g, ""))) +
+    '">' + esc(t) + "</a>." : "";
+}
+
 function pintar() {
   var d = datos, c = d.cliente || {};
   // Presupuestos sin IVA (configuración del panel): sin columna ni desglose.
@@ -71,7 +78,7 @@ function pintar() {
     '<div class="fi__partes">' +
       '<div class="fi__parte"><h4>De</h4><p><b>' + esc(d.empresa.nombre) + "</b><br>" +
         (d.empresa.nif ? "NIF " + esc(d.empresa.nif) + "<br>" : "") +
-        esc(d.empresa.direccion) + "<br>" + esc(d.empresa.telefono) + "</p></div>" +
+        [d.empresa.direccion, d.empresa.telefono].filter(Boolean).map(esc).join("<br>") + "</p></div>" +
       '<div class="fi__parte"><h4>Para</h4><p><b>' + (esc(c.nombre) || "—") + "</b>" +
         (c.nif ? "<br>NIF " + esc(c.nif) : "") + (lugar ? "<br>" + esc(lugar) : "") + "</p></div>" +
     "</div>" +
@@ -106,13 +113,13 @@ function pintar() {
   if (d.firmado_el) {
     h += '<div class="fi__aviso fi__aviso--ok">Este presupuesto ya está firmado' +
       (d.firmante_nombre ? " por <b>" + esc(d.firmante_nombre) + "</b>" : "") +
-      ". Te hemos enviado una copia por correo. Si necesitas algo, llámanos al 603 905 128.</div>";
+      ". Te hemos enviado una copia por correo." + llamanos("Si necesitas algo") + "</div>";
     $("#fi-doc").innerHTML = h;
     return;
   }
   if (d.estado === "cancelado") {
     h += '<div class="fi__aviso fi__aviso--info">Este presupuesto está cancelado y ya no se puede ' +
-      "firmar. Si ha sido un error, llámanos al 603 905 128.</div>";
+      "firmar." + llamanos("Si ha sido un error") + "</div>";
     $("#fi-doc").innerHTML = h;
     return;
   }
@@ -212,8 +219,8 @@ function enviar() {
       '<div class="fi__aviso fi__aviso--ok"><b>Presupuesto ' + esc(r.numero) + " firmado.</b><br>" +
       "Te hemos enviado una copia firmada a tu correo. Nos pondremos en contacto para concretar " +
       "las fechas de los trabajos.</div>" +
-      '<div class="fi__tarjeta"><p>Gracias por confiar en nosotros. Si necesitas cualquier cosa, ' +
-      'llámanos al <a href="tel:+34603905128">603 905 128</a>.</p></div>';
+      '<div class="fi__tarjeta"><p>Gracias por confiar en nosotros.' +
+      llamanos("Si necesitas cualquier cosa") + "</p></div>";
     window.scrollTo({ top: 0, behavior: "smooth" });
   }).catch(function (e) {
     mal(e.message);
@@ -230,9 +237,20 @@ if (!token) {
     datos = d;
     $("#fi-cargando").hidden = true;
     $("#fi-doc").hidden = false;
-    $("#fi-empresa").textContent = d.empresa.nombre +
-      (d.empresa.nif ? " · NIF " + d.empresa.nif : "") + " · " + d.empresa.direccion;
-    document.title = "Presupuesto " + d.numero + " · Loureiro Soluciones";
+    $("#fi-empresa").textContent = [d.empresa.nombre, d.empresa.nif && "NIF " + d.empresa.nif,
+      d.empresa.direccion].filter(Boolean).join(" · ");
+    // Otra sociedad firma con su nombre y su teléfono, sin la marca de Loureiro.
+    if (d.empresa.id !== 1) {
+      var marca = document.querySelector(".brand"), tel = document.querySelector(".fi__tel");
+      marca.removeAttribute("href");
+      marca.setAttribute("aria-label", d.empresa.marca);
+      marca.querySelector("svg").remove();
+      marca.querySelector(".brand__txt").textContent = d.empresa.marca;
+      tel.hidden = !d.empresa.telefono;
+      tel.textContent = d.empresa.telefono;
+      tel.href = "tel:" + d.empresa.telefono.replace(/[^+\d]/g, "");
+    }
+    document.title = "Presupuesto " + d.numero + " · " + (d.empresa.id === 1 ? "Loureiro Soluciones" : d.empresa.marca);
     pintar();
   }).catch(function (e) { fallo(e.message); });
 }

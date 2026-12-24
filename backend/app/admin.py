@@ -22,8 +22,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from . import accesos, db
-from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_irpf_activo, fijar_presupuestos, imp,
-                  irpf_activo, irpf_pct, linea, presupuestos_con_iva, venta)
+from . import sociedades
+from .iva import _segun, imp, linea, venta
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
                      cita_de_obra, lista_profesionales, profesionales_de, validar_cita)
@@ -176,7 +176,7 @@ TABLAS = {
     "clientes": Tabla("clientes",
         ["nombre", "apellidos", "nif", "email", "telefono", "direccion", "numero",
          "piso", "cp", "ciudad", "ayuntamiento", "provincia", "notas",
-         "resena_pedida", "origen", "tipo", "horario", "google_place_id"],
+         "resena_pedida", "origen", "tipo", "horario", "google_place_id", "sociedad_id"],
         obligatorios=("nombre",),
         validar=lambda d, existente: (completar_cliente(d, existente), completar_ficha(d, existente)),
         modulo="clientes", lectura=_LEE_CLIENTES, responsable=True),
@@ -193,13 +193,13 @@ TABLAS = {
         ["titulo", "cliente_id", "presupuesto_id", "direccion", "numero",
          "piso", "cp", "ciudad", "ayuntamiento", "provincia", "estado",
          "fecha_inicio", "fecha_fin_prevista",
-         "fecha_fin_real", "importe_venta", "notas"],
+         "fecha_fin_real", "importe_venta", "notas", "sociedad_id"],
         obligatorios=("titulo",), validar=completar_obra,
         modulo="obras", lectura=_LEE_OBRAS, responsable=True),
     "costes": Tabla("costes",
         ["obra_id", "profesional_id", "proveedor_id", "categoria", "concepto",
          "importe", "iva", "fecha", "factura_ref", "estado", "notas",
-         "motivo", "visita_id", "cliente_id", "cliente_final_id"],
+         "motivo", "visita_id", "cliente_id", "cliente_final_id", "sociedad_id"],
         orden="fecha DESC, id DESC", obligatorios=("concepto",),
         validar=completar_gasto,
         modulo="costes", responsable=True),
@@ -210,7 +210,7 @@ TABLAS = {
         modulo="tiempos", responsable=True),
     "ingresos": Tabla("ingresos",
         ["obra_id", "cliente_id", "concepto", "importe", "iva", "fecha",
-         "factura_ref", "cobrado", "notas"],
+         "factura_ref", "cobrado", "notas", "sociedad_id"],
         orden="fecha DESC, id DESC", obligatorios=("concepto",),
         modulo="facturas", lectura=("facturas", "contabilidad"), responsable=True),
     "stock": Tabla("stock",
@@ -491,6 +491,7 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         _importe_de_obra(d)
     if t.validar:
         t.validar(d, None)
+    sociedades.completar(t.nombre, d)
     cols = ", ".join(d)
     marcas = ", ".join("?" for _ in d)
     with db.tx() as con:
@@ -594,6 +595,7 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
         _importe_de_obra(d)
     if t.validar:
         t.validar(d, existente)
+    sociedades.completar(t.nombre, d, existente)
     sets = ", ".join(f"{k} = ?" for k in d)
     avisar_a = None
     with db.tx() as con:
@@ -920,42 +922,12 @@ def guardar_ajuste(clave: str, datos: Ajuste, u: dict = Depends(sesion_actual)):
 
 
 # ═══ Configuración del panel ═══════════════════════════════════════════
-# Cómo funciona el panel para toda la empresa. La lee todo el mundo (el panel
-# pinta las etiquetas con ella) y la cambia solo el administrador.
-
-class Configuracion(BaseModel):
-    # Lo que no llega no se toca: cada casilla se guarda por separado.
-    opera_con_iva: bool | None = None
-    presupuestos_con_iva: bool | None = None
-    # Porcentaje de IRPF sobre el beneficio (0 = no se descuenta).
-    irpf_pct: float | None = Field(default=None, ge=0, le=60)
-    # Encendido o apagado; apagado no se descuenta, pero el % se guarda.
-    irpf_activo: bool | None = None
-
-
-def _configuracion() -> dict:
-    return {"opera_con_iva": con_iva(), "presupuestos_con_iva": presupuestos_con_iva(),
-            "irpf_pct": irpf_pct(), "irpf_activo": irpf_activo()}
-
+# Los impuestos y los datos de cada sociedad. Lo lee todo el mundo (el panel
+# pinta las etiquetas con ello); se cambia en /sociedades.
 
 @router.get("/configuracion")
 def ver_configuracion(u: dict = Depends(sesion_actual)):
-    return _configuracion()
-
-
-@router.put("/configuracion")
-def guardar_configuracion(datos: Configuracion, u: dict = Depends(sesion_actual)):
-    if not es_admin(u):
-        raise HTTPException(403, "Solo el administrador puede cambiar la configuración.")
-    if datos.opera_con_iva is not None:
-        fijar_iva(datos.opera_con_iva)
-    if datos.presupuestos_con_iva is not None:
-        fijar_presupuestos(datos.presupuestos_con_iva)
-    if datos.irpf_pct is not None:
-        fijar_irpf(round(datos.irpf_pct, 2))
-    if datos.irpf_activo is not None:
-        fijar_irpf_activo(datos.irpf_activo)
-    return _configuracion()
+    return {"sociedades": sociedades.todas()}
 
 
 # ═══ Ficha de cliente ═══════════════════════════════════════════════════
@@ -976,7 +948,7 @@ def ficha_cliente(id_: int, u: dict = Depends(sesion_actual)):
     res: dict[str, Any] = {"cliente": c}
 
     res["obras"] = db.filas(f"""
-        SELECT x.id, x.titulo, x.codigo, x.estado, {venta('x')} AS importe_venta, x.fecha_inicio,
+        SELECT x.id, x.titulo, x.codigo, x.estado, x.sociedad_id, {venta('x')} AS importe_venta, x.fecha_inicio,
                x.fecha_fin_real, COALESCE((SELECT SUM({imp()}) FROM costes WHERE obra_id = x.id), 0) AS costes
         FROM obras x WHERE x.cliente_id = ? AND {f} ORDER BY x.id DESC""", (id_, *p)) \
         if puede(u, "obras") else None
@@ -984,7 +956,7 @@ def ficha_cliente(id_: int, u: dict = Depends(sesion_actual)):
     def documentos(tabla, lineas, fk):
         # Las facturas, con su vencimiento: la ficha avisa de las vencidas.
         venc = "x.vencimiento, " if tabla == "facturas" else ""
-        docs = db.filas(f"""SELECT x.id, x.numero, x.fecha, x.estado, x.obra_id, {venc}o.titulo AS obra
+        docs = db.filas(f"""SELECT x.id, x.numero, x.fecha, x.estado, x.obra_id, x.sociedad_id, {venc}o.titulo AS obra
                             FROM {tabla} x LEFT JOIN obras o ON o.id = x.obra_id
                             WHERE x.cliente_id = ? AND {f} ORDER BY x.fecha DESC, x.id DESC""",
                         (id_, *p))
@@ -1432,7 +1404,7 @@ def informe_obras(u: dict = Depends(sesion_actual)):
     exigir(u, "obras")
     cond, params = filtro_responsable(u, "o")
     obras = db.filas(f"""
-        SELECT o.id, o.codigo, o.titulo, o.estado, o.ciudad, {venta()} AS importe_venta, o.usuario_id, o.cliente_id,
+        SELECT o.id, o.codigo, o.titulo, o.estado, o.ciudad, o.sociedad_id, {venta()} AS importe_venta, o.usuario_id, o.cliente_id,
                o.fecha_inicio, o.creado,
                TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
                COALESCE((SELECT SUM({imp()}) FROM costes   WHERE obra_id = o.id), 0) AS costes,
@@ -1444,7 +1416,7 @@ def informe_obras(u: dict = Depends(sesion_actual)):
         WHERE {cond}
         ORDER BY o.id DESC
     """, params) if ve_clientes(u) else sin_clientes(u, db.filas(f"""
-        SELECT o.id, o.codigo, o.titulo, o.estado, o.ciudad, {venta()} AS importe_venta, o.usuario_id,
+        SELECT o.id, o.codigo, o.titulo, o.estado, o.ciudad, o.sociedad_id, {venta()} AS importe_venta, o.usuario_id,
                o.fecha_inicio, o.creado,
                COALESCE((SELECT SUM({imp()}) FROM costes   WHERE obra_id = o.id), 0) AS costes,
                COALESCE((SELECT SUM({imp()}) FROM ingresos WHERE obra_id = o.id), 0) AS facturado,
@@ -1537,17 +1509,20 @@ def informe_origenes(periodo: str | None = None, u: dict = Depends(sesion_actual
 # ═══ Contabilidad ═══════════════════════════════════════════════════════
 
 @router.get("/informes/contabilidad")
-def contabilidad(anio: int | None = None, u: dict = Depends(sesion_actual)):
+def contabilidad(anio: int | None = None, sociedad: int | None = None, u: dict = Depends(sesion_actual)):
     """Resultado, IVA y pendientes. Un miembro ve la de lo que lleva él.
 
-    Si la empresa opera sin IVA no hay IVA que liquidar: esos apartados van a
-    None y el panel no los pinta.
+    Con `sociedad`, solo la de esa. Las que operan sin IVA no tienen IVA que
+    liquidar: no suman en esos apartados y, si no hay ninguna otra, van a None
+    y el panel no los pinta. `por_sociedad` es para el IRPF, que es de cada una.
     """
     exigir(u, "contabilidad")
     anio = anio or date.today().year
     a = str(anio)
     f, p = filtro_responsable(u)
-    i, hay_iva = imp(), con_iva()
+    f = f"({f}) AND {sociedades.filtro(sociedad)}"
+    i, cuota = imp(), _segun("sociedad_id", "importe * iva / 100", "0")
+    hay_iva = any(s["opera_con_iva"] for s in sociedades.todas() if not sociedad or s["id"] == sociedad)
 
     meses = db.filas(f"""
         SELECT mes,
@@ -1556,11 +1531,11 @@ def contabilidad(anio: int | None = None, u: dict = Depends(sesion_actual)):
                SUM(iva_soportado) AS iva_soportado
         FROM (
           SELECT strftime('%m', fecha) AS mes, {i} AS ingresos, 0 AS gastos,
-                 importe * iva / 100 AS iva_repercutido, 0 AS iva_soportado
+                 {cuota} AS iva_repercutido, 0 AS iva_soportado
           FROM ingresos WHERE strftime('%Y', fecha) = ? AND {f}
           UNION ALL
           SELECT strftime('%m', fecha) AS mes, 0, {i},
-                 0, importe * iva / 100
+                 0, {cuota}
           FROM costes WHERE strftime('%Y', fecha) = ? AND {f}
         )
         GROUP BY mes ORDER BY mes
@@ -1581,17 +1556,29 @@ def contabilidad(anio: int | None = None, u: dict = Depends(sesion_actual)):
         "con_iva": hay_iva,
         "meses": meses,
         "gastos_por_categoria": por_categoria,
+        "por_sociedad": _por_sociedad("%Y", a, f, p),
         "totales": {
             "ingresos": db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE strftime('%Y',fecha)=? AND {f}", (a, *p)),
             "gastos": db.escalar(f"SELECT SUM({i}) FROM costes WHERE strftime('%Y',fecha)=? AND {f}", (a, *p)),
-            "iva_repercutido": db.escalar(f"SELECT SUM(importe*iva/100) FROM ingresos WHERE strftime('%Y',fecha)=? AND {f}", (a, *p))
+            "iva_repercutido": db.escalar(f"SELECT SUM({cuota}) FROM ingresos WHERE strftime('%Y',fecha)=? AND {f}", (a, *p))
                                if hay_iva else None,
-            "iva_soportado": db.escalar(f"SELECT SUM(importe*iva/100) FROM costes WHERE strftime('%Y',fecha)=? AND {f}", (a, *p))
+            "iva_soportado": db.escalar(f"SELECT SUM({cuota}) FROM costes WHERE strftime('%Y',fecha)=? AND {f}", (a, *p))
                              if hay_iva else None,
             "pendiente_cobro": db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE cobrado=0 AND {f}", p),
             "pendiente_pago": db.escalar(f"SELECT SUM({i}) FROM costes WHERE pagado=0 AND {f}", p),
         },
     }
+
+
+def _por_sociedad(fmt: str, periodo: str, f: str, p: tuple) -> list[dict]:
+    """Ingresos y gastos del periodo de cada sociedad."""
+    i = imp()
+    return db.filas(f"""
+        SELECT sociedad_id, SUM(ingresos) AS ingresos, SUM(gastos) AS gastos FROM (
+          SELECT sociedad_id, {i} AS ingresos, 0 AS gastos FROM ingresos WHERE strftime('{fmt}', fecha) = ? AND {f}
+          UNION ALL
+          SELECT sociedad_id, 0, {i} FROM costes WHERE strftime('{fmt}', fecha) = ? AND {f}
+        ) GROUP BY sociedad_id ORDER BY sociedad_id""", (periodo, *p, periodo, *p))
 
 
 # ═══ Dashboard ══════════════════════════════════════════════════════════
@@ -1616,7 +1603,7 @@ def _meses_del_periodo(periodo: str, hoy: date) -> tuple[str, list[str]]:
     return "%Y-%m", meses
 
 
-def _pendientes(u: dict) -> dict:
+def _pendientes(u: dict, sociedad: int | None = None) -> dict:
     """Lo pendiente de cobro y de pago, con IVA (es lo que paga el cliente y
     lo que se paga al proveedor), con su desglose.
 
@@ -1632,7 +1619,7 @@ def _pendientes(u: dict) -> dict:
                    TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente
             FROM facturas fa LEFT JOIN obras ob ON ob.id = fa.obra_id
             LEFT JOIN clientes c ON c.id = fa.cliente_id
-            WHERE fa.estado = 'emitida' AND {f} ORDER BY fa.fecha""", p):
+            WHERE fa.estado = 'emitida' AND {f} AND {sociedades.filtro(sociedad, 'fa')} ORDER BY fa.fecha""", p):
         t = totales(db.filas("SELECT * FROM factura_lineas WHERE factura_id = ?", (x["id"],)))["total"]
         cobro.append({"tipo": "factura", "id": x["id"], "obra_id": x["obra_id"], "obra": x["obra"],
                       "cliente": x["cliente"], "fecha": x["fecha"], "vencimiento": x["vencimiento"],
@@ -1642,7 +1629,7 @@ def _pendientes(u: dict) -> dict:
             SELECT i.id, i.concepto, i.fecha, i.obra_id, ob.titulo AS obra,
                    i.importe * (1 + i.iva / 100.0) AS importe
             FROM ingresos i LEFT JOIN obras ob ON ob.id = i.obra_id
-            WHERE i.cobrado = 0 AND i.factura_id IS NULL AND {f} ORDER BY i.fecha""", p):
+            WHERE i.cobrado = 0 AND i.factura_id IS NULL AND {f} AND {sociedades.filtro(sociedad, 'i')} ORDER BY i.fecha""", p):
         cobro.append({"tipo": "ingreso", "id": x["id"], "obra_id": x["obra_id"], "obra": x["obra"],
                       "fecha": x["fecha"], "texto": x["concepto"] or "Ingreso", "importe": round(x["importe"], 2)})
     f, p = filtro_responsable(u, "o")
@@ -1650,7 +1637,8 @@ def _pendientes(u: dict) -> dict:
             SELECT o.id, o.titulo, o.presupuesto_id, o.importe_venta, o.fecha_fin_real,
                    TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente
             FROM obras o LEFT JOIN clientes c ON c.id = o.cliente_id
-            WHERE o.estado = 'terminada' COLLATE NOCASE AND {f}""", p):
+            WHERE o.estado = 'terminada' COLLATE NOCASE AND {f}
+              AND {sociedades.filtro(sociedad, 'o')}""", p):
         facturado = sum(totales(db.filas("SELECT * FROM factura_lineas WHERE factura_id = ?", (fa["id"],)))["total"]
                         for fa in db.filas("SELECT id FROM facturas WHERE obra_id = ? AND estado != 'anulada'",
                                            (o["id"],)))
@@ -1672,13 +1660,13 @@ def _pendientes(u: dict) -> dict:
         FROM costes g LEFT JOIN obras ob ON ob.id = g.obra_id
         LEFT JOIN proveedores pr ON pr.id = g.proveedor_id
         LEFT JOIN profesionales pf ON pf.id = g.profesional_id
-        WHERE g.pagado = 0 AND {f} ORDER BY g.fecha""", p)]
+        WHERE g.pagado = 0 AND {f} AND {sociedades.filtro(sociedad, 'g')} ORDER BY g.fecha""", p)]
     return {"cobro": round(sum(x["importe"] for x in cobro), 2), "cobro_detalle": cobro,
             "pago": round(sum(x["importe"] for x in pago), 2), "pago_detalle": pago}
 
 
 @router.get("/dashboard")
-def dashboard(periodo: str | None = None, u: dict = Depends(sesion_actual)):
+def dashboard(periodo: str | None = None, sociedad: int | None = None, u: dict = Depends(sesion_actual)):
     """El resumen. Lo tiene todo el mundo, cada uno con sus números.
 
     `periodo` es un año (2026) o un mes (2026-09); por defecto, el año en
@@ -1691,6 +1679,11 @@ def dashboard(periodo: str | None = None, u: dict = Depends(sesion_actual)):
         raise HTTPException(422, "Periodo no válido: usa AAAA o AAAA-MM.")
     fmt, meses = _meses_del_periodo(periodo, hoy)
     f, p = filtro_responsable(u)
+    # Las solicitudes no tienen sociedad: la de su cliente (o ninguna aún).
+    f_sol = f + (f" AND (cliente_id IS NULL OR cliente_id IN (SELECT id FROM clientes WHERE {sociedades.filtro(sociedad)}))"
+                 if sociedad else "")
+    if es_admin(u):
+        f = f"({f}) AND {sociedades.filtro(sociedad)}"
     i = imp()
     # Todos los meses del periodo, también los que no tienen movimientos: un
     # hueco en el gráfico dice más que un mes que desaparece.
@@ -1718,7 +1711,7 @@ def dashboard(periodo: str | None = None, u: dict = Depends(sesion_actual)):
             "obras_total": db.escalar(f"SELECT COUNT(*) FROM obras WHERE {f}", p),
             "clientes": db.escalar(f"SELECT COUNT(*) FROM clientes WHERE {f}", p),
             "profesionales": db.escalar("SELECT COUNT(*) FROM profesionales WHERE activo=1"),
-            "solicitudes_nuevas": db.escalar(f"SELECT COUNT(*) FROM solicitudes WHERE estado='pendiente' AND {f}", p)
+            "solicitudes_nuevas": db.escalar(f"SELECT COUNT(*) FROM solicitudes WHERE estado='pendiente' AND {f_sol}", p)
                                   if ve_solicitudes else None,
             "stock_bajo": db.escalar("SELECT COUNT(*) FROM stock WHERE minimo > 0 AND cantidad <= minimo")
                           if ve_stock else None,
@@ -1727,25 +1720,26 @@ def dashboard(periodo: str | None = None, u: dict = Depends(sesion_actual)):
             "clave": periodo,
             "ingresos": db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE strftime('{fmt}',fecha)=? AND {f}", (periodo, *p)),
             "gastos": db.escalar(f"SELECT SUM({i}) FROM costes WHERE strftime('{fmt}',fecha)=? AND {f}", (periodo, *p)),
+            "por_sociedad": _por_sociedad(fmt, periodo, f, p),
         },
         # Lo pendiente es dinero que va a entrar o salir, así que va con IVA:
         # es lo que paga el cliente y lo que se paga al proveedor. Lo cobrado de
         # facturas sale de sus líneas (no del apunte redondeado a base), y se
         # suman los ingresos apuntados a mano sin factura.
-        "pendientes": _pendientes(u),
+        "pendientes": _pendientes(u, sociedad),
         "evolucion": [{"mes": m, "ingresos": (por_mes.get(m) or {}).get("ingresos", 0),
                        "gastos": (por_mes.get(m) or {}).get("gastos", 0)} for m in meses],
         "obras_recientes": db.filas(f"""
-            SELECT o.id, o.titulo, o.estado, o.ciudad, {venta()} AS importe_venta,
+            SELECT o.id, o.titulo, o.estado, o.ciudad, o.sociedad_id, {venta()} AS importe_venta,
                    TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
                    COALESCE((SELECT SUM({i}) FROM costes WHERE obra_id=o.id),0) AS costes
             FROM obras o LEFT JOIN clientes c ON c.id=o.cliente_id
-            WHERE {fo}
+            WHERE {fo} AND {sociedades.filtro(sociedad, 'o')}
             ORDER BY o.id DESC LIMIT 5
         """, po),
         "solicitudes_recientes": db.filas(f"""
             SELECT id, nombre, servicio, estado, creado FROM solicitudes
-            WHERE {f} ORDER BY id DESC LIMIT 5
+            WHERE {f_sol} ORDER BY id DESC LIMIT 5
         """, p) if ve_solicitudes else [],
         "avisos_stock": db.filas("""
             SELECT id, nombre, cantidad, minimo, unidad FROM stock

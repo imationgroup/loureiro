@@ -27,8 +27,9 @@ from zoneinfo import ZoneInfo
 
 from . import db
 from .auth import usuario_por_id
-from .iva import con_iva, imp
+from .iva import imp
 from .nombres import tapar
+from .sociedades import todas
 from .tiempos import MANO_DE_OBRA
 
 log = logging.getLogger("loureiro-admin")
@@ -126,7 +127,7 @@ def _correo_cobro(usuario: dict, antes: float, r: dict) -> bool:
         cambio = f"Tu pendiente de cobrar ha subido {_eur(dif)}: ahora son {_eur(ahora)} (antes, {_eur(antes)})."
     else:
         cambio = f"Tu pendiente de cobrar ha bajado {_eur(-dif)}: ahora son {_eur(ahora)} (antes, {_eur(antes)})."
-    iva = "sin IVA" if con_iva() else "con IVA"
+    iva = "sin IVA" if all(s["opera_con_iva"] for s in todas()) else "con IVA donde no se recupera"
     mes = r["meses"][-1]
     parrafos = [
         cambio,

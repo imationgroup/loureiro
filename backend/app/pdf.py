@@ -27,7 +27,7 @@ from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from . import db
-from .empresa import EMPRESA
+from .sociedades import emisor
 
 
 class DocumentoIncompleto(Exception):
@@ -96,13 +96,13 @@ def _localidad(cliente) -> str | None:
     return linea or None
 
 
-def _identidad(con_nif: bool = True) -> str:
+def _identidad(e: dict, con_nif: bool = True) -> str:
     """Razón social · NIF · web, sin dejar un hueco si el NIF no está puesto.
 
     El presupuesto va sin NIF (ver TIPOS): es una oferta, no un documento fiscal.
     """
-    nif = f"NIF {EMPRESA['nif']}" if con_nif and EMPRESA["nif"] else None
-    return " · ".join(x for x in [EMPRESA["nombre"], nif, EMPRESA["web"]] if x)
+    nif = f"NIF {e['nif']}" if con_nif and e["nif"] else None
+    return " · ".join(x for x in [e["nombre"], nif, e["web"]] if x)
 
 
 def _parrafo(txt, tam=8.5, color=INK, alineacion=0, negrita=False):
@@ -111,7 +111,7 @@ def _parrafo(txt, tam=8.5, color=INK, alineacion=0, negrita=False):
         fontSize=tam, leading=tam * 1.35, textColor=color, alignment=alineacion))
 
 
-def _cabecera(c, tipo, p):
+def _cabecera(c, tipo, p, e):
     y = ALTO - MARGEN
 
     # El presupuesto va sin logo ni datos de contacto arriba: solo la marca.
@@ -119,9 +119,9 @@ def _cabecera(c, tipo, p):
     if tipo == "presupuestos":
         c.setFillColor(INK)
         c.setFont("Helvetica-Bold", 14)
-        c.drawString(MARGEN, y - 6 * mm, EMPRESA["marca"])
+        c.drawString(MARGEN, y - 6 * mm, e["marca"])
     else:
-        _cabecera_empresa(c, y)
+        _cabecera_empresa(c, y, e)
     _bloque_documento(c, tipo, p, y)
 
     c.setStrokeColor(LINEA)
@@ -130,8 +130,28 @@ def _cabecera(c, tipo, p):
     return y - 27 * mm
 
 
-def _cabecera_empresa(c, y):
+def _cabecera_empresa(c, y, e):
     """Isotipo, marca y datos de la empresa (proforma y factura)."""
+    # El isotipo es de Loureiro: las demás sociedades van solo con su nombre.
+    x = MARGEN
+    if e["id"] == 1:
+        x += 14 * mm
+        _isotipo(c, y)
+
+    c.setFillColor(INK)
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(x, y - 6 * mm, e["marca"])
+    c.setFillColor(GRIS)
+    c.setFont("Helvetica", 7.5)
+    datos = [e["nombre"] if e["nombre"] != e["marca"] else None,
+             f"NIF: {e['nif']}" if e["nif"] else None,
+             e["direccion"],
+             " · ".join(v for v in (e["telefono"], e["email"]) if v)]
+    for i, l in enumerate(v for v in datos if v):
+        c.drawString(x, y - 10.5 * mm - i * 3.6 * mm, l)
+
+
+def _isotipo(c, y):
     # Isotipo: la misma casa de trazo del sitio, dibujada a mano porque son
     # cuatro líneas y así no hay que arrastrar un fichero de imagen.
     u = 11 * mm / 40.0
@@ -145,18 +165,6 @@ def _cabecera_empresa(c, y):
     c.setStrokeColor(AMBER)
     c.lines([(*g(14, 30), *g(14, 20)), (*g(14, 20), *g(26, 20)),
              (*g(26, 20), *g(26, 30))])
-
-    c.setFillColor(INK)
-    c.setFont("Helvetica-Bold", 14)
-    c.drawString(MARGEN + 14 * mm, y - 6 * mm, EMPRESA["marca"])
-    c.setFillColor(GRIS)
-    c.setFont("Helvetica", 7.5)
-    datos = [EMPRESA["nombre"],
-             f"NIF: {EMPRESA['nif']}" if EMPRESA["nif"] else None,
-             EMPRESA["direccion"],
-             f"{EMPRESA['telefono']} · {EMPRESA['email']}"]
-    for i, l in enumerate(x for x in datos if x):
-        c.drawString(MARGEN + 14 * mm, y - 10.5 * mm - i * 3.6 * mm, l)
 
 
 def _bloque_documento(c, tipo, p, y):
@@ -348,7 +356,7 @@ def _totales(c, y, lineas, sin_iva=False):
     return y - 6 * mm
 
 
-def _pie(c, tipo, p):
+def _pie(c, tipo, p, e):
     y = MARGEN + 16 * mm
     c.setStrokeColor(LINEA)
     c.setLineWidth(0.8)
@@ -361,7 +369,7 @@ def _pie(c, tipo, p):
             f"Presupuesto válido {validez} días desde la fecha de emisión. "
             "Los precios incluyen mano de obra y materiales salvo indicación expresa.",
             "Este documento no supone contrato hasta su aceptación por escrito. "
-            + " · ".join(x for x in [_identidad(con_nif=False), EMPRESA["telefono"]] if x),
+            + " · ".join(x for x in [_identidad(e, con_nif=False), e["telefono"]] if x),
         ]
     elif tipo == "proformas":
         # Una proforma tiene que decir que no es una factura: si no, el
@@ -369,10 +377,12 @@ def _pie(c, tipo, p):
         avisos = [
             "Factura proforma: documento sin validez fiscal. No sustituye a la factura, "
             "que se emitirá al realizar el trabajo o recibir el pago.",
-            f"Válida {validez} días desde la fecha de emisión. " + _identidad(),
+            f"Válida {validez} días desde la fecha de emisión. " + _identidad(e),
         ]
     else:
-        avisos = [_identidad() + " · " + EMPRESA["direccion"]]
+        avisos = [" · ".join(x for x in (_identidad(e), e["direccion"]) if x)]
+        if e["pie_factura"]:
+            avisos.append(e["pie_factura"])
     for i, l in enumerate(avisos):
         c.drawString(MARGEN, y - 5 * mm - i * 3.6 * mm, l)
 
@@ -420,7 +430,7 @@ def _pagina_condiciones(c, texto):
     return y
 
 
-def _pagina_firma(c, doc, firma):
+def _pagina_firma(c, doc, firma, e):
     """Hoja de la firma: quién firmó, qué firmó y con qué pruebas."""
     y = _titulo_pagina(c, "ACEPTACIÓN Y FIRMA DEL CLIENTE")
     ancho = ANCHO - 2 * MARGEN
@@ -482,8 +492,9 @@ def _pagina_firma(c, doc, firma):
 
     p = _parrafo(
         "Documento firmado electrónicamente conforme al Reglamento (UE) 910/2014 (eIDAS). "
-        "Loureiro Soluciones conserva este documento, la firma y los datos de conexión "
-        "como prueba de la aceptación. " + _identidad(con_nif=False), 7.5, GRIS)
+        + ("Loureiro Soluciones" if e["id"] == 1 else escape_basico(e["nombre"]))
+        + " conserva este documento, la firma y los datos de conexión "
+        "como prueba de la aceptación. " + escape_basico(_identidad(e, con_nif=False)), 7.5, GRIS)
     _, h = p.wrap(ancho, 30 * mm)
     p.drawOn(c, MARGEN, y - h)
 
@@ -493,7 +504,7 @@ def escape_basico(txt):
     return (str(txt or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
-def _comprobar(tipo, doc):
+def _comprobar(tipo, doc, e):
     """Una factura sin número o sin el NIF del emisor no es válida: no sale.
 
     Presupuestos y proformas no tienen valor fiscal y se dejan descargar igual.
@@ -503,8 +514,8 @@ def _comprobar(tipo, doc):
     faltan = []
     if not (doc.get("numero") or "").strip():
         faltan.append("ponerle número")
-    if not EMPRESA["nif"]:
-        faltan.append("configurar el NIF de la empresa (EMPRESA_NIF en el .env del servidor)")
+    if not e["nif"]:
+        faltan.append(f"poner el NIF de {e['nombre']} en Configuración › Sociedades")
     if faltan:
         raise DocumentoIncompleto(
             "Para descargar la factura hay que " + " y ".join(faltan) +
@@ -523,7 +534,8 @@ def documento_pdf(tipo: str, id_: int, firma: dict | None = None,
     doc = db.fila(f"SELECT * FROM {t['tabla']} WHERE id = ?", (id_,))
     if not doc:
         return None, None
-    _comprobar(tipo, doc)
+    e = emisor(doc["sociedad_id"])
+    _comprobar(tipo, doc, e)
 
     lineas = db.filas(
         f"SELECT * FROM {t['lineas']} WHERE {t['fk']} = ? ORDER BY orden, id", (id_,))
@@ -539,7 +551,7 @@ def documento_pdf(tipo: str, id_: int, firma: dict | None = None,
     c = rl_canvas.Canvas(buf, pagesize=A4)
     c.setTitle(f"{t['titulo'].capitalize()} {doc['numero'] or doc['id']}")
 
-    y = _cabecera(c, tipo, doc)
+    y = _cabecera(c, tipo, doc, e)
     y = _bloque_cliente(c, y, tipo, cliente, obra)
     y -= 8 * mm
 
@@ -585,14 +597,14 @@ def documento_pdf(tipo: str, id_: int, firma: dict | None = None,
         _, h = parrafo.wrap(ANCHO - 2 * MARGEN, 40 * mm)
         parrafo.drawOn(c, MARGEN, y - 4 * mm - h)
 
-    _pie(c, tipo, doc)
+    _pie(c, tipo, doc, e)
     c.showPage()
 
     if condiciones_texto:
         _pagina_condiciones(c, condiciones_texto)
         c.showPage()
     if firma:
-        _pagina_firma(c, doc, firma)
+        _pagina_firma(c, doc, firma, e)
         c.showPage()
     c.save()
 
