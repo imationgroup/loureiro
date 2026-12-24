@@ -27,7 +27,7 @@ from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_irpf_activo, fi
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
                      cita_de_obra, lista_profesionales, profesionales_de, validar_cita)
-from .documentos import total_obra_con_iva, totales
+from .documentos import recalcular_obra, total_obra_con_iva, totales
 from .nombres import destapar
 from .listas import (completar_cliente, completar_solicitud, completar_gasto, completar_obra, estado_con_clave,
                      estado_pendiente)
@@ -278,13 +278,55 @@ def _presupuesto_a_la_obra(obra_id: int, d: dict, antes: int | None = None):
     if d.get("presupuesto_id"):
         with db.tx() as con:
             if antes and str(antes) != str(d["presupuesto_id"]):
-                con.execute("UPDATE presupuestos SET obra_id = NULL WHERE id = ? AND obra_id = ?",
+                con.execute("UPDATE presupuestos SET obra_id = NULL, en_obra = 0 WHERE id = ? AND obra_id = ?",
                             (antes, obra_id))
             con.execute("UPDATE presupuestos SET obra_id = ? WHERE id = ?",
                         (obra_id, d["presupuesto_id"]))
             # Y la obra sin cliente se queda con el de su presupuesto.
             con.execute("""UPDATE obras SET cliente_id = (SELECT cliente_id FROM presupuestos WHERE id = ?)
                            WHERE id = ? AND cliente_id IS NULL""", (d["presupuesto_id"], obra_id))
+        # Con el principal nuevo puede haber otros que también suman.
+        recalcular_obra(obra_id)
+
+
+class PresupuestosDeObra(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=100)
+    titulo: str | None = Field(default=None, max_length=300)
+
+
+@router.put("/obras/{id_}/presupuestos")
+def elegir_presupuestos(id_: int, p: PresupuestosDeObra, u: dict = Depends(sesion_actual)):
+    """Los presupuestos que lleva una obra, elegidos desde su ficha: su importe
+    es la suma. Los que se quitan quedan sin obra. El principal (del que salen
+    el cliente final y las notas) no cambia mientras siga entre los elegidos."""
+    exigir(u, "obras")
+    exigir(u, "presupuestos")
+    obra = _fila_visible(TABLAS["obras"], u, id_)
+    ids = list(dict.fromkeys(p.ids))
+    cond, params = filtro_responsable(u)
+    suyos = {id_, None}
+    for pid in ids:
+        pre = db.fila(f"SELECT id, numero, estado, obra_id FROM presupuestos WHERE id = ? AND {cond}", (pid, *params))
+        if not pre:
+            raise HTTPException(404, "Uno de los presupuestos no existe o no lo llevas tú.")
+        nombre = pre["numero"] or f"#{pid}"
+        if pre["obra_id"] not in suyos or db.escalar(
+                "SELECT COUNT(*) FROM obras WHERE presupuesto_id = ? AND id != ?", (pid, id_)):
+            raise HTTPException(409, f"El presupuesto {nombre} ya es de otra obra.")
+        if pre["estado"] == "cancelado" and pid != obra.get("presupuesto_id"):
+            raise HTTPException(409, f"El presupuesto {nombre} está cancelado.")
+    principal = obra["presupuesto_id"] if obra.get("presupuesto_id") in ids else ids[0]
+    marcas = ", ".join("?" * len(ids))
+    with db.tx() as con:
+        con.execute(f"UPDATE presupuestos SET obra_id = NULL, en_obra = 0 WHERE obra_id = ? AND id NOT IN ({marcas})",
+                    (id_, *ids))
+        con.execute(f"UPDATE presupuestos SET obra_id = ?, en_obra = 1 WHERE id IN ({marcas})", (id_, *ids))
+        con.execute("UPDATE obras SET presupuesto_id = ?, titulo = COALESCE(?, titulo) WHERE id = ?",
+                    (principal, (p.titulo or "").strip() or None, id_))
+    recalcular_obra(id_)
+    al_guardar_obra(id_)
+    cita_de_obra(id_)
+    return sin_clientes(u, db.fila("SELECT * FROM obras WHERE id = ?", (id_,)))
 
 
 def _importe_de_obra(d: dict):

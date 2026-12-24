@@ -870,6 +870,10 @@ def sql_nombre_cliente(alias: str = "c") -> str:
 # Columnas añadidas después de la primera versión. CREATE TABLE IF NOT
 # EXISTS no toca una tabla que ya existe, así que hay que añadirlas a mano.
 MIGRACIONES = [
+    # Una obra puede llevar varios presupuestos (pedido el 2026-12-24): el
+    # principal (obras.presupuesto_id) y los que tienen obra_id y en_obra = 1.
+    # Los enlazados de antes, con en_obra = 0, no suman: como hasta ahora.
+    ("presupuestos", "en_obra", "INTEGER NOT NULL DEFAULT 0"),
     # El flujo empieza en la solicitud: de dónde llegó (lista editable) y la
     # visita o el presupuesto que salen de ella.
     ("solicitudes", "procedencia", "TEXT"),
@@ -1197,7 +1201,9 @@ def migrar():
     # la obra queda al día. Las obras sin presupuesto llevan el suyo a mano.
     con.execute("""UPDATE obras SET importe_venta = (
                      SELECT ROUND(SUM(cantidad * precio), 2) FROM presupuesto_lineas l
-                     WHERE l.presupuesto_id = obras.presupuesto_id)
+                     JOIN presupuestos px ON px.id = l.presupuesto_id
+                     WHERE px.id = obras.presupuesto_id
+                        OR (px.obra_id = obras.id AND px.en_obra = 1 AND px.estado != 'cancelado'))
                    WHERE presupuesto_id IS NOT NULL AND EXISTS (
                      SELECT 1 FROM presupuesto_lineas l WHERE l.presupuesto_id = obras.presupuesto_id)""")
     # Listas de gastos: se siembran la primera vez, y se añaden las categorías

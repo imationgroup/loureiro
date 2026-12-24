@@ -4450,6 +4450,9 @@ function verFichaObra() {
       var presObra = (d.presupuestos || []).filter(function (p) { return p.id === o.presupuesto_id; })[0] ||
         (d.presupuestos || []).slice().sort(function (a, b) { return a.id - b.id; })[0];
       // Si la caja dice «Facturado», sale de las facturas: ahí no lleva.
+      // Los que suman en la obra: el principal y los que se le han añadido.
+      var van = (d.presupuestos || []).filter(function (p) { return p.va; });
+      var elige = d.presupuestos && puedeVer("presupuestos");
       var cajaVenta = presObra && !deFact && puedeVer("presupuestos")
         ? function (v, t, c) { return metricaBoton(v, t, c, "fo-presupuesto"); } : metrica;
 
@@ -4517,7 +4520,6 @@ function verFichaObra() {
         plazo = barraFicha("Plazo", Math.max(0, hecho), total, esc(fechaYHora(o.fecha_inicio)) + " → " + esc(fechaYHora(o.fecha_fin_prevista || fin)) + " · " + esc(texto),
                            o.fecha_fin_real ? "verde" : hecho > total ? "rojo" : hecho / total >= .85 ? "amber" : "azul");
       }
-      var pres = (d.presupuestos || []).filter(function (p) { return p.id === o.presupuesto_id; })[0];
       var dir = direccionCompleta(o);
       h += '<div class="tarjeta"><h3>Estado <span class="tag ' + claseEstadoObra(o.estado, res[1]) + '">' + esc(o.estado) + "</span></h3>" +
         plazo + '<dl class="fc-dl" style="margin-top:' + (plazo ? "16px" : "0") + '">' +
@@ -4526,8 +4528,10 @@ function verFichaObra() {
                (o.cliente_telefono ? ' · <a href="tel:' + esc(o.cliente_telefono.replace(/\s/g, "")) + '">' + esc(o.cliente_telefono) + "</a>" : ""))
           : "") +
         dt("Dirección", dir ? esc(dir) + ' · <a href="#" id="fo-ruta">Cómo llegar</a>' : "") +
-        dt("Presupuesto", pres ? esc(pres.numero || "#" + pres.id) + ' <span class="tag ' + claseEstadoDoc(pres.estado) + '">' +
-           esc(pres.firmado_el ? "firmado" : pres.estado) + "</span>" : "") +
+        dt(van.length > 1 ? "Presupuestos" : "Presupuesto", van.map(function (pres) {
+          return esc(pres.numero || "#" + pres.id) + ' <span class="tag ' + claseEstadoDoc(pres.estado) + '">' +
+                 esc(pres.firmado_el ? "firmado" : pres.estado) + "</span>";
+        }).join("<br>") + (elige ? (van.length ? " · " : "") + '<a href="#" data-elegir-presu>' + (van.length ? "Cambiar" : "Elegir") + "</a>" : "")) +
         dt("Inicio", esc(fechaYHora(o.fecha_inicio))) +
         dt("Fin previsto", esc(fechaYHora(o.fecha_fin_prevista))) +
         dt("Fin real", esc(fechaYHora(o.fecha_fin_real))) +
@@ -4574,10 +4578,13 @@ function verFichaObra() {
       (d.facturas || []).forEach(function (f) { docs.push(["facturas", "Factura", f]); });
       if (d.presupuestos || d.facturas) {
         h += '<div class="tarjeta"><h3>Presupuestos y facturas <span>con IVA</span></h3>' +
+          (elige ? '<button class="btn btn--fant btn--sm" data-elegir-presu style="margin-bottom:12px">' + svg(ico.doc) +
+                   "Elegir presupuestos</button>" : "") +
           (docs.length
             ? '<div class="tabla-scroll"><table class="tabla-corta fc-tabla"><tbody>' + docs.map(function (x) {
                 return '<tr data-doc="' + x[0] + ":" + x[2].id + '"><td><b>' + esc(x[1]) + " " + (esc(x[2].numero) || "#" + x[2].id) + "</b>" +
-                  '<div class="fc-sub">' + esc(fecha(x[2].fecha)) + "</div></td>" +
+                  '<div class="fc-sub">' + esc(fecha(x[2].fecha)) +
+                    (x[0] === "presupuestos" && !x[2].va ? " · no suma en la obra" : "") + "</div></td>" +
                   '<td><span class="tag ' + claseEstadoDoc(x[2].estado) + '">' + esc(x[2].estado) + "</span></td>" +
                   '<td class="num"><b>' + eur(x[2].total) + "</b></td></tr>";
               }).join("") + "</tbody></table></div>"
@@ -4632,8 +4639,12 @@ function verFichaObra() {
       $("#fo-gasto").addEventListener("click", deFicha(function () { abrirFormulario("costes", null, { obra_id: o.id }); }));
       $("#fo-gastos").addEventListener("click", function () { desgloseGastos(o, din, d.gastos_lista || []); });
       if ($("#fo-presupuesto")) $("#fo-presupuesto").addEventListener("click", deFicha(function () {
-        editarDocumento("presupuestos", presObra.id);
+        elegirPresupuesto(van.length ? van : [presObra], "¿Qué presupuesto quieres ver?", "Esta obra lleva varios presupuestos.",
+          function (p) { VOLVER = "ficha_obra"; editarDocumento("presupuestos", p.id); });
       }));
+      $$("[data-elegir-presu]").forEach(function (b) {
+        b.addEventListener("click", function (e) { e.preventDefault(); elegirPresupuestosDeObra(o); });
+      });
       if ($("#fo-ruta")) $("#fo-ruta").addEventListener("click", function (e) { e.preventDefault(); abrirMaps(o); });
       if ($("#fo-notas")) $("#fo-notas").addEventListener("click", function (e) {
         if (e.ctrlKey || e.metaKey || e.button !== 0) return;
@@ -4646,6 +4657,87 @@ function verFichaObra() {
         }));
       });
     }).catch(fichaFallida("obras", "No se pudo abrir la obra."));
+}
+
+// Qué presupuesto o presupuestos lleva la obra. Se ofrecen los que ya tiene, los
+// de la misma solicitud o visita y los demás del cliente que no sean de otra obra.
+function elegirPresupuestosDeObra(o) {
+  Promise.all([api("/api/admin/documentos/presupuestos"), api("/api/admin/obras")]).then(function (res) {
+    var todos = res[0], deOtra = {};
+    res[1].forEach(function (x) { if (x.id !== o.id && x.presupuesto_id) deOtra[x.presupuesto_id] = true; });
+    function va(p) { return p.id === o.presupuesto_id || (p.obra_id === o.id && Number(p.en_obra) && p.estado !== "cancelado"); }
+    var suyos = todos.filter(function (p) { return p.id === o.presupuesto_id || p.obra_id === o.id; });
+    function mismo(p) {
+      return suyos.some(function (x) {
+        return (x.solicitud_id && x.solicitud_id === p.solicitud_id) || (x.visita_id && x.visita_id === p.visita_id);
+      });
+    }
+    function delCliente(p) {
+      return suyos.concat([o]).some(function (x) {
+        return x.cliente_id && (x.cliente_id === p.cliente_id || x.cliente_id === p.cliente_final_id);
+      });
+    }
+    var orden = function (p) { return va(p) ? 0 : p.obra_id === o.id ? 1 : mismo(p) ? 2 : 3; };
+    var lista = todos.filter(function (p) {
+      if (p.id === o.presupuesto_id) return true;
+      return p.estado !== "cancelado" && !deOtra[p.id] && (!p.obra_id || p.obra_id === o.id) &&
+             (p.obra_id === o.id || mismo(p) || delCliente(p));
+    }).sort(function (a, b) { return orden(a) - orden(b) || b.id - a.id; });
+    if (!lista.length) { avisar("No hay presupuestos de este cliente sin obra", "err"); return; }
+    modal("Presupuestos de la obra",
+      '<div class="aviso aviso--err" id="ep-err" hidden></div>' +
+      '<p style="color:var(--muted);margin-top:0">Marca el que va con esta obra, o varios si se suman. ' +
+        "Los que quites quedan sin obra; los gastos no se tocan.</p>" +
+      '<div class="eo-lista">' + lista.map(function (p) {
+        return '<label class="eo-item eo-item--marca"><input type="checkbox" value="' + p.id + '"' + (va(p) ? " checked" : "") + ">" +
+          "<span><b>" + esc((p.numero || "#" + p.id) + " · " + eur(p.total)) + "</b><small>" +
+          esc([fecha(p.fecha), p.firmado_el ? "firmado" : p.estado, p.cliente, mismo(p) || p.obra_id === o.id ? "" : "de otra solicitud"]
+            .filter(Boolean).join(" · ")) + "</small></span></label>";
+      }).join("") + '</div><p id="ep-total" style="margin:14px 0 0"></p>',
+      '<button class="btn btn--fant" id="ep-no">Cancelar</button>' +
+      '<button class="btn btn--amber" id="ep-si">Guardar</button>');
+    function marcados() {
+      var ids = $$(".eo-item--marca input").filter(function (i) { return i.checked; }).map(function (i) { return Number(i.value); });
+      return lista.filter(function (p) { return ids.indexOf(p.id) >= 0; });
+    }
+    function suma(ps) { return ps.reduce(function (a, p) { return a + (Number(p.total) || 0); }, 0); }
+    function pintar() {
+      var ms = marcados();
+      $("#ep-si").disabled = !ms.length;
+      $("#ep-total").innerHTML = ms.length ? "Total de la obra: <b>" + eur(suma(ms)) + "</b> con IVA" : "Marca al menos uno.";
+    }
+    $$(".eo-item--marca input").forEach(function (i) { i.addEventListener("change", pintar); });
+    pintar();
+    $("#ep-no").addEventListener("click", cerrarModal);
+    $("#ep-si").addEventListener("click", function () {
+      var ms = marcados(), btn = this;
+      var principal = ms.filter(function (p) { return p.id === o.presupuesto_id; })[0] || ms[0];
+      // El principal va el primero. El nombre automático se pone al día.
+      var datos = { ids: [principal].concat(ms.filter(function (p) { return p !== principal; })).map(function (p) { return p.id; }) };
+      var antes = lista.filter(va);
+      var nombres = lista.map(tituloDePresupuesto);
+      if (antes.length) nombres.unshift(tituloDePresupuesto(Object.assign({}, antes.filter(function (p) {
+        return p.id === o.presupuesto_id; })[0] || antes[0], { total: suma(antes) })));
+      var titulo = tituloConOtroPresupuesto(o.titulo, nombres, Object.assign({}, principal, { total: suma(ms) }));
+      if (titulo) datos.titulo = titulo;
+      btn.disabled = true;
+      api("/api/admin/obras/" + o.id + "/presupuestos", { metodo: "PUT", datos: datos }).then(function () {
+        invalidar(); cerrarModal();
+        avisar("La obra lleva " + plural(ms.length, "presupuesto", "presupuestos") + ": " + eur(suma(ms)));
+        abrirFichaObra(o.id);
+      }).catch(function (e) {
+        $("#ep-err").textContent = e.message; $("#ep-err").hidden = false; btn.disabled = false;
+      });
+    });
+  }).catch(error);
+}
+// Si la obra se llama como alguno de esos presupuestos, su título con el nuevo
+// (y lo que se le hubiera añadido detrás). Si se llama de otra forma, null.
+function tituloConOtroPresupuesto(titulo, nombres, p) {
+  // Los importes llevan un espacio duro delante del €: se comparan sin mirarlo.
+  var igual = function (t) { return String(t || "").replace(/\s/g, " "); };
+  var de = nombres.filter(function (n) { return igual(titulo).indexOf(igual(n)) === 0; })[0];
+  return de ? tituloDePresupuesto(p) + String(titulo).slice(de.length) : null;
 }
 
 /* Profesional */
@@ -5453,7 +5545,7 @@ function nuevaObra() {
 // guardar uno que ya estaba aceptado no la vuelve a ofrecer. Si el trabajo ya
 // tiene obra, se pregunta si es la misma (obraParaPresupuesto).
 function obraSiAceptado(antes, p) {
-  if (!p || p.estado !== "aceptado" || antes === "aceptado" || !puedeVer("obras")) return;
+  if (!p || p.estado !== "aceptado" || antes === "aceptado" || !puedeVer("obras") || (p.obra_id && Number(p.en_obra))) return;
   cargarRef("obras").then(function (obras) {
     var ya = (obras || []).some(function (o) { return String(o.presupuesto_id) === String(p.id); });
     if (ya) return;
@@ -5483,7 +5575,11 @@ function obraParaPresupuesto(p) {
                sub: (viejo ? "Ahora tiene el " + (viejo.numero || "#" + viejo.id) + " (" + viejo.estado + ", " + eur(viejo.total) + "). " : "") +
                     "Pasa a tener este y conserva sus gastos, partes y notas." };
     });
-    // Ya enlazado con esa obra (una ampliación): no hace falta otra.
+    obras.forEach(function (o) {
+      filas.push({ fila: { o: o, suma: true }, txt: "Se suma a esa obra: " + o.titulo,
+                   sub: "La obra lleva los dos presupuestos y su importe es la suma (una ampliación)." });
+    });
+    // Ya enlazado con esa obra: no hace falta otra.
     filas.push(p.obra_id ? { fila: null, txt: "Dejarlo como está", sub: "La obra sigue con el presupuesto que tiene." }
                          : { fila: { nueva: true }, txt: "Es otra obra: crear una nueva", sub: "La que ya hay se queda como está." });
     var volver = VOLVER;
@@ -5493,18 +5589,35 @@ function obraParaPresupuesto(p) {
         if (!f) return;
         VOLVER = volver;
         if (f.nueva) obraDePresupuesto(p);
+        else if (f.suma) sumarPresupuestoAObra(f.o, p, res[1]);
         else cambiarPresupuestoDeObra(f.o, f.viejo, p);
       });
   }).catch(error);
 }
+function sumarPresupuestoAObra(o, p, presus) {
+  var van = presus.filter(function (x) {
+    return x.id === o.presupuesto_id || (x.obra_id === o.id && Number(x.en_obra) && x.estado !== "cancelado");
+  });
+  var datos = { ids: van.concat([p]).map(function (x) { return x.id; }) };
+  var suma = function (ps) { return ps.reduce(function (t, x) { return t + (Number(x.total) || 0); }, 0); };
+  var principal = van.filter(function (x) { return x.id === o.presupuesto_id; })[0];
+  if (principal) {
+    var titulo = tituloConOtroPresupuesto(o.titulo,
+      [tituloDePresupuesto(Object.assign({}, principal, { total: suma(van) })), tituloDePresupuesto(principal)],
+      Object.assign({}, principal, { total: suma(van.concat([p])) }));
+    if (titulo) datos.titulo = titulo;
+  }
+  api("/api/admin/obras/" + o.id + "/presupuestos", { metodo: "PUT", datos: datos }).then(function () {
+    invalidar();
+    avisar("El " + (p.numero || "presupuesto #" + p.id) + " se ha sumado a la obra");
+    abrirFichaObra(o.id);
+  }).catch(error);
+}
 function cambiarPresupuestoDeObra(o, viejo, p) {
   var datos = { presupuesto_id: p.id };
-  // Si la obra se llama como su presupuesto, pasa a llamarse como el nuevo
-  // (con lo que se le hubiera añadido detrás).
-  // Los importes llevan un espacio duro delante del €: se comparan sin mirarlo.
-  var igual = function (t) { return String(t || "").replace(/\s/g, " "); };
-  var de = viejo && tituloDePresupuesto(viejo);
-  if (de && igual(o.titulo).indexOf(igual(de)) === 0) datos.titulo = tituloDePresupuesto(p) + o.titulo.slice(de.length);
+  // Si la obra se llama como su presupuesto, pasa a llamarse como el nuevo.
+  var titulo = viejo && tituloConOtroPresupuesto(o.titulo, [tituloDePresupuesto(viejo)], p);
+  if (titulo) datos.titulo = titulo;
   api("/api/admin/obras/" + o.id, { metodo: "PUT", datos: datos }).then(function () {
     invalidar();
     avisar("La obra tiene ahora el presupuesto " + (p.numero || "#" + p.id));
@@ -5558,8 +5671,15 @@ function nuevaFactura() {
 function facturaDeObra(o) {
   // A nombre del cliente final de la obra si lo tiene (el de su presupuesto).
   cargarRef("documentos/presupuestos").then(function () {
-    editarDocumento("facturas", null, { obra_id: o.id, cliente_id: finalDe(o) || o.cliente_id || null,
-                                        presupuesto_id: o.presupuesto_id || null });
+    var van = (cache["documentos/presupuestos"] || []).filter(function (p) {
+      return p.id === o.presupuesto_id || (p.obra_id === o.id && Number(p.en_obra) && p.estado !== "cancelado");
+    }), volver = VOLVER;
+    elegirPresupuesto(van.length ? van : [{ id: o.presupuesto_id || null }], "Factura: ¿de qué presupuesto?",
+      "Esta obra lleva varios presupuestos: cada uno se factura por separado.", function (p) {
+        VOLVER = volver;
+        editarDocumento("facturas", null, { obra_id: o.id, cliente_id: finalDe(o) || o.cliente_id || null,
+                                            presupuesto_id: p.id });
+      });
   }).catch(error);
 }
 
@@ -5623,9 +5743,16 @@ function cargarTrabajos() {
     // solicitud): cada uno con obra, la suya; los que no la tienen, juntos.
     function filasDe(s, v, suyos, todos) {
       var sinObra = suyos.filter(function (p) { return !obraDe(p); });
+      var hechas = {};
       suyos.forEach(function (p, i) {
         var o = obraDe(p);
-        if (o) lista.push(trabajo(s, v, p, o, suyos.length > 1 ? "Presupuesto " + (i + 1) + " de " + suyos.length : "", null, todos));
+        if (!o || hechas[o.id]) return;
+        hechas[o.id] = true;
+        // Los que lleva la obra, en una sola fila (con el principal delante).
+        var suyas = suyos.filter(function (x) { return obraDe(x) === o; });
+        var principal = suyas.filter(function (x) { return x.id === o.presupuesto_id; })[0] || p;
+        lista.push(trabajo(s, v, principal, o, suyas.length > 1 ? suyas.length + " presupuestos en la obra"
+          : suyos.length > 1 ? "Presupuesto " + (i + 1) + " de " + suyos.length : "", suyas, todos));
       });
       if (sinObra.length) lista.push(trabajo(s, v, sinObra[sinObra.length - 1], null,
         sinObra.length > 1 ? sinObra.length + " presupuestos sin obra" : "", sinObra, todos));
@@ -5755,7 +5882,8 @@ function pintarTrabajos(caja, vis, volver) {
         else if (a === "v") abrirVisita(t.v.id);
         else if (a === "p") elegirPresupuesto(t.todos, "¿Qué presupuesto quieres ver?",
           "Este trabajo tiene varios presupuestos." +
-            (t.o ? " El de esta obra es el " + esc(t.p.numero || "#" + t.p.id) + "." : ""),
+            (t.o ? (t.juntos.length > 1 ? " Los de esta obra son " : " El de esta obra es el ") +
+                     t.juntos.map(function (p) { return esc(p.numero || "#" + p.id); }).join(", ") + "." : ""),
           function (p) { VOLVER = volver; editarDocumento("presupuestos", p.id); });
         else if (a === "o") abrirFichaObra(t.o.id);
         else editarDocumento("facturas", t.fs[0].id);

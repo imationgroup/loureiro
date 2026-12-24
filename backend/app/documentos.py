@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
 from . import db, pdf
+from .iva import va_en_obra
 from .auth import (comprobar_referencias, exigir, fijar_responsable, filtro_responsable, puede, sin_clientes,
                    sesion_actual)
 
@@ -208,12 +209,13 @@ def _cancelacion(tipo: str, cab: dict, existente: dict | None = None):
 
 
 def total_obra_con_iva(o: dict) -> float:
-    """Lo que paga el cliente por una obra, con IVA: el total de su
-    presupuesto o, sin presupuesto, el importe escrito a mano (la base) con
+    """Lo que paga el cliente por una obra, con IVA: el total de sus
+    presupuestos o, sin presupuesto, el importe escrito a mano (la base) con
     el 21 %."""
-    t = db.escalar("""SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0))
-                      FROM presupuesto_lineas l WHERE l.presupuesto_id = ?""",
-                   (o.get("presupuesto_id") or 0,), None)
+    t = db.escalar(f"""SELECT SUM(l.cantidad * l.precio * (1 + l.iva / 100.0))
+                       FROM obras o JOIN presupuestos px ON {va_en_obra('o')}
+                       JOIN presupuesto_lineas l ON l.presupuesto_id = px.id
+                       WHERE o.id = ?""", (o["id"],), None)
     return t if t is not None else (o.get("importe_venta") or 0) * 1.21
 
 
@@ -315,17 +317,35 @@ def enlazar_obra(presupuesto_id: int, obra_id):
                         (presupuesto_id, obra_id))
 
 
+def recalcular_obra(obra_id):
+    """El importe de la obra: la suma de las bases de los presupuestos que
+    lleva. Sin ninguno se queda con el que tuviera (obras antiguas). Si se
+    quedó sin el principal pero lleva otros, pasa a serlo el primero."""
+    if not obra_id:
+        return
+    ids = [r["id"] for r in db.filas(f"""
+        SELECT px.id FROM obras o JOIN presupuestos px ON {va_en_obra('o')}
+        WHERE o.id = ? ORDER BY px.id = o.presupuesto_id DESC, px.id""", (obra_id,))]
+    if not ids:
+        return
+    lineas = db.filas(f"SELECT * FROM presupuesto_lineas WHERE presupuesto_id IN ({', '.join('?' * len(ids))})",
+                      tuple(ids))
+    with db.tx() as con:
+        con.execute("UPDATE obras SET importe_venta = ?, presupuesto_id = ? WHERE id = ?",
+                    (totales(lineas)["base"], ids[0], obra_id))
+
+
 def sincronizar_obras(presupuesto_id: int):
-    """Deja el importe de las obras que salen de este presupuesto en su base.
+    """Deja al día el importe de las obras que llevan este presupuesto.
 
     Sin esto, retocar las líneas de un presupuesto ya enlazado dejaba la obra
     con el importe viejo hasta que alguien la volviera a guardar, y el margen
     de la obra no cuadraba con el presupuesto que se tenía delante.
     """
-    lineas = db.filas("SELECT * FROM presupuesto_lineas WHERE presupuesto_id = ?", (presupuesto_id,))
-    with db.tx() as con:
-        con.execute("UPDATE obras SET importe_venta = ? WHERE presupuesto_id = ?",
-                    (totales(lineas)["base"], presupuesto_id))
+    for o in db.filas("""SELECT id FROM obras WHERE presupuesto_id = ?
+                         UNION SELECT obra_id FROM presupuestos WHERE id = ? AND en_obra = 1 AND obra_id IS NOT NULL""",
+                      (presupuesto_id, presupuesto_id)):
+        recalcular_obra(o["id"])
 
 
 def _firmas_previas(id_: int) -> int:
@@ -523,11 +543,17 @@ def actualizar(tipo: str, id_: int, doc: Documento, u: dict = Depends(sesion_act
         # panel y evita casar altas, bajas y cambios una por una.
         con.execute(f"DELETE FROM {d['lineas']} WHERE {d['fk']} = ?", (id_,))
         _guardar_lineas(con, d, id_, doc.lineas)
+        # Si se le cambia la obra desde aquí, deja de sumar en la que estaba.
+        sale_de = tipo == "presupuestos" and "obra_id" in cab and cab["obra_id"] != existente.get("obra_id")
+        if sale_de:
+            con.execute("UPDATE presupuestos SET en_obra = 0 WHERE id = ?", (id_,))
     if tipo == "facturas":
         sincronizar_ingreso(id_)
     if tipo == "presupuestos":
         enlazar_obra(id_, cab.get("obra_id"))
         sincronizar_obras(id_)
+        if sale_de:
+            recalcular_obra(existente.get("obra_id"))
     return _ver(tipo, id_)
 
 
@@ -546,6 +572,8 @@ def borrar(tipo: str, id_: int, u: dict = Depends(sesion_actual)):
         cur = con.execute(f"DELETE FROM {d['tabla']} WHERE id = ?", (id_,))
         if cur.rowcount == 0:
             raise HTTPException(404, "No encontrado")
+    if tipo == "presupuestos":
+        recalcular_obra(existente.get("obra_id"))
     return {"ok": True}
 
 
@@ -575,6 +603,9 @@ def cambiar_estado(tipo: str, id_: int, datos: CambioEstado,
         con.execute(f"UPDATE {d['tabla']} SET {sets} WHERE id = ?", (*cab.values(), id_))
     if tipo == "facturas":
         sincronizar_ingreso(id_)
+    # Cancelar uno de los que lleva una obra le baja el importe.
+    if tipo == "presupuestos":
+        sincronizar_obras(id_)
     return _ver(tipo, id_)
 
 

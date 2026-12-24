@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from . import db
 from .auth import es_admin, exigir, filtro_responsable, obras_suyas, puede, sesion_actual, ve_clientes
 from .documentos import total_obra_con_iva, totales
-from .iva import facturado_obra, imp, venta
+from .iva import facturado_obra, imp, va_en_obra, venta
 from .tiempos import MANO_DE_OBRA
 from .agenda import de_profesional, nombres_profesionales
 
@@ -132,9 +132,11 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
         res["dinero"].pop("facturado")
     res["presupuestos"] = None
     if puede(u, "presupuestos"):
-        pre = db.filas("""SELECT id, numero, fecha, estado, firmado_el FROM presupuestos
-                          WHERE obra_id = ? OR id = ? ORDER BY fecha DESC, id DESC""",
-                       (id_, o.get("presupuesto_id") or 0))
+        # «va»: si es de los que suman en la obra (se eligen desde su ficha).
+        pre = db.filas(f"""SELECT px.id, px.numero, px.fecha, px.estado, px.firmado_el,
+                                  {va_en_obra('o')} AS va
+                           FROM obras o JOIN presupuestos px ON px.obra_id = o.id OR px.id = o.presupuesto_id
+                           WHERE o.id = ? ORDER BY px.fecha DESC, px.id DESC""", (id_,))
         for x in pre:
             x.update(totales(db.filas("SELECT * FROM presupuesto_lineas WHERE presupuesto_id = ?",
                                       (x["id"],))))
