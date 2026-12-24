@@ -5824,8 +5824,17 @@ function cargarTrabajos() {
     }
     // Las filas de los presupuestos de una visita (o de los directos de una
     // solicitud): cada uno con obra, la suya; los que no la tienen, juntos.
+    // Si del trabajo ya hay obra, un borrador o un rechazado sin ella es el que
+    // se descartó: no es otro trabajo pendiente (pedido el 2026-12-24). No
+    // lleva fila; se nombra en la de la obra y se abre desde «Presupuesto».
     function filasDe(s, v, suyos, todos) {
-      var sinObra = suyos.filter(function (p) { return !obraDe(p); });
+      var conObra = todos.some(obraDe);
+      function sobra(p) { return conObra && !obraDe(p) && /^(borrador|rechazado)$/i.test(p.estado || ""); }
+      var sobran = todos.filter(sobra);
+      var nota = sobran.length ? "sin usar: " + sobran.map(function (p) {
+        return (p.numero || "#" + p.id) + " (" + p.estado + ")"; }).join(", ") : "";
+      suyos.filter(sobra).forEach(function (p) { usadoP[p.id] = true; if (v) usadaV[v.id] = true; });
+      var sinObra = suyos.filter(function (p) { return !obraDe(p) && !sobra(p); });
       var hechas = {};
       suyos.forEach(function (p, i) {
         var o = obraDe(p);
@@ -5834,8 +5843,9 @@ function cargarTrabajos() {
         // Los que lleva la obra, en una sola fila (con el principal delante).
         var suyas = suyos.filter(function (x) { return obraDe(x) === o; });
         var principal = suyas.filter(function (x) { return x.id === o.presupuesto_id; })[0] || p;
-        lista.push(trabajo(s, v, principal, o, suyas.length > 1 ? suyas.length + " presupuestos en la obra"
-          : suyos.length > 1 ? "Presupuesto " + (i + 1) + " de " + suyos.length : "", suyas, todos));
+        lista.push(trabajo(s, v, principal, o, [suyas.length > 1 ? suyas.length + " presupuestos en la obra"
+          : suyos.length > 1 && !nota ? "Presupuesto " + (i + 1) + " de " + suyos.length : "", nota]
+          .filter(Boolean).join(" · "), suyas, todos));
       });
       if (sinObra.length) lista.push(trabajo(s, v, sinObra[sinObra.length - 1], null,
         sinObra.length > 1 ? sinObra.length + " presupuestos sin obra" : "", sinObra, todos));
@@ -6024,7 +6034,7 @@ function verTrabajos() {
       var vis = lista.filter(function (t) {
         return encaja(t, TRABAJOS_FILTRO) && (!q || llano([t.titulo, t.cliente, t.o && t.o.titulo,
                                                             t.s && t.s.nombre, t.s && t.s.servicio]
-          .concat(t.fs.concat(t.p ? [t.p] : [], t.juntos).map(function (f) { return f.numero; })).join(" ")).indexOf(q) >= 0);
+          .concat(t.fs.concat(t.p ? [t.p] : [], t.juntos, t.todos).map(function (f) { return f.numero; })).join(" ")).indexOf(q) >= 0);
       });
       var caja = $("#tr-lista");
       if (!vis.length) {
