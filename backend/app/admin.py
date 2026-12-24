@@ -306,11 +306,12 @@ def elegir_presupuestos(id_: int, p: PresupuestosDeObra, u: dict = Depends(sesio
     cond, params = filtro_responsable(u)
     suyos = {id_, None}
     for pid in ids:
-        pre = db.fila(f"SELECT id, numero, estado, obra_id FROM presupuestos WHERE id = ? AND {cond}", (pid, *params))
+        pre = db.fila(f"SELECT id, numero, estado, obra_id, en_obra FROM presupuestos WHERE id = ? AND {cond}", (pid, *params))
         if not pre:
             raise HTTPException(404, "Uno de los presupuestos no existe o no lo llevas tú.")
         nombre = pre["numero"] or f"#{pid}"
-        if pre["obra_id"] not in suyos or db.escalar(
+        # Un enlace antiguo que en la otra obra no suma no la deja sin nada.
+        if (pre["en_obra"] and pre["obra_id"] not in suyos) or db.escalar(
                 "SELECT COUNT(*) FROM obras WHERE presupuesto_id = ? AND id != ?", (pid, id_)):
             raise HTTPException(409, f"El presupuesto {nombre} ya es de otra obra.")
         if pre["estado"] == "cancelado" and pid != obra.get("presupuesto_id"):

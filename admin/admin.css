@@ -1221,6 +1221,9 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .eo-item--marca{ flex-direction:row; align-items:center; gap:12px; cursor:pointer; }
 .eo-item--marca input{ width:18px; height:18px; margin:0; flex:none; accent-color:var(--amber); }
 .eo-item--marca span{ display:flex; flex-direction:column; }
+.eo-item--no{ opacity:.55; cursor:not-allowed; }
+.eo-lista--marcas{ max-height:300px; overflow-y:auto; }
+.eo-total{ margin:10px 0 0; font-size:.9rem; }
 .eo-item small{ color:var(--muted); font-size:.8rem; }
 
 /* Con cinco pasos no caben en la misma línea que el título y el botón en
