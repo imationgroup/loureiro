@@ -27,6 +27,7 @@ from .iva import (con_iva, fijar as fijar_iva, fijar_irpf, fijar_irpf_activo, fi
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
                      cita_de_obra, lista_profesionales, profesionales_de, validar_cita)
+from .horarios import completar_ficha, tipo_probable
 from .documentos import recalcular_obra, total_obra_con_iva, totales
 from .nombres import destapar
 from .listas import (completar_cliente, completar_solicitud, completar_gasto, completar_obra, estado_con_clave,
@@ -175,8 +176,9 @@ TABLAS = {
     "clientes": Tabla("clientes",
         ["nombre", "apellidos", "nif", "email", "telefono", "direccion", "numero",
          "piso", "cp", "ciudad", "ayuntamiento", "provincia", "notas",
-         "resena_pedida", "origen"],
-        obligatorios=("nombre",), validar=completar_cliente,
+         "resena_pedida", "origen", "tipo", "horario", "google_place_id"],
+        obligatorios=("nombre",),
+        validar=lambda d, existente: (completar_cliente(d, existente), completar_ficha(d, existente)),
         modulo="clientes", lectura=_LEE_CLIENTES, responsable=True),
     "profesionales": Tabla("profesionales",
         ["nombre", "categoria", "telefono", "email", "nif", "ciudades",
@@ -234,7 +236,7 @@ TABLAS = {
     # La lista, el borrado y las fotos van en visitas.py; aquí solo el alta y
     # la edición. Sin cliente no hay visita: es a casa de alguien.
     "visitas": Tabla("visitas",
-        ["titulo", "cliente_id", "cliente_final_id", "fecha", "direccion", "notas", "solicitud_id"],
+        ["titulo", "cliente_id", "cliente_final_id", "fecha", "hora", "direccion", "notas", "solicitud_id"],
         orden="fecha DESC, id DESC", obligatorios=("cliente_id",),
         validar=lambda d, existente: _con_cliente(d, existente),
         modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda", "costes", "tiempos"),
@@ -261,6 +263,8 @@ def _con_cliente(d: dict, existente: dict | None = None):
     nueva sale de una solicitud: el flujo empieza siempre ahí."""
     if "cliente_id" in d and not d["cliente_id"]:
         raise HTTPException(422, "Una visita tiene que ser de un cliente.")
+    if d.get("hora") and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(d["hora"])):
+        raise HTTPException(422, "La hora de la visita no es válida.")
     if existente is None and not d.get("solicitud_id"):
         raise HTTPException(422, "Una visita sale siempre de una solicitud: elige de cuál.")
 
@@ -1206,10 +1210,10 @@ def _enlazar_con_cliente(s: dict, u: dict, origen: str = "una solicitud de la we
             if s.get("mensaje"):
                 notas += "." + SALTO + SALTO + s["mensaje"]
             cur = con.execute(
-                """INSERT INTO clientes (nombre, email, telefono, notas, usuario_id, origen)
-                   VALUES (?,?,?,?,?,?)""",
+                """INSERT INTO clientes (nombre, email, telefono, notas, usuario_id, origen, tipo)
+                   VALUES (?,?,?,?,?,?,?)""",
                 (s["nombre"], email or None, s.get("telefono"), notas, responsable,
-                 s.get("origen") or None))
+                 s.get("origen") or None, tipo_probable(s["nombre"], None)))
             cliente_id, creado = cur.lastrowid, True
 
         con.execute("UPDATE solicitudes SET cliente_id = ? WHERE id = ?",
