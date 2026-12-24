@@ -13,9 +13,48 @@ jobs:
   deploy:
     name: SSH deploy to VPS
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    # A veces la conexión con el VPS falla a los 30 segundos y a la siguiente
+    # entra (visto el 2026-12-23 y 24). deploy.sh se puede repetir sin problema.
+    # Solo el tercer intento deja el despliegue en rojo.
     steps:
       - name: Run deploy script on VPS
+        id: intento1
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 15m
+          script: |
+            set -e
+            cd ~/apps/loureiro
+            bash scripts/deploy.sh
+      - name: Esperar antes de reintentar
+        if: steps.intento1.outcome == 'failure'
+        run: sleep 20
+      - name: Segundo intento
+        id: intento2
+        if: steps.intento1.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 15m
+          script: |
+            set -e
+            cd ~/apps/loureiro
+            bash scripts/deploy.sh
+      - name: Esperar antes de reintentar
+        if: steps.intento2.outcome == 'failure'
+        run: sleep 60
+      - name: Tercer intento
+        if: steps.intento2.outcome == 'failure'
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
