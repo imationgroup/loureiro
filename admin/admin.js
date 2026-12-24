@@ -5445,20 +5445,75 @@ function nuevaObra() {
                  sub: fecha(p.fecha) + " · " + p.estado + " · " + eur(p.total) };
       }),
       "No hay presupuestos sin obra. Primero haz el presupuesto (Trabajos › 3 · Presupuesto).",
-      obraDePresupuesto);
+      obraParaPresupuesto);
   }).catch(error);
 }
 // Un presupuesto que acaba de pasar a aceptado abre el formulario de su obra
 // (pedido el 2026-12-16), salvo que ya tenga una. Solo al pasar: volver a
-// guardar uno que ya estaba aceptado no la vuelve a ofrecer.
+// guardar uno que ya estaba aceptado no la vuelve a ofrecer. Si el trabajo ya
+// tiene obra, se pregunta si es la misma (obraParaPresupuesto).
 function obraSiAceptado(antes, p) {
-  if (!p || p.estado !== "aceptado" || antes === "aceptado" || p.obra_id || !puedeVer("obras")) return;
+  if (!p || p.estado !== "aceptado" || antes === "aceptado" || !puedeVer("obras")) return;
   cargarRef("obras").then(function (obras) {
     var ya = (obras || []).some(function (o) { return String(o.presupuesto_id) === String(p.id); });
     if (ya) return;
-    avisar("Presupuesto aceptado: ahora crea su obra");
-    obraDePresupuesto(p);
+    avisar("Presupuesto aceptado: ahora, su obra");
+    obraParaPresupuesto(p);
   }).catch(error);
+}
+// La obra de un presupuesto. Si de la misma solicitud o visita ya hay una (se
+// empezó con otro presupuesto y el cliente acepta después este), se pregunta si
+// es la misma: entonces la obra cambia de presupuesto y conserva sus gastos,
+// partes, citas y notas. Si no hay ninguna, se crea.
+function obraParaPresupuesto(p) {
+  Promise.all([cargarRef("obras"), api("/api/admin/documentos/presupuestos")]).then(function (res) {
+    var mismos = res[1].filter(function (x) {
+      return x.id !== p.id && ((p.solicitud_id && x.solicitud_id === p.solicitud_id) ||
+                               (p.visita_id && x.visita_id === p.visita_id));
+    });
+    var obras = res[0].filter(function (o) {
+      return o.presupuesto_id !== p.id && (o.id === p.obra_id || mismos.some(function (x) {
+        return x.obra_id === o.id || o.presupuesto_id === x.id;
+      }));
+    });
+    if (!obras.length) { obraDePresupuesto(p); return; }
+    var filas = obras.map(function (o) {
+      var viejo = res[1].filter(function (x) { return x.id === o.presupuesto_id; })[0];
+      return { fila: { o: o, viejo: viejo }, txt: "La misma obra: " + o.titulo,
+               sub: (viejo ? "Ahora tiene el " + (viejo.numero || "#" + viejo.id) + " (" + viejo.estado + ", " + eur(viejo.total) + "). " : "") +
+                    "Pasa a tener este y conserva sus gastos, partes y notas." };
+    });
+    // Ya enlazado con esa obra (una ampliación): no hace falta otra.
+    filas.push(p.obra_id ? { fila: null, txt: "Dejarlo como está", sub: "La obra sigue con el presupuesto que tiene." }
+                         : { fila: { nueva: true }, txt: "Es otra obra: crear una nueva", sub: "La que ya hay se queda como está." });
+    var volver = VOLVER;
+    elegirOrigen("¿Qué obra es la del " + (p.numero || "presupuesto #" + p.id) + "?",
+      "De este trabajo ya hay " + plural(obras.length, "obra", "obras") + ". Este presupuesto es de " + eur(p.total) + ".",
+      filas, "", function (f) {
+        if (!f) return;
+        VOLVER = volver;
+        if (f.nueva) obraDePresupuesto(p);
+        else cambiarPresupuestoDeObra(f.o, f.viejo, p);
+      });
+  }).catch(error);
+}
+function cambiarPresupuestoDeObra(o, viejo, p) {
+  var datos = { presupuesto_id: p.id };
+  // Si la obra se llama como su presupuesto, pasa a llamarse como el nuevo
+  // (con lo que se le hubiera añadido detrás).
+  // Los importes llevan un espacio duro delante del €: se comparan sin mirarlo.
+  var igual = function (t) { return String(t || "").replace(/\s/g, " "); };
+  var de = viejo && tituloDePresupuesto(viejo);
+  if (de && igual(o.titulo).indexOf(igual(de)) === 0) datos.titulo = tituloDePresupuesto(p) + o.titulo.slice(de.length);
+  api("/api/admin/obras/" + o.id, { metodo: "PUT", datos: datos }).then(function () {
+    invalidar();
+    avisar("La obra tiene ahora el presupuesto " + (p.numero || "#" + p.id));
+    abrirFichaObra(o.id);
+  }).catch(error);
+}
+function tituloDePresupuesto(p) {
+  var c = (cache.clientes || []).filter(function (x) { return x.id === p.cliente_id; })[0];
+  return [p.numero || "#" + p.id, p.cliente || nombreCliente(c), eur(p.total || 0)].filter(Boolean).join(" · ");
 }
 // La obra se llama por defecto como su presupuesto en los desplegables:
 // número · cliente · precio («P-2026-107 · Velvet International · 1.234,56 €»,
@@ -5473,9 +5528,7 @@ function obraDePresupuesto(p) {
   Promise.all([veClientes() ? cargarRef("clientes").catch(nada) : Promise.resolve([]),
                p.solicitud_id && !String(p.notas_internas || "").trim() && puedeVer("solicitudes")
                  ? cargarRef("solicitudes").catch(nada) : Promise.resolve([])]).then(function () {
-    var c = (cache.clientes || []).filter(function (x) { return x.id === p.cliente_id; })[0];
-    var titulo = [p.numero || "#" + p.id, p.cliente || nombreCliente(c), eur(p.total || 0)]
-      .filter(Boolean).join(" · ");
+    var titulo = tituloDePresupuesto(p);
     var sol = (cache.solicitudes || []).filter(function (x) { return String(x.id) === String(p.solicitud_id); })[0];
     var notas = String(p.notas_internas || "").trim() || textoDeSolicitud(sol);
     abrirFormulario("obras", null, { titulo: titulo, presupuesto_id: p.id, cliente_id: p.cliente_id || null,
@@ -5724,7 +5777,7 @@ function pintarTrabajos(caja, vis, volver) {
           cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id, solicitud_id: t.v.solicitud_id || null });
       else if (sig.dataset.sig === "obra") elegirPresupuesto(t.libres, "Crear obra: ¿de qué presupuesto?",
         "Hay varios presupuestos sin obra. Elige el que se va a hacer.",
-        function (p) { VOLVER = volver; obraDePresupuesto(p); });
+        function (p) { VOLVER = volver; obraParaPresupuesto(p); });
       else facturaDeObra(t.o);
     }); });
   });
@@ -6280,7 +6333,7 @@ function verDocumentos(clave) {
         });
         $$("[data-crearobra]").forEach(function (b) {
           b.addEventListener("click", function () {
-            obraDePresupuesto(docs.filter(function (x) { return String(x.id) === b.dataset.crearobra; })[0]);
+            obraParaPresupuesto(docs.filter(function (x) { return String(x.id) === b.dataset.crearobra; })[0]);
           });
         });
         $$("[data-aceptar]").forEach(function (b) {
