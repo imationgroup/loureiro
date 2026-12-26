@@ -166,6 +166,7 @@ def _arranque():
     cerrar_cronometros()
     auth.sembrar_admin()
     auth.clientes_al_responsable()
+    auth.gastos_al_responsable()
     clasificar_clientes()
     rellenar_terminadas()
     log.info("base de datos lista en %s", db.RUTA_DB)

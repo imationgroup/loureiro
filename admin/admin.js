@@ -1308,7 +1308,8 @@ MODULOS.facturas.menu = "Factura";
 ["agenda", "solicitudes", "clientes", "obras", "notas", "costes", "ingresos", "tiempos"].forEach(function (k) {
   MODULOS[k].campos.push({ c: "usuario_id", t: "Responsable", tipo: "ref", de: "equipo",
     soloAdmin: true, pordefecto: "responsable",
-    ayuda: "Solo lo ven esa persona y el administrador." });
+    ayuda: k === "costes" ? "Lo ven esa persona, quien lo apuntó y el administrador."
+                          : "Solo lo ven esa persona y el administrador." });
   if (MODULOS[k].columnas) {
     MODULOS[k].columnas.push({ c: "usuario_id", t: "Responsable", tipo: "ref", de: "equipo", soloAdmin: true });
   }

@@ -1072,6 +1072,9 @@ TABLAS_CON_RESPONSABLE = ("clientes", "obras", "citas", "presupuestos", "proform
                           "notas", "tiempos", "certificados", "tests_seguridad",
                           "recomendaciones", "tareas")
 MIGRACIONES += [(t, "usuario_id", "INTEGER") for t in TABLAS_CON_RESPONSABLE]
+# Los gastos los lleva todos el responsable por defecto: aquí queda quién apuntó
+# cada uno, que lo sigue viendo (ver auth.filtro_gastos).
+MIGRACIONES += [("costes", "apuntado_por", "INTEGER")]
 
 # De qué sociedad es cada cosa (ver sociedades.py). Lo que ya había es de la 1.
 TABLAS_CON_SOCIEDAD = ("clientes", "obras", "presupuestos", "facturas", "proformas", "costes", "ingresos")

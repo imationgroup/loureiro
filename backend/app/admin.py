@@ -41,7 +41,7 @@ from .tareas import (TIPO_CITA, TIPO_CITA_BORRADA, TIPO_EDITAR_GASTO, TIPO_VALID
                      pendientes as tareas_pendientes, poner_en_modificacion,
                      salir_de_modificacion)
 from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
-                   cerrar_sesion, es_admin, exigir, filtro_responsable, fijar_responsable,
+                   cerrar_sesion, es_admin, exigir, filtro_gastos, filtro_responsable, fijar_responsable,
                    exigir_admin, proveedores_suyos, sin_clientes, ve_clientes,
                    limpiar_intentos, obras_suyas, clientes_suyos, publico, puede,
                    registrar_intento, responsable_por_defecto, sesion_actual,
@@ -384,8 +384,11 @@ def _visibles(t: Tabla, u: dict) -> tuple[str, tuple]:
         return "(usuario_id = ? OR profesional_id = ?)", (u["id"], u["profesional_id"])
     # Y los gastos a su nombre: la mano de obra de sus partes y lo que el
     # administrador le apunte (no los puede cambiar: ver _gasto_intocable).
-    if t.nombre == "costes" and not es_admin(u) and u.get("profesional_id"):
-        return "(usuario_id = ? OR profesional_id = ?)", (u["id"], u["profesional_id"])
+    if t.nombre == "costes":
+        cond, params = filtro_gastos(u)
+        if not es_admin(u) and u.get("profesional_id"):
+            return f"({cond} OR profesional_id = ?)", (*params, u["profesional_id"])
+        return cond, params
     return filtro_responsable(u)
 
 
@@ -476,6 +479,11 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     validar_gasto = None
     avisar_a = None
     if t.nombre == "costes":
+        # Los gastos los lleva el responsable por defecto, los apunte quien los
+        # apunte (pedido el 2026-12-26). Quien lo apuntó lo sigue viendo.
+        d["apuntado_por"] = u["id"]
+        if not es_admin(u):
+            d["usuario_id"] = responsable_por_defecto() or u["id"]
         # Lo que apunta un miembro entra a validar: el estado no lo elige él.
         # Y el gasto es suyo: el profesional es su ficha, no otro.
         if not es_admin(u):
@@ -1377,8 +1385,8 @@ def mover_stock(stock_id: int, m: Movimiento, u: dict = Depends(sesion_actual)):
                      m.fecha or date.today().isoformat(), m.nota))
         con.execute("UPDATE stock SET cantidad = ? WHERE id = ?", (nueva, stock_id))
 
-        # Una salida a una obra es un coste de material de esa obra, y lo
-        # lleva quien lleva la obra.
+        # Una salida a una obra es un coste de material de esa obra. Lo lleva el
+        # responsable por defecto y lo ve también quien lleva la obra.
         # El precio del almacén se escribe con IVA incluido; el gasto guarda la
         # base, como todos los gastos.
         if m.tipo == "salida" and obra:
@@ -1386,13 +1394,14 @@ def mover_stock(stock_id: int, m: Movimiento, u: dict = Depends(sesion_actual)):
             if importe:
                 con.execute("""INSERT INTO costes
                                (obra_id, categoria, concepto, importe, iva, fecha, notas, usuario_id,
-                                estado, pagado)
-                               VALUES (?,?,?,?,?,?,?,?,?,0)""",
+                                apuntado_por, estado, pagado)
+                               VALUES (?,?,?,?,?,?,?,?,?,?,0)""",
                             (m.obra_id, "material",
                              f"Salida de almacén: {art['nombre']} "
                              f"({m.cantidad:g} {art['unidad']})",
                              importe, 21, m.fecha or date.today().isoformat(),
-                             "Generado automáticamente desde almacén", obra.get("usuario_id"),
+                             "Generado automáticamente desde almacén",
+                             responsable_por_defecto() or obra.get("usuario_id"), obra.get("usuario_id"),
                              estado_pendiente(con)))
     return {"ok": True, "cantidad": nueva}
 
@@ -1521,6 +1530,8 @@ def contabilidad(anio: int | None = None, sociedad: int | None = None, u: dict =
     a = str(anio)
     f, p = filtro_responsable(u)
     f = f"({f}) AND {sociedades.filtro(sociedad)}"
+    fg, pg = filtro_gastos(u)
+    fg = f"({fg}) AND {sociedades.filtro(sociedad)}"
     i, cuota = imp(), _segun("sociedad_id", "importe * iva / 100", "0")
     hay_iva = any(s["opera_con_iva"] for s in sociedades.todas() if not sociedad or s["id"] == sociedad)
 
@@ -1536,16 +1547,16 @@ def contabilidad(anio: int | None = None, sociedad: int | None = None, u: dict =
           UNION ALL
           SELECT strftime('%m', fecha) AS mes, 0, {i},
                  0, {cuota}
-          FROM costes WHERE strftime('%Y', fecha) = ? AND {f}
+          FROM costes WHERE strftime('%Y', fecha) = ? AND {fg}
         )
         GROUP BY mes ORDER BY mes
-    """, (a, *p, a, *p))
+    """, (a, *p, a, *pg))
 
     por_categoria = db.filas(f"""
         SELECT categoria, SUM({i}) AS total, COUNT(*) AS n
-        FROM costes WHERE strftime('%Y', fecha) = ? AND {f}
+        FROM costes WHERE strftime('%Y', fecha) = ? AND {fg}
         GROUP BY categoria ORDER BY total DESC
-    """, (a, *p))
+    """, (a, *pg))
 
     if not hay_iva:
         for m in meses:
@@ -1556,29 +1567,29 @@ def contabilidad(anio: int | None = None, sociedad: int | None = None, u: dict =
         "con_iva": hay_iva,
         "meses": meses,
         "gastos_por_categoria": por_categoria,
-        "por_sociedad": _por_sociedad("%Y", a, f, p),
+        "por_sociedad": _por_sociedad("%Y", a, f, p, fg, pg),
         "totales": {
             "ingresos": db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE strftime('%Y',fecha)=? AND {f}", (a, *p)),
-            "gastos": db.escalar(f"SELECT SUM({i}) FROM costes WHERE strftime('%Y',fecha)=? AND {f}", (a, *p)),
+            "gastos": db.escalar(f"SELECT SUM({i}) FROM costes WHERE strftime('%Y',fecha)=? AND {fg}", (a, *pg)),
             "iva_repercutido": db.escalar(f"SELECT SUM({cuota}) FROM ingresos WHERE strftime('%Y',fecha)=? AND {f}", (a, *p))
                                if hay_iva else None,
-            "iva_soportado": db.escalar(f"SELECT SUM({cuota}) FROM costes WHERE strftime('%Y',fecha)=? AND {f}", (a, *p))
+            "iva_soportado": db.escalar(f"SELECT SUM({cuota}) FROM costes WHERE strftime('%Y',fecha)=? AND {fg}", (a, *pg))
                              if hay_iva else None,
             "pendiente_cobro": db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE cobrado=0 AND {f}", p),
-            "pendiente_pago": db.escalar(f"SELECT SUM({i}) FROM costes WHERE pagado=0 AND {f}", p),
+            "pendiente_pago": db.escalar(f"SELECT SUM({i}) FROM costes WHERE pagado=0 AND {fg}", pg),
         },
     }
 
 
-def _por_sociedad(fmt: str, periodo: str, f: str, p: tuple) -> list[dict]:
-    """Ingresos y gastos del periodo de cada sociedad."""
+def _por_sociedad(fmt: str, periodo: str, f: str, p: tuple, fg: str, pg: tuple) -> list[dict]:
+    """Ingresos (filtro `f`) y gastos (filtro `fg`) del periodo de cada sociedad."""
     i = imp()
     return db.filas(f"""
         SELECT sociedad_id, SUM(ingresos) AS ingresos, SUM(gastos) AS gastos FROM (
           SELECT sociedad_id, {i} AS ingresos, 0 AS gastos FROM ingresos WHERE strftime('{fmt}', fecha) = ? AND {f}
           UNION ALL
-          SELECT sociedad_id, 0, {i} FROM costes WHERE strftime('{fmt}', fecha) = ? AND {f}
-        ) GROUP BY sociedad_id ORDER BY sociedad_id""", (periodo, *p, periodo, *p))
+          SELECT sociedad_id, 0, {i} FROM costes WHERE strftime('{fmt}', fecha) = ? AND {fg}
+        ) GROUP BY sociedad_id ORDER BY sociedad_id""", (periodo, *p, periodo, *pg))
 
 
 # ═══ Dashboard ══════════════════════════════════════════════════════════
@@ -1720,7 +1731,7 @@ def dashboard(periodo: str | None = None, sociedad: int | None = None, u: dict =
             "clave": periodo,
             "ingresos": db.escalar(f"SELECT SUM({i}) FROM ingresos WHERE strftime('{fmt}',fecha)=? AND {f}", (periodo, *p)),
             "gastos": db.escalar(f"SELECT SUM({i}) FROM costes WHERE strftime('{fmt}',fecha)=? AND {f}", (periodo, *p)),
-            "por_sociedad": _por_sociedad(fmt, periodo, f, p),
+            "por_sociedad": _por_sociedad(fmt, periodo, f, p, f, p),
         },
         # Lo pendiente es dinero que va a entrar o salir, así que va con IVA:
         # es lo que paga el cliente y lo que se paga al proveedor. Lo cobrado de

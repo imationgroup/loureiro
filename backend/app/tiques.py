@@ -18,7 +18,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from . import db
-from .auth import es_admin, exigir, filtro_responsable, sesion_actual
+from .auth import es_admin, exigir, filtro_gastos, sesion_actual
 from .notas import MAX_TROZO, TIPOS, ArchivoNuevo, Trozo, _extension
 from .visitas import FotoNueva, MAX_FOTO, MAX_MINIATURA, _decodificar, _tipo_imagen
 
@@ -49,7 +49,7 @@ def adjuntos_de(gastos: list[dict]) -> list[dict]:
 
 def _gasto(u: dict, id_: int, cambiar: bool = False) -> dict:
     exigir(u, "costes")
-    cond, params = filtro_responsable(u)
+    cond, params = filtro_gastos(u)
     g = db.fila(f"SELECT * FROM costes WHERE id = ? AND {cond}", (id_, *params))
     if not g:
         raise HTTPException(404, "No encontrado")
