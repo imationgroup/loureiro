@@ -5290,7 +5290,7 @@ function detalleProfesional(cual, d, activas, estados) {
     cuerpo = partes.length ? tabla(partes, function (t) {
       return linea(esc(t.concepto || "Parte de horas"), [esc(fecha(t.fecha)), obraDe(t)], esc(duracion(t.segundos)));
     }, esc(duracion(delMes ? d.horas.mes : d.horas.anio))) : vacio("Sin partes de horas en este periodo.");
-    if (puedeVer("tiempos")) pie = '<a class="btn btn--fant" href="#tiempos" id="dp-ir">Ver en Partes</a>';
+    if (puedeVer("tiempos")) pie = '<a class="btn btn--fant" href="#tiempos?por=' + p.id + '" id="dp-ir">Ver en Partes</a>';
   } else if (cual === "ganado" && din) {
     var gan = din.ganado_detalle || [];
     titulo = "Ganado en " + hoy.slice(0, 4) + " · " + etiquetaIva() + " · " + p.nombre;
@@ -5299,7 +5299,7 @@ function detalleProfesional(cual, d, activas, estados) {
         g.pagado ? '<span class="tag tag--verde">Pagado</span>' : '<span class="tag tag--amber">Sin pagar</span>'],
         eur(g.importe));
     }, eur(din.ganado_anio)) : vacio("No tiene mano de obra apuntada este año.");
-    if (puedeVer("costes")) pie = '<a class="btn btn--fant" href="#costes?mano=1&mes=' + hoy.slice(0, 4) + '" id="dp-ir">Ver en Gastos</a>';
+    if (puedeVer("costes")) pie = '<a class="btn btn--fant" href="#costes?mano=1&mes=' + hoy.slice(0, 4) + '&profesional=' + p.id + '" id="dp-ir">Ver en Gastos</a>';
   } else if (cual === "pendiente" && din) {
     var pen = din.pendiente_detalle || [];
     titulo = "Pendiente de pagar a " + p.nombre + " · con IVA";
@@ -5308,7 +5308,7 @@ function detalleProfesional(cual, d, activas, estados) {
       return linea(esc(g.concepto), [esc(fecha(g.fecha)), obraDe(g),
         esc(cat.charAt(0).toUpperCase() + cat.slice(1))], eur(g.importe));
     }, eur(din.pendiente)) : vacio("No se le debe nada.");
-    if (puedeVer("costes")) pie = '<a class="btn btn--fant" href="#costes?pagado=0" id="dp-ir">Ver en Gastos</a>';
+    if (puedeVer("costes")) pie = '<a class="btn btn--fant" href="#costes?pagado=0&profesional=' + p.id + '" id="dp-ir">Ver en Gastos</a>';
   } else if (cual === "citas" && d.citas) {
     titulo = "Citas de este mes · " + p.nombre;
     cuerpo = citasFicha(d.citas.mes_lista || [], true);
