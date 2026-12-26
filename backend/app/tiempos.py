@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from . import db
-from .auth import es_admin, exigir, sesion_actual, sin_clientes, ve_clientes
+from .auth import es_admin, exigir, responsable_por_defecto, sesion_actual, sin_clientes, ve_clientes
 from .listas import estado_pendiente
 
 # Va montado antes del CRUD genérico: su /{recurso}/{id} se tragaría
@@ -195,13 +195,15 @@ def gasto_de_parte(con, tiempo_id: int):
         "profesional_id": p["profesional_id"],
         "categoria": _categoria_mano_de_obra(con), "concepto": concepto[:200],
         "importe": importe, "iva": 21 if p["autonomo"] else 0,
-        "fecha": p["fecha"], "usuario_id": p["usuario_id"],
+        "fecha": p["fecha"], "apuntado_por": p["usuario_id"],
     }
     if previo:
         con.execute("UPDATE costes SET %s WHERE id = ?" % ", ".join(f"{k} = ?" for k in datos),
                     (*datos.values(), previo["id"]))
     else:
-        datos.update(tiempo_id=tiempo_id, estado=estado_pendiente(), pagado=0)
+        # Solo al crearlo: si el administrador le cambia el responsable, se respeta.
+        datos.update(tiempo_id=tiempo_id, usuario_id=responsable_por_defecto() or p["usuario_id"],
+                     estado=estado_pendiente(), pagado=0)
         con.execute("INSERT INTO costes (%s) VALUES (%s)"
                     % (", ".join(datos), ", ".join("?" * len(datos))), tuple(datos.values()))
 

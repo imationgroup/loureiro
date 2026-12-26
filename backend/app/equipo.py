@@ -325,6 +325,7 @@ def borrar(id_: int, u: dict = Depends(sesion_actual)):
         # administrador, y desde ahí se reparte a otra persona.
         for tabla in db.TABLAS_CON_RESPONSABLE:
             con.execute(f"UPDATE {tabla} SET usuario_id = NULL WHERE usuario_id = ?", (id_,))
+        con.execute("UPDATE costes SET apuntado_por = NULL WHERE apuntado_por = ?", (id_,))
         con.execute("DELETE FROM sesiones WHERE usuario_id = ? OR email = ?", (id_, m["email"]))
         con.execute("DELETE FROM usuarios WHERE id = ?", (id_,))
     return {"ok": True}

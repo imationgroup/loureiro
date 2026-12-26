@@ -232,6 +232,16 @@ def filtro_responsable(u: dict, alias: str = "") -> tuple[str, tuple]:
     return f"{pre}usuario_id = ?", (u["id"],)
 
 
+def filtro_gastos(u: dict, alias: str = "") -> tuple[str, tuple]:
+    """Como filtro_responsable, para `costes`: un miembro ve también los que
+    apuntó él, aunque el responsable sea otro (lo normal: ver
+    responsable_por_defecto)."""
+    if es_admin(u):
+        return "1=1", ()
+    pre = f"{alias}." if alias else ""
+    return f"({pre}usuario_id = ? OR {pre}apuntado_por = ?)", (u["id"], u["id"])
+
+
 def obras_suyas(u: dict, alias: str = "") -> tuple[str, tuple]:
     """Las obras con las que trabaja un miembro: las que lleva y aquellas en
     las que está asignado como profesional (Obras → Asignar). En estas puede
@@ -348,10 +358,31 @@ def clientes_al_responsable():
     log.info("%d clientes pasados al responsable por defecto", len(antes))
 
 
+def gastos_al_responsable():
+    """Una vez (pedido el 2026-12-26): todos los gastos pasan al responsable por
+    defecto. Quien los llevaba queda en `apuntado_por`, para que los siga
+    viendo, y en `ajustes`, como en clientes_al_responsable."""
+    marca = "migracion_gastos_responsable_2026_12_26"
+    if db.fila("SELECT 1 FROM ajustes WHERE clave = ?", (marca,)):
+        return
+    id_ = responsable_por_defecto()
+    if not id_:
+        log.warning("gastos sin pasar al responsable por defecto: no está en Equipo")
+        return
+    with db.tx() as con:
+        antes = {r["id"]: r["usuario_id"] for r in con.execute(
+            "SELECT id, usuario_id FROM costes WHERE usuario_id IS NOT ?", (id_,))}
+        con.execute("UPDATE costes SET apuntado_por = COALESCE(apuntado_por, usuario_id)")
+        con.execute("UPDATE costes SET usuario_id = ? WHERE usuario_id IS NOT ?", (id_, id_))
+        con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?)", (marca, json.dumps(antes)))
+    log.info("%d gastos pasados al responsable por defecto", len(antes))
+
+
 def fijar_responsable(u: dict, entrada: dict, datos: dict, creando: bool):
     """Decide el responsable (usuario_id) de lo que se va a guardar.
 
-    - Un miembro no elige: lo que crea es suyo y no se lo puede pasar a otro.
+    - Un miembro no elige: lo que crea es suyo y no se lo puede pasar a otro
+      (salvo los gastos, que son del responsable por defecto: ver admin.crear).
     - El administrador puede ponerlo o cambiarlo. Si al crear no dice nada,
       es del responsable por defecto (y si no está en Equipo, suyo): así lo
       que se da de alta desde fuera del panel no queda sin dueño. Para dejarlo en blanco a propósito
