@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 430" width="800" height="430" role="img" aria-label="Dos interruptores generales bajados con la acometida entrando por arriba. Bien conectado: entre fase y tierra hay unos 230 voltios y entre neutro y tierra casi cero. Cambiados: en el borne N hay unos 230 voltios y en el borne L casi cero">
+  <defs>
+    <linearGradient id="fn-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FAF7F3"/><stop offset="1" stop-color="#F0EBE4"/>
+    </linearGradient>
+    <g id="fn-iga">
+      <rect x="0" y="0" width="150" height="150" rx="10" fill="#FFFFFF" stroke="#C8C3BA" stroke-width="3"/>
+      <circle cx="40" cy="26" r="10" fill="#EDE7DD" stroke="#8A8E96" stroke-width="3"/>
+      <circle cx="110" cy="26" r="10" fill="#EDE7DD" stroke="#8A8E96" stroke-width="3"/>
+      <text x="40" y="58" text-anchor="middle" font-family="Inter, sans-serif" font-size="17" font-weight="700" fill="#3A3E46">L</text>
+      <text x="110" y="58" text-anchor="middle" font-family="Inter, sans-serif" font-size="17" font-weight="700" fill="#3A3E46">N</text>
+      <rect x="50" y="72" width="50" height="46" rx="6" fill="#EDE7DD" stroke="#C8C3BA" stroke-width="2"/>
+      <rect x="54" y="98" width="42" height="17" rx="4" fill="#3A3E46"/>
+      <text x="75" y="139" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" fill="#6B7079">General bajado</text>
+    </g>
+  </defs>
+  <rect width="800" height="430" fill="url(#fn-bg)"/>
+  <path d="M400 30v370" stroke="#D6D0C6" stroke-width="2"/>
+
+  <text x="200" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#3A3E46">Bien conectado</text>
+  <text x="600" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#B42318">Fase y neutro cambiados</text>
+  <text x="200" y="66" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" fill="#6B7079">Cables que llegan de la acometida</text>
+  <text x="600" y="66" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" fill="#6B7079">Cables que llegan de la acometida</text>
+
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path d="M165 106v70" stroke="#23272F"/><path d="M235 106v70" stroke="#2F7FD1"/>
+    <path d="M565 106v70" stroke="#2F7FD1"/><path d="M635 106v70" stroke="#23272F"/>
+  </g>
+  <g font-family="Inter, sans-serif" font-size="14" font-weight="600" text-anchor="middle">
+    <text x="165" y="94" fill="#23272F">Fase</text><text x="235" y="94" fill="#1F5F9F">Neutro</text>
+    <text x="565" y="94" fill="#1F5F9F">Neutro</text><text x="635" y="94" fill="#23272F">Fase</text>
+  </g>
+  <use href="#fn-iga" x="125" y="150"/>
+  <use href="#fn-iga" x="525" y="150"/>
+
+  <g fill="#FFFFFF" stroke-width="3">
+    <rect x="40" y="322" width="150" height="74" rx="10" stroke="#3E9B6B"/>
+    <rect x="210" y="322" width="150" height="74" rx="10" stroke="#3E9B6B"/>
+    <rect x="440" y="322" width="150" height="74" rx="10" stroke="#D9534A"/>
+    <rect x="610" y="322" width="150" height="74" rx="10" stroke="#D9534A"/>
+  </g>
+  <g font-family="Inter, sans-serif" text-anchor="middle">
+    <g font-size="13" fill="#6B7079">
+      <text x="115" y="346">Borne L y tierra</text><text x="285" y="346">Borne N y tierra</text>
+      <text x="515" y="346">Borne L y tierra</text><text x="685" y="346">Borne N y tierra</text>
+    </g>
+    <g font-size="23" font-weight="700" fill="#3A3E46">
+      <text x="115" y="380">≈ 230 V</text><text x="285" y="380">≈ 0 V</text>
+      <text x="515" y="380">≈ 0 V</text><text x="685" y="380">≈ 230 V</text>
+    </g>
+  </g>
+</svg>
