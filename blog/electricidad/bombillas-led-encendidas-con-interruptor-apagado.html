@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Las luces LED siguen encendidas con el interruptor apagado | Loureiro</title>
-<meta name="description" content="Apagas la luz y el LED se queda con un brillo flojo. La historia de un cliente que acabó desenroscando la bombilla para dormir, por qué pasa y cómo se busca el origen.">
+<meta name="description" content="Apagas la luz y el LED se queda con un brillo flojo. Por qué pasa, cómo saber si viene del vecino y cómo se mide si la fase y el neutro están cambiados.">
 <meta name="theme-color" content="#1E2533">
 <link rel="canonical" href="https://loureirosoluciones.es/blog/electricidad/bombillas-led-encendidas-con-interruptor-apagado.html">
 <meta property="og:type" content="article">
@@ -28,7 +28,7 @@
 {
   "@context": "https://schema.org","@type": "BlogPosting",
   "headline": "Una historia para no dormir: el LED que seguía encendido con el interruptor apagado",
-  "description": "Por qué un LED alumbra con el interruptor apagado, cómo se mide para saber si el origen está fuera de casa y cómo se localiza.","inLanguage": "es-ES",
+  "description": "Por qué un LED alumbra con el interruptor apagado, cómo se mide para saber si el origen está fuera de casa y cómo se detecta que la fase y el neutro están cambiados en el cuadro.","inLanguage": "es-ES",
   "image": "https://loureirosoluciones.es/assets/img/blog/led-fantasma-real-og.jpg",
   "mainEntityOfPage": "https://loureirosoluciones.es/blog/electricidad/bombillas-led-encendidas-con-interruptor-apagado.html",
   "about": ["Electricidad", "Iluminación LED", "Averías eléctricas"],
@@ -47,7 +47,11 @@
     { "@type": "Question", "name": "¿Cómo se sabe de qué vecino viene?",
       "acceptedAnswer": { "@type": "Answer", "text": "En la centralización de contadores se mide con pinza cada derivación individual buscando el desequilibrio entre fase y neutro. Si no se llega ahí, se hace a la antigua: con la comunidad avisada, los vecinos van bajando su interruptor general uno a uno mientras se vigila la bombilla. Cuando se apaga, ya está localizado el piso." } },
     { "@type": "Question", "name": "¿Puede pasar entre casas separadas, sin neutro común?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Sí. Entre casas independientes lo que las une es el terreno: la corriente que una vierte a su pica llega a la pica de la vecina y deja unos voltios entre tierra y neutro. También puede venir del neutro de la línea de la compañía si va flojo o partido, de un pastor eléctrico cuyos pulsos hacen parpadear los LED con un ritmo fijo, de una tubería o valla metálica común, de cables que van paralelos o de un inversor de placas solares, que se delata porque el brillo aparece de día." } }
+      "acceptedAnswer": { "@type": "Answer", "text": "Sí. Entre casas independientes lo que las une es el terreno: la corriente que una vierte a su pica llega a la pica de la vecina y deja unos voltios entre tierra y neutro. También puede venir del neutro de la línea de la compañía si va flojo o partido, de un pastor eléctrico cuyos pulsos hacen parpadear los LED con un ritmo fijo, de una tubería o valla metálica común, de cables que van paralelos o de un inversor de placas solares, que se delata porque el brillo aparece de día." } },
+    { "@type": "Question", "name": "¿Puede un LED quedarse encendido por tener la fase y el neutro cambiados?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Sí, y es una causa muy común. Con la fase y el neutro cambiados, los interruptores cortan el neutro y la fase sigue llegando a la lámpara. Esa pizca de corriente que se escapa basta para que luzcan flojo las bombillas y focos LED y los pilotos de muy bajo consumo, como el del horno o la televisión. Además es peligroso: con la luz apagada, el portalámparas sigue teniendo tensión." } },
+    { "@type": "Question", "name": "¿Cómo se sabe si la fase y el neutro están cambiados en el cuadro?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Con un polímetro, en la entrada del interruptor general y con todo bajado. Entre el borne N y tierra tiene que haber casi 0 V y entre el borne L y tierra, unos 230 V. Si las dos medidas salen al revés, están cambiados. La entrada del general sigue con tensión aunque esté bajado, así que es una comprobación para un electricista." } }
   ]
 }
 </script>
@@ -140,7 +144,7 @@
 
     <h2>Lo de siempre, que casi siempre es la respuesta</h2>
 
-    <p>En estos casos hay cuatro sospechosos habituales, y hay que descartarlos antes de
+    <p>En estos casos hay cinco sospechosos habituales, y hay que descartarlos antes de
     pensar en nada raro:</p>
 
     <div class="tabla">
@@ -148,6 +152,7 @@
         <thead><tr><th>Sospechoso</th><th>Cómo se reconoce</th></tr></thead>
         <tbody>
           <tr><td>El interruptor corta el neutro en vez de la fase</td><td>Pasa solo en esa lámpara; el resto de la casa está bien. Es un fallo de montaje muy típico</td></tr>
+          <tr><td>La fase y el neutro cambiados en el cuadro</td><td>Pasa en varias luces y también en pilotos pequeños, como el del horno o la tele. Es muy común: <a href="#fase-neutro">más abajo contamos un caso</a></td></tr>
           <tr><td>Interruptor con piloto luminoso o regulador</td><td>Siempre deja pasar algo de corriente para alimentar su propio piloto</td></tr>
           <tr><td>Tensión fantasma por cables largos en paralelo</td><td>En tiradas largas, un cable «contagia» tensión al de al lado sin que haya avería</td></tr>
           <tr><td>Driver de mala calidad</td><td>Con la misma instalación, unas marcas brillan y otras no</td></tr>
@@ -189,7 +194,8 @@
       <li><strong>¿Es cosa tuya o de fuera?</strong> El interruptor general bajado. Si la
       bombilla sigue, el origen está fuera de casa. Es el paso que lo cambia todo.</li>
       <li><strong>¿Brilla en una lámpara o en varias?</strong> En una sola, casi siempre es
-      el interruptor. En varias, hay que mirar más atrás.</li>
+      el interruptor. En varias, hay que mirar más atrás, empezando por si la
+      <a href="#fase-neutro">fase y el neutro están cambiados en el cuadro</a>.</li>
       <li><strong>Tensión real o fantasma.</strong> Con un multímetro normal casi siempre
       aparecen unos voltios, y eso engaña. Se vuelve a medir con un medidor de
       <strong>baja impedancia</strong>: si la tensión se desploma a casi cero, era tensión
@@ -220,7 +226,7 @@
     interruptor abierto.</p>
 
     <figure>
-      <img src="/assets/img/blog/led-fantasma-vecino.svg" alt="Un electrodoméstico averiado deriva corriente, que vuelve por el neutro común de la centralización de contadores y llega al circuito de luces del piso de al lado, donde el LED apagado brilla flojo." width="800" height="430" loading="lazy">
+      <img src="/assets/img/blog/led-fantasma-vecino.svg" alt="Un electrodoméstico averiado deriva corriente, que vuelve por el neutro común de la centralización de contadores y llega al circuito de luces del piso de al lado, donde el LED apagado brilla flojo." width="800" height="430" loading="lazy" style="height:auto">
       <figcaption>Un poco de corriente que no debería estar ahí, volviendo por donde no debe, basta para encender un LED.</figcaption>
     </figure>
 
@@ -230,7 +236,7 @@
     tierra, sigue habiendo algo que las une: casi siempre, <strong>el suelo</strong>.</p>
 
     <figure>
-      <img src="/assets/img/blog/led-fantasma-tierra.svg" alt="Dos casas separadas con su propia pica de tierra. La avería de la casa vecina vierte corriente al terreno, que llega a la pica de la casa de al lado y deja unos voltios entre su tierra y su neutro." width="800" height="400" loading="lazy">
+      <img src="/assets/img/blog/led-fantasma-tierra.svg" alt="Dos casas separadas con su propia pica de tierra. La avería de la casa vecina vierte corriente al terreno, que llega a la pica de la casa de al lado y deja unos voltios entre su tierra y su neutro." width="800" height="400" loading="lazy" style="height:auto">
       <figcaption>La tierra no es un aislante: la corriente que una casa vierte al terreno llega a la pica de la de al lado.</figcaption>
     </figure>
 
@@ -309,6 +315,95 @@
       raro no es el LED, es que no salte.</p>
     </div>
 
+    <h2 id="fase-neutro" style="scroll-margin-top:96px">Otra casa, otra causa: la fase y el neutro cambiados</h2>
+
+    <p>No siempre hay que ir a buscar al vecino. En otra vivienda el síntoma era el mismo,
+    luces LED que no se apagaban del todo, y el origen estaba en su propio cuadro:
+    <strong>el neutro ocupaba el sitio de la fase, y la fase el del neutro</strong>. Es una
+    causa muy común, y la vemos a menudo.</p>
+
+    <p>Se nota en lo que menos consume: las bombillas y los focos LED, y los pilotos
+    pequeños, como el del horno o el de la televisión. Todo lo demás funciona con
+    normalidad, y por eso puede pasar años sin que nadie lo sospeche.</p>
+
+    <p>La explicación es sencilla. El interruptor de la luz está puesto para cortar la fase.
+    Si los cables llegan cambiados desde el cuadro, lo que corta es el neutro, y
+    <strong>la fase sigue llegando a la lámpara con la luz apagada</strong>. Desde ahí
+    siempre se escapa una pizca de corriente hacia los cables de al lado y hacia tierra, y
+    a un LED le llega para alumbrar.</p>
+
+    <div class="callout">
+      <strong>El brillo es lo de menos: esto es peligroso.</strong>
+      <p>Con la luz apagada, el portalámparas sigue teniendo tensión. Quien cambie una
+      bombilla fiándose del interruptor puede llevarse una descarga. Ya contamos
+      <a href="/blog/electricidad/manitas-instalacion-electrica-fase-neutro.html">una
+      historia que acabó muy mal por dos cables cruzados</a>.</p>
+    </div>
+
+    <h3>Cómo se comprueba: dos medidas con el polímetro</h3>
+
+    <p>El diagnóstico es rápido para un electricista con un polímetro:</p>
+
+    <ol>
+      <li><strong>Se bajan todos los automáticos</strong>, también el general (el IGA), y se
+      quita la tapa del cuadro.</li>
+      <li><strong>Se busca la entrada del general</strong>, donde llega la acometida. Los
+      bornes suelen venir marcados: <strong>L</strong> para la fase y <strong>N</strong>
+      para el neutro. El neutro tiene que ser el cable azul; la fase suele ser negra, y
+      también puede ser marrón o gris.</li>
+      <li><strong>Se mide en tensión alterna</strong> entre cada borne de entrada y la
+      tierra de la instalación.</li>
+    </ol>
+
+    <div class="tabla">
+      <table>
+        <thead><tr><th>Se mide entre…</th><th>Bien conectado</th><th>Cambiados</th></tr></thead>
+        <tbody>
+          <tr><td>Borne N y tierra</td><td>Casi 0 V, y no más de unos 5 V</td><td>Cerca de 230 V</td></tr>
+          <tr><td>Borne L y tierra</td><td>Cerca de 230 V</td><td>Casi 0 V</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <figure>
+      <img src="/assets/img/blog/led-fase-neutro-medir.svg" alt="Dos interruptores generales bajados. Bien conectado, el borne L marca unos 230 voltios contra tierra y el borne N casi cero. Con la fase y el neutro cambiados, el borne L marca casi cero y el borne N unos 230 voltios." width="800" height="430" loading="lazy" style="height:auto">
+      <figcaption>Las mismas dos medidas, en la entrada del general. Si salen al revés, ahí está el problema.</figcaption>
+    </figure>
+
+    <p>Si los valores salen a la inversa, no hay que buscar más. Manda lo que dice el
+    polímetro y no el color: en una instalación antigua el azul puede ser cualquier cosa.
+    Y la tierra tiene que estar bien, porque se mide contra ella: si falta o está suelta,
+    los números engañan.</p>
+
+    <div class="callout">
+      <strong>Bajar el general no quita la tensión de su entrada.</strong>
+      <p>Los cables que llegan de la calle siguen a 230 V aunque todo el cuadro esté bajado.
+      Con la tapa quitada, esa parte se puede tocar. Si no te dedicas a esto, no
+      abras el cuadro: llama a un electricista.</p>
+    </div>
+
+    <h3>Cómo se arregla</h3>
+
+    <p>El arreglo consiste en poner cada cable en su borne, pero <strong>nunca con
+    tensión</strong>. Como el general no corta su propia entrada, hay que cortar antes:</p>
+
+    <ol>
+      <li><strong>Se corta la corriente aguas arriba</strong>, con el fusible de la caja
+      general de protección o de la centralización de contadores. Suelen
+      estar precintados: es trabajo de un instalador habilitado o de la distribuidora, no
+      del dueño de la casa.</li>
+      <li><strong>Se comprueba con el polímetro</strong> que a la entrada del general ya no
+      llega nada.</li>
+      <li><strong>Se cambian los dos cables</strong> en el interruptor general: la fase al
+      borne L y el neutro al N, bien apretados.</li>
+      <li><strong>Se repone el fusible y se vuelve a medir.</strong> Ahora tiene que haber
+      unos 230 V en la fase y casi cero en el neutro. Después se suben los automáticos, se
+      prueba el diferencial con su botón y se mira que las luces se apaguen del todo.</li>
+    </ol>
+
+    <p>Si después alguna lámpara suelta sigue alumbrando, es que en ese punto también hay
+    dos cables cambiados, y se corrige en su interruptor.</p>
+
     <div class="artcta">
       <h2>¿Te pasa algo parecido? Llama y te decimos qué hacer</h2>
       <p>Si la respuesta se da por teléfono, se da por teléfono y no cuesta nada. Y si hay
@@ -321,6 +416,7 @@
       <h2>Te puede interesar</h2>
       <ul>
         <li><a href="/servicios/electricista-ourense/">Electricista en Ourense</a></li>
+        <li><a href="/blog/electricidad/manitas-instalacion-electrica-fase-neutro.html">El manitas en casa: fase y neutro cruzados</a></li>
         <li><a href="/blog/electricidad/cambiar-cuadro-electrico-vivienda-antigua.html">Cambiar el cuadro eléctrico de una vivienda antigua</a></li>
         <li><a href="/blog/electricidad/revisar-factura-luz-pagar-menos.html">Te revisamos la factura de la luz gratis</a></li>
         <li><a href="/blog/electricidad/instalar-lampara-techo-guia.html">Instalar una lámpara de techo: guía</a></li>
