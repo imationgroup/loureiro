@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400" role="img" aria-label="Cómo trabaja un diferencial. Sin fuga, por la fase va la misma corriente que vuelve por el neutro y no salta. Con fuga, parte de la corriente se va a tierra, vuelve menos por el neutro y el diferencial salta">
+  <defs>
+    <linearGradient id="dc-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FAF7F3"/><stop offset="1" stop-color="#F0EBE4"/>
+    </linearGradient>
+    <g id="dc-base">
+      <path d="M30 130h270" stroke="#23272F" stroke-width="7" stroke-linecap="round"/>
+      <path d="M30 220h270" stroke="#2F7FD1" stroke-width="7" stroke-linecap="round"/>
+      <ellipse cx="110" cy="175" rx="30" ry="82" fill="none" stroke="#F2A81C" stroke-width="12"/>
+      <rect x="250" y="105" width="90" height="140" rx="10" fill="#FFFFFF" stroke="#C8C3BA" stroke-width="3"/>
+      <text x="295" y="181" text-anchor="middle" font-size="16" font-weight="600" fill="#3A3E46">Aparato</text>
+    </g>
+  </defs>
+  <rect width="800" height="400" fill="url(#dc-bg)"/>
+  <path d="M400 30v340" stroke="#D6D0C6" stroke-width="2"/>
+  <g font-family="Inter, sans-serif">
+    <text x="200" y="48" text-anchor="middle" font-size="19" font-weight="700" fill="#3A3E46">Sin fuga: no salta</text>
+    <text x="600" y="48" text-anchor="middle" font-size="19" font-weight="700" fill="#B42318">Con fuga: salta</text>
+    <use href="#dc-base" x="20"/>
+    <use href="#dc-base" x="420"/>
+    <g font-size="15" font-weight="600">
+      <text x="172" y="118" fill="#23272F">Va: 100</text><text x="172" y="246" fill="#1F5F9F">Vuelve: 100</text>
+      <text x="572" y="118" fill="#23272F">Va: 100</text><text x="572" y="246" fill="#1F5F9F">Vuelve: 97</text>
+    </g>
+    <path d="M715 245v62" stroke="#D9534A" stroke-width="5" stroke-dasharray="9 7" stroke-linecap="round"/>
+    <path d="M693 312h44M702 323h26M709 334h12" stroke="#8A8E96" stroke-width="4" stroke-linecap="round"/>
+    <text x="682" y="290" text-anchor="end" font-size="15" font-weight="600" fill="#B42318">Se escapan 3 a tierra</text>
+    <text x="130" y="290" text-anchor="middle" font-size="15" fill="#6B7079">El anillo compara</text>
+    <text x="130" y="310" text-anchor="middle" font-size="15" fill="#6B7079">lo que va y lo que vuelve</text>
+  </g>
+</svg>
