@@ -1310,7 +1310,8 @@ MODULOS.facturas.menu = "Factura";
     soloAdmin: true, pordefecto: "responsable",
     ayuda: k === "costes" ? "Lo ven esa persona, quien lo apuntó y el administrador."
                           : "Solo lo ven esa persona y el administrador." });
-  if (MODULOS[k].columnas) {
+  // En Gastos no sale en la tabla (pedido el 2026-12-27): es casi siempre el mismo.
+  if (MODULOS[k].columnas && k !== "costes") {
     MODULOS[k].columnas.push({ c: "usuario_id", t: "Responsable", tipo: "ref", de: "equipo", soloAdmin: true });
   }
 });
