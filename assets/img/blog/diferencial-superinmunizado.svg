@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="Gráfico de la corriente que se escapa a tierra a lo largo del tiempo. Hay una fuga pequeña de fondo siempre, un pico muy corto que pasa del límite y una fuga que se mantiene. El diferencial normal salta con las dos; el superinmunizado aguanta el pico y salta con la fuga real">
+  <defs>
+    <linearGradient id="ds-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FAF7F3"/><stop offset="1" stop-color="#F0EBE4"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#ds-bg)"/>
+  <g font-family="Inter, sans-serif">
+    <text x="40" y="38" font-size="16" font-weight="600" fill="#3A3E46">Corriente que se escapa a tierra</text>
+
+    <rect x="285" y="60" width="90" height="360" rx="10" fill="#F2A81C" opacity="0.14"/>
+    <rect x="540" y="60" width="205" height="360" rx="10" fill="#D9534A" opacity="0.10"/>
+
+    <path d="M40 270h720" stroke="#C8C3BA" stroke-width="3"/>
+    <path d="M40 140h720" stroke="#D9534A" stroke-width="2.5" stroke-dasharray="9 7"/>
+    <text x="40" y="130" font-size="15" font-weight="600" fill="#B42318">Límite de disparo</text>
+
+    <path d="M40 270V232l22-5 20 6 24-5 22 5 24-6 22 6 24-5 22 5 24-5 22 5 24-4 22 4 6-2 12-148 12 148 14 2 24-5 22 5 24-6 22 6 24-5 22 5 24-5 22 5 14-3 24-126h166V270z" fill="#8A8E96" opacity="0.16"/>
+    <path d="M40 232l22-5 20 6 24-5 22 5 24-6 22 6 24-5 22 5 24-5 22 5 24-4 22 4 6-2 12-148 12 148 14 2 24-5 22 5 24-6 22 6 24-5 22 5 24-5 22 5 14-3 24-126h166" fill="none" stroke="#3A3E46" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="50" y="212" font-size="15" fill="#6B7079">Fuga de fondo, siempre</text>
+
+    <g text-anchor="middle" font-size="16" font-weight="700">
+      <text x="330" y="298" fill="#8A5E05">Pico corto</text>
+      <text x="642" y="298" fill="#B42318">Fuga de verdad</text>
+    </g>
+
+    <text x="40" y="345" font-size="17" font-weight="600" fill="#3A3E46">Diferencial normal</text>
+    <text x="40" y="397" font-size="17" font-weight="600" fill="#3A3E46">Superinmunizado</text>
+    <path d="M40 366h720" stroke="#D6D0C6" stroke-width="2"/>
+    <g text-anchor="middle" font-size="17" font-weight="700">
+      <text x="330" y="345" fill="#B42318">Salta</text>
+      <text x="642" y="345" fill="#2C7A4F">Salta</text>
+      <text x="330" y="397" fill="#2C7A4F">Aguanta</text>
+      <text x="642" y="397" fill="#2C7A4F">Salta</text>
+    </g>
+  </g>
+</svg>
