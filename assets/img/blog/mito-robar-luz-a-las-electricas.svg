@@ -18,6 +18,6 @@
     <text x="498" y="286" font-size="17" font-weight="600" fill="#3A3E46" text-anchor="end">Nadie lo tiene en su contador…</text>
     <rect x="40" y="312" width="720" height="98" rx="14" fill="#fff" stroke="#D9534A" stroke-width="3"/>
     <text x="400" y="354" font-size="23" font-weight="700" fill="#B42318" text-anchor="middle">…pero lo pagamos entre todos</text>
-    <text x="400" y="385" font-size="17" fill="#3A3E46" text-anchor="middle">Va dentro del precio de la luz, en la factura de cada casa</text>
+    <text x="400" y="385" font-size="17" fill="#3A3E46" text-anchor="middle">Va dentro del precio de la energía, en la factura de cada casa</text>
   </g>
 </svg>
