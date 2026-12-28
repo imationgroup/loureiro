@@ -1114,8 +1114,9 @@ var MODULOS = {
       { c: "fecha", t: "Fecha", tipo: "fecha", mitad: true, pordefecto: "hoy" },
       // Se monta solo con la categoría; detrás se añade lo que haga falta.
       { c: "concepto", t: "Concepto", req: true, ayuda: "Empieza por la categoría. Añade detrás lo que quieras." },
-      { c: "importe", t: "Importe con IVA incluido (€)", tipo: "numero", mitad: true, req: true },
-      { c: "iva", t: "IVA", tipo: "select", ops: IVAS, mitad: true, pordefecto: 21 },
+      // Una o varias líneas, cada una con su importe y su IVA. El importe y el
+      // IVA del gasto son la suma (los calcula el servidor).
+      { c: "lineas", t: "Importe", tipo: "lineasGasto" },
       // Es por una obra, por una visita u otro (de la empresa: seguros,
       // gestoría, la furgoneta). Con obra se elige la obra; con visita, la
       // visita (el servidor lo exige y vacía lo que no toca).
@@ -1132,7 +1133,7 @@ var MODULOS = {
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
       { c: "cliente_final_id", t: "Cliente final", tipo: "busca", de: "clientes", mitad: true,
         placeholder: "Vacío = el mismo cliente", etiqueta: function (c) { return nombreCliente(c); } },
-      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "miProfesional",
+      { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "profesionalGasto",
         soloAdmin: true },   // un miembro solo apunta gastos a su nombre: el servidor pone su ficha
       // El proveedor solo tiene sentido en lo que se compra fuera (no en la
       // mano de obra). El servidor lo vacía en el resto (listas.py).
@@ -1796,7 +1797,9 @@ function clientesQueEncajan(lista, texto) {
 // Lo que se busca en una fila: sus datos y además los nombres que enseña la
 // tabla (la obra, el cliente, el profesional), no los números que guarda.
 function textoBusqueda(m, f) {
-  var partes = Object.keys(f).map(function (k) { return f[k]; });
+  var partes = Object.keys(f).map(function (k) {
+    return k === "lineas" ? lineasDe(f).map(function (l) { return l.concepto; }).join(" ") : f[k];
+  });
   columnasDe(m).forEach(function (col) {
     if (col.tipo === "ref") partes.push(nombreDe(col.de, f[col.c]) || col.vacio || "");
     if (col.tipo === "clienteObra") partes.push(clienteDeObra(f[col.c]));
@@ -2027,13 +2030,19 @@ function campoHTML(campo, valor, esNuevo) {
   // El responsable por defecto y el profesional de quien ha entrado se ponen siempre que
   // estén vacíos, también al editar algo que no tenía a nadie. El resto de
   // valores por defecto, solo en lo nuevo.
-  var deSesion = campo.pordefecto === "responsable" || campo.pordefecto === "miProfesional";
+  var deSesion = campo.pordefecto === "responsable" || campo.pordefecto === "miProfesional" ||
+                 campo.pordefecto === "profesionalGasto";
   if ((esNuevo || deSesion) && v === "" && campo.pordefecto !== undefined) {
     v = campo.pordefecto === "hoy" ? new Date().toISOString().slice(0, 10)
       : campo.pordefecto === "responsable" ? respDefecto()
+      : campo.pordefecto === "profesionalGasto" ? ((YO && (YO.profesional_defecto || YO.profesional_id)) || "")
       : campo.pordefecto === "miProfesional" ? ((YO && YO.profesional_id) || "")
       : campo.pordefecto;
   }
+  if (campo.tipo === "lineasGasto")
+    return '<div class="campo" id="f-lineas"><div class="glin-filas"></div><div class="glin-pie">' +
+      '<button type="button" class="btn btn--fant btn--sm" id="f-linea-mas">' + svg(ico.mas) + "Añadir línea</button>" +
+      '<span id="f-lineas-total"></span></div></div>';
   if (campo.tipo === "oculto")
     return '<input type="hidden" id="c-' + campo.c + '" data-c="' + campo.c + '" value="' + esc(v) + '">';
   var h = '<div class="campo"' +
@@ -2502,6 +2511,76 @@ function montarConcepto(esNuevo) {
   $("#f-guardar").addEventListener("click", limpiar);   // antes que el que guarda
 }
 
+// Las líneas guardadas de un gasto, o [] si es de una sola.
+function lineasDe(g) {
+  var l = g && g.lineas;
+  try { return (typeof l === "string" ? JSON.parse(l) : l) || []; } catch (e) { return []; }
+}
+
+// Editor de las líneas de un gasto. Con una sola se ve como siempre (importe e
+// IVA); el detalle y el botón de quitar salen al haber más de una.
+function editorLineasGasto(g) {
+  var caja = $("#f-lineas"), filas = $(".glin-filas", caja);
+  function poner(l) {
+    var d = document.createElement("div");
+    d.className = "glin";
+    d.innerHTML =
+      '<label class="glin__det"><span>Detalle</span><input class="gl-det" maxlength="200" placeholder="Qué es"></label>' +
+      '<label><span>Total con IVA (€)</span><input class="gl-imp" type="number" step="0.01" inputmode="decimal"></label>' +
+      '<label><span>IVA</span><select class="gl-iva">' + opcionesIva(l.iva) + "</select></label>" +
+      '<button type="button" class="glin__quitar" title="Quitar la línea" aria-label="Quitar la línea">' + svg(ico.papelera) + "</button>";
+    $(".gl-det", d).value = l.concepto || "";
+    $(".gl-imp", d).value = l.importe === undefined ? "" : Math.round(conIva(l) * 100) / 100;
+    filas.appendChild(d);
+    return d;
+  }
+  function pintar() {
+    var todas = $$(".glin", filas), total = 0;
+    todas.forEach(function (d) { total += Number($(".gl-imp", d).value) || 0; });
+    caja.classList.toggle("glin--una", todas.length === 1 && !$(".gl-det", todas[0]).value.trim());
+    caja.classList.toggle("glin--sola", todas.length === 1);
+    $("#f-lineas-total").innerHTML = todas.length > 1 ? "Total: <b>" + eur(total) + "</b>" : "";
+  }
+  var puestas = lineasDe(g);
+  if (!puestas.length) puestas = [g && g.importe !== null && g.importe !== undefined
+    ? { importe: g.importe, iva: g.iva } : { iva: 21 }];
+  puestas.forEach(poner);
+  pintar();
+  // El de un parte de horas sale de sus horas: no se reparte en líneas.
+  if (g && g.tiempo_id) $("#f-linea-mas").hidden = true;
+  filas.addEventListener("input", function (e) { if (e.target.classList.contains("gl-imp")) pintar(); });
+  filas.addEventListener("click", function (e) {
+    var b = e.target.closest(".glin__quitar");
+    if (b) { b.closest(".glin").remove(); pintar(); }
+  });
+  $("#f-linea-mas").addEventListener("click", function () {
+    var todas = $$(".glin", filas), ultima = todas[todas.length - 1];
+    var nueva = poner({ iva: $(".gl-iva", ultima).value });
+    pintar();
+    $(".gl-det", todas.length === 1 && !$(".gl-det", ultima).value ? ultima : nueva).focus();
+  });
+  return {
+    // Rellena datos con lo escrito. Devuelve lo que falta, o null.
+    leer: function (datos) {
+      var falta = null, ls = $$(".glin", filas).map(function (d) {
+        return { det: $(".gl-det", d).value.trim(), imp: $(".gl-imp", d).value.trim(), iva: Number($(".gl-iva", d).value) };
+      });
+      // Una línea añadida y dejada en blanco no cuenta.
+      var llenas = ls.filter(function (l) { return l.det || l.imp !== ""; });
+      if (!llenas.length) return "Importe con IVA incluido (€)";
+      var out = llenas.map(function (l, i) {
+        if (l.imp === "") falta = falta || (llenas.length > 1 ? "Importe de la línea " + (i + 1) : "Importe con IVA incluido (€)");
+        // Con cuatro decimales: la base de 110 € al 10 % es 100, no 99,999999…
+        return { concepto: l.det, importe: Math.round(Number(l.imp) / (1 + l.iva / 100) * 10000) / 10000, iva: l.iva };
+      });
+      if (out.length === 1 && !out[0].concepto) {
+        datos.importe = out[0].importe; datos.iva = out[0].iva; datos.lineas = null;
+      } else datos.lineas = out;
+      return falta;
+    }
+  };
+}
+
 function abrirFormulario(clave, registro, inicial) {
   var m = MODULOS[clave], editando = !!registro;
   // Un miembro no edita lo que es «solo alta» (los gastos): propone cambios.
@@ -2785,6 +2864,7 @@ function abrirFormulario(clave, registro, inicial) {
       mando.addEventListener("change", repintar);
     });
 
+    var lineasG = $("#f-lineas") ? editorLineasGasto(registro) : null;
     if (clave === "costes" && !(registro && registro.tiempo_id)) montarConcepto(!editando);
     if (clave === "clientes") tipoDeCliente();
     var vigila = m.horario ? vigilarHorario({
@@ -3020,9 +3100,11 @@ function abrirFormulario(clave, registro, inicial) {
         // El importe lo calcula el servidor con los presupuestos marcados.
         if (marcas.ids().length) delete datos.importe_venta;
       }
+      var faltaLinea = lineasG && lineasG.leer(datos);
+      falta = falta || faltaLinea;
       if (falta) { var e = $("#f-err"); e.textContent = "Falta: " + falta; e.hidden = false; return; }
       if (vigila && vigila.frena()) return;
-      if (m.conIva && datos.importe !== undefined) {
+      if (m.conIva && !lineasG && datos.importe !== undefined) {
         // Con cuatro decimales: la base de 110 € al 10 % es 100, no 99,999999…
         datos.importe = Math.round(datos.importe / (1 + (Number(datos.iva) || 0) / 100) * 10000) / 10000;
       }
@@ -7065,13 +7147,20 @@ function datosCita(t) {
 }
 function esTareaGasto(t) { return t.tipo === "validar_gasto" || t.tipo === "editar_gasto"; }
 
+function textoLineas(g) {
+  return lineasDe(g).map(function (l, i) {
+    return (l.concepto || "Línea " + (i + 1)) + ": " + eur(conIva(l)) + " (IVA " + l.iva + " %)";
+  }).join(" · ");
+}
+
 // Cómo se lee un valor de un gasto en la tarea de aprobar su edición.
 function valorGasto(c, v, iva) {
   if (v === null || v === undefined || v === "") {
     return c === "obra_id" ? "Sin obra" : "—";
   }
   if (c === "importe") return eur(Number(v) * (1 + (Number(iva) || 0) / 100)) + " (IVA incl.)";
-  if (c === "iva") return v + " %";
+  if (c === "iva") return String(Math.round(v * 100) / 100).replace(".", ",") + " %";
+  if (c === "lineas") return textoLineas({ lineas: v });
   if (c === "fecha") return fecha(v);
   if (c === "obra_id") return nombreDe("obras", v);
   if (c === "profesional_id") return nombreDe("profesionales", v);
@@ -7091,6 +7180,7 @@ function abrirTareaGasto(t) {
       var pendiente = t.estado === "pendiente";
       var etiquetas = {};
       MODULOS.costes.campos.forEach(function (c) { etiquetas[c.c] = c.t; });
+      etiquetas.importe = "Total"; etiquetas.iva = "IVA"; etiquetas.lineas = "Líneas";
       var cuerpo = '<div class="aviso aviso--err" id="tg-err" hidden></div>';
       if (!g) {
         cuerpo += "<p style='color:var(--muted)'>Ese gasto ya no existe.</p>";
@@ -7102,6 +7192,7 @@ function abrirTareaGasto(t) {
           "<tr><th>Obra</th><td>" + esc(valorGasto("obra_id", g.obra_id)) + "</td></tr>" +
           "<tr><th>Fecha</th><td>" + esc(fecha(g.fecha)) + "</td></tr>" +
           "<tr><th>Total</th><td>" + esc(valorGasto("importe", g.importe, g.iva)) + "</td></tr>" +
+          (lineasDe(g).length ? "<tr><th>Líneas</th><td>" + esc(textoLineas(g)) + "</td></tr>" : "") +
           "<tr><th>Categoría</th><td>" + esc(g.categoria || "—") + "</td></tr>" +
           "<tr><th>Estado</th><td>" + esc(g.estado || "—") + "</td></tr>" +
           "</tbody></table></div>" +

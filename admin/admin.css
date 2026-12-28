@@ -502,6 +502,26 @@ td.acciones button.borrar:hover{color:var(--rojo)}
 }
 .totales .grande b{color:var(--amber)}
 
+/* Líneas de un gasto. Con una sola, solo importe e IVA, como un campo normal. */
+.glin-filas{display:grid;gap:10px}
+.glin{display:grid;grid-template-columns:minmax(0,1fr) 150px 92px 34px;gap:10px;align-items:end}
+.glin label{display:block;margin:0;min-width:0}
+.glin label span{display:block;margin-bottom:6px}
+.glin input,.glin select{color:var(--txt);font-weight:400}
+.glin:not(:first-child) label span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.glin__quitar{background:none;border:0;color:var(--muted-2);cursor:pointer;height:42px;border-radius:6px;display:grid;place-items:center}
+.glin__quitar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.glin__quitar:hover{background:var(--rojo-soft);color:var(--rojo)}
+.glin--una .glin{grid-template-columns:1fr 1fr}
+.glin--una .glin__det,.glin--sola .glin__quitar{display:none}
+.glin-pie{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px}
+.glin-pie b{font-variant-numeric:tabular-nums;color:var(--amber)}
+@media (max-width:640px){
+  .glin{grid-template-columns:minmax(0,1fr) 92px 34px}
+  .glin__det{grid-column:1/-1}
+  .glin-filas .glin:not(:first-child){border-top:1px solid var(--line);padding-top:10px}
+}
+
 /* Cabecera de la rejilla de líneas, para saber qué es cada columna */
 .lineas-cab{
   display:grid;grid-template-columns:minmax(180px,1fr) 72px 58px 92px 72px 92px 32px;

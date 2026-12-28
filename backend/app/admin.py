@@ -31,7 +31,7 @@ from .horarios import completar_ficha, tipo_probable
 from .documentos import recalcular_obra, total_obra_con_iva, totales
 from .nombres import destapar
 from .listas import (completar_cliente, completar_solicitud, completar_gasto, completar_obra, estado_con_clave,
-                     estado_pendiente)
+                     estado_pendiente, lineas_gasto)
 from .tiempos import (MANO_DE_OBRA, _duracion, comprobar_obra, completar_parte, gasto_de_parte,
                       gastos_del_profesional)
 from .notas import adjuntos_de
@@ -44,7 +44,7 @@ from .auth import (HASH_FALSO, comprobar_referencias, configurado, crear_sesion,
                    cerrar_sesion, es_admin, exigir, filtro_gastos, filtro_responsable, fijar_responsable,
                    exigir_admin, proveedores_suyos, sin_clientes, ve_clientes,
                    limpiar_intentos, obras_suyas, clientes_suyos, publico, puede,
-                   registrar_intento, responsable_por_defecto, sesion_actual,
+                   registrar_intento, profesional_por_defecto, responsable_por_defecto, sesion_actual,
                    usuario_por_email, verificar_password)
 
 router = APIRouter(prefix="/api/admin", tags=["panel"])
@@ -198,7 +198,7 @@ TABLAS = {
         modulo="obras", lectura=_LEE_OBRAS, responsable=True),
     "costes": Tabla("costes",
         ["obra_id", "profesional_id", "proveedor_id", "categoria", "concepto",
-         "importe", "iva", "fecha", "factura_ref", "estado", "notas",
+         "importe", "iva", "lineas", "fecha", "factura_ref", "estado", "notas",
          "motivo", "visita_id", "cliente_id", "cliente_final_id", "sociedad_id"],
         orden="fecha DESC, id DESC", obligatorios=("concepto",),
         validar=completar_gasto,
@@ -484,6 +484,8 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
         d["apuntado_por"] = u["id"]
         if not es_admin(u):
             d["usuario_id"] = responsable_por_defecto() or u["id"]
+        elif "profesional_id" not in datos:
+            d["profesional_id"] = profesional_por_defecto()
         # Lo que apunta un miembro entra a validar: el estado no lo elige él.
         # Y el gasto es suyo: el profesional es su ficha, no otro.
         if not es_admin(u):
@@ -819,6 +821,7 @@ def solicitar_edicion(id_: int, p: PeticionEdicion, u: dict = Depends(sesion_act
     destapar(u, d, existente)
     for c in _NO_PROPONIBLE:
         d.pop(c, None)
+    lineas_gasto(d, existente)
     # Solo lo que cambia de verdad (los importes, con redondeo: el panel
     # recalcula la base desde el total con IVA).
     def igual(a, b):
