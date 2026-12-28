@@ -698,16 +698,17 @@ td.acciones button.borrar:hover{color:var(--rojo)}
 .tipo-revision{ --t:#C084FC; --t-fondo:#30224A; --t-texto:#E7D6FE; }
 .tipo-otro{ --t:#9AA2B1; --t-fondo:#2A2E36; --t-texto:#D5D8DD; }
 
-/* Rejilla del mes: por semanas. --tope es el hueco del número del día y
-   --alto-carril la altura de cada barra de varios días. */
-.ag-mesgrid{ --tope:30px; --alto-carril:22px; border:1px solid var(--line);
+/* Rejilla del mes: por semanas. --tope es el hueco del número del día, --hora
+   lo que mide una hora (la escala la pone pintarMes) y --alto-carril la altura
+   de cada barra de varios días: una jornada de 8 h, el cuadrado entero. */
+.ag-mesgrid{ --tope:30px; --hora:var(--hora-mes, 18px); --alto-carril:calc(8 * var(--hora)); border:1px solid var(--line);
   border-radius:var(--r); overflow:hidden; background:var(--ink-2); }
 .ag-cab, .ag-semana{ display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); }
 .ag-cab div{ padding:8px 10px; font-size:.72rem; font-weight:700; letter-spacing:.05em;
   text-transform:uppercase; color:var(--muted-2); border-bottom:1px solid var(--line); }
 .ag-semana{ position:relative; }
-.ag-dia{ position:relative; min-width:0; cursor:pointer; display:flex; flex-direction:column; gap:3px;
-  min-height:calc(106px + var(--carriles, 0) * var(--alto-carril));
+.ag-dia{ position:relative; min-width:0; cursor:pointer; display:flex; flex-direction:column; gap:2px;
+  min-height:calc(var(--tope) + max(1, var(--carriles, 0)) * var(--alto-carril) + 6px);
   padding:calc(var(--tope) + var(--carriles, 0) * var(--alto-carril)) 6px 6px;
   border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
 .ag-semana > .ag-dia:nth-child(7){ border-right:0; }
@@ -735,11 +736,17 @@ td.acciones button.borrar:hover{color:var(--rojo)}
   background:none; border:0; border-radius:6px; padding:8px 10px; cursor:pointer; }
 .ag-menu button:hover, .ag-menu button:focus-visible{ background:var(--ink-4); outline:none; }
 
-/* Cita de un día: ficha dentro de la celda */
-.ag-cita{ display:block; width:100%; text-align:left; cursor:pointer; font:inherit; font-size:.74rem;
-  line-height:1.3; color:var(--t-texto); background:var(--t-fondo); border:0;
-  border-left:3px solid var(--t); border-radius:5px; padding:3px 6px;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* Cita de un día: ficha dentro de la celda, con --h horas de alto. Por debajo
+   de una línea de texto no se leería: ese es el mínimo. */
+.ag-cita{ display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start;
+  flex:none; width:100%; height:max(17px, calc(var(--h, 1) * var(--hora) - 2px));
+  text-align:left; cursor:pointer; font:inherit; font-size:.74rem;
+  line-height:15px; color:var(--t-texto); background:var(--t-fondo); border:0;
+  border-left:3px solid var(--t); border-radius:5px; padding:1px 6px; overflow:hidden; }
+.ag-tit{ flex:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ag-cita--alta .ag-tit{ white-space:normal; overflow-wrap:anywhere; display:-webkit-box;
+  -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.ag-dura{ flex:none; font-size:.7rem; opacity:.75; }
 .ag-cita b, .ag-barra-cita b{ font-weight:700; }
 
 /* Cita de varios días: una barra por semana, encima de la fila. Ocupa desde
@@ -747,11 +754,11 @@ td.acciones button.borrar:hover{color:var(--rojo)}
 .ag-barra-cita{ position:absolute; z-index:1; cursor:pointer; border:0; font:inherit;
   font-size:.74rem; text-align:left;
   top:calc(var(--tope) + var(--carril) * var(--alto-carril));
-  height:calc(var(--alto-carril) - 3px); line-height:calc(var(--alto-carril) - 3px);
+  height:calc(var(--alto-carril) - 3px); line-height:15px;
   left:calc(var(--col) * 100% / 7 + var(--mi));
   width:calc(var(--span) * 100% / 7 - var(--mi) - var(--md));
-  display:block; padding:0 7px; overflow:hidden; white-space:nowrap;
-  text-overflow:ellipsis; color:var(--t-texto); background:var(--t-fondo);
+  display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start;
+  padding:3px 7px; overflow:hidden; color:var(--t-texto); background:var(--t-fondo);
   border-left:3px solid var(--t); border-radius:5px; }
 /* Viene de la semana anterior o sigue en la siguiente: sin esquina en ese
    lado, para que se lea que continúa. */
@@ -780,6 +787,7 @@ td.acciones button.borrar:hover{color:var(--rojo)}
 .ag-item:hover{ border-color:var(--line-2); border-left-color:var(--t, var(--line-2)); }
 .ag-item--cancelada{ opacity:.6; }
 .ag-hora{ min-width:96px; font-weight:700; font-size:.88rem; color:var(--amber); }
+.ag-hora small{ display:block; font-weight:400; color:var(--muted); }
 .ag-hora--varios{ min-width:150px; font-size:.82rem; }
 .ag-txt{ flex:1; min-width:0; }
 .ag-txt b{ display:block; }
@@ -794,11 +802,11 @@ td.acciones button.borrar:hover{color:var(--rojo)}
 
 @media (max-width:760px){
   /* En el móvil el mes solo marca que hay citas; el detalle, en la lista. */
-  .ag-mesgrid{ --tope:26px; --alto-carril:9px; }
-  .ag-dia{ min-height:calc(56px + var(--carriles, 0) * var(--alto-carril));
-    padding-left:4px; padding-right:4px; }
-  .ag-cita{ font-size:0; height:6px; padding:0; border-left:0; border-radius:3px; background:var(--t); }
-  .ag-barra-cita{ font-size:0; padding:0; border-left:0; background:var(--t); }
+  .ag-mesgrid{ --tope:26px; --hora:5px; }
+  .ag-dia{ padding-left:4px; padding-right:4px; }
+  .ag-cita .ag-tit, .ag-cita .ag-dura, .ag-barra-cita .ag-tit, .ag-barra-cita .ag-dura{ display:none; }
+  .ag-cita{ height:max(4px, calc(var(--h, 1) * var(--hora) - 1px)); padding:0; border-left:0; border-radius:3px; background:var(--t); }
+  .ag-barra-cita{ padding:0; border-left:0; background:var(--t); }
   .ag-hora{ min-width:74px; }
 }
 

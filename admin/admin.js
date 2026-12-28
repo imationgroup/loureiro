@@ -1310,8 +1310,8 @@ MODULOS.facturas.menu = "Factura";
     soloAdmin: true, pordefecto: "responsable",
     ayuda: k === "costes" ? "Lo ven esa persona, quien lo apuntó y el administrador."
                           : "Solo lo ven esa persona y el administrador." });
-  // En Gastos no sale en la tabla (pedido el 2026-12-27): es casi siempre el mismo.
-  if (MODULOS[k].columnas && k !== "costes") {
+  // En Gastos y Solicitudes no sale en la tabla (pedido el 27 y 28-12-2026): es casi siempre el mismo.
+  if (MODULOS[k].columnas && k !== "costes" && k !== "solicitudes") {
     MODULOS[k].columnas.push({ c: "usuario_id", t: "Responsable", tipo: "ref", de: "equipo", soloAdmin: true });
   }
 });
@@ -3909,7 +3909,6 @@ function verObras() {
         return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" + tagSociedad(o.sociedad_id) +
              "</td>" + (veClientes() ? "<td>" + (o.cliente && o.cliente_id && puedeVer("clientes")
                ? enlaceFicha("ficha_cliente", o.cliente_id, esc(o.cliente)) : esc(o.cliente) || "—") + "</td>" : "") +
-             (esAdmin() ? "<td>" + (esc(nombreDe("equipo", o.usuario_id)) || "—") + "</td>" : "") +
              '<td><span class="tag ' + claseEstadoObra(o.estado, res[5]) + '">' + esc(o.estado) + "</span></td>" +
              '<td><button class="btn btn--sm ' + (o.n_profesionales ? "btn--fant" : "btn--amber") +
              '" data-equipo="' + o.id + '" title="Asignar profesionales a esta obra">' +
@@ -3982,7 +3981,7 @@ function verObras() {
           return;
         }
         caja.innerHTML = "<table><thead><tr>" +
-          "<th>Obra</th>" + (veClientes() ? "<th>Cliente</th>" : "") + (esAdmin() ? "<th>Responsable</th>" : "") +
+          "<th>Obra</th>" + (veClientes() ? "<th>Cliente</th>" : "") +
           "<th>Estado</th><th>Profesionales</th>" + (conNotas ? "<th>Notas</th>" : "") +
           (conHoras ? '<th class="num">Horas</th>' : "") +
           (veImporteObra() ? '<th class="num">Presupuestado</th>' : "") + '<th class="num">Gastos ' + etiquetaIva() + "</th>" +
@@ -6807,8 +6806,10 @@ function verDocumentos(clave) {
           $("#docs-tabla").innerHTML = '<div class="vacia">Nada con estos filtros.</div>';
           return;
         }
+        // En Presupuestos y Facturas no hace falta (pedido el 2026-12-28); en proformas, sí.
+        var conResp = esAdmin() && tipo === "proformas";
         var h = "<table><thead><tr>" +
-          "<th>Número</th><th>Cliente</th><th>Obra</th>" + (esAdmin() ? "<th>Responsable</th>" : "") +
+          "<th>Número</th><th>Cliente</th><th>Obra</th>" + (conResp ? "<th>Responsable</th>" : "") +
           "<th>Fecha</th><th>Estado</th>" +
           '<th class="num">Base</th><th class="num">IVA</th><th class="num">Total</th>' +
           '<th class="num">Acciones</th></tr></thead><tbody>';
@@ -6823,7 +6824,7 @@ function verDocumentos(clave) {
                  (d.cliente_final_id && puedeVer("clientes")
                    ? enlaceFicha("ficha_cliente", d.cliente_final_id, esc(d.cliente_final)) : esc(d.cliente_final)) + "</div>" : "") +
                "</td><td>" + (esc(d.obra) || "—") + "</td>" +
-               (esAdmin() ? "<td>" + (esc(nombreDe("equipo", d.usuario_id)) || "—") + "</td>" : "") +
+               (conResp ? "<td>" + (esc(nombreDe("equipo", d.usuario_id)) || "—") + "</td>" : "") +
                "<td>" + esc(fecha(d.fecha)) + "</td>" +
                '<td><span class="tag ' + clase + '">' + esc(d.estado) + "</span></td>" +
                '<td class="num">' + eur(d.base) + '</td>' +
@@ -9644,26 +9645,47 @@ function etiquetaCita(c) {
   return (c.estado_clave === "hecha" ? "✓ " : "") + "<b>" + esc(horaDe(c.inicio)) + "</b> " + esc(c.titulo);
 }
 
-/* Cita de un solo día: una ficha dentro de la celda. */
+/* Lo que dura una cita (pedido el 2026-12-28): en el mes, el alto de cada una
+   es su duración, para ver de un vistazo cuál ocupa más. Una jornada entera
+   (AG_JORNADA horas) llena el cuadrado del día; lo que pase de ahí, también. */
+var AG_JORNADA = 8;
+function horasCita(c) {
+  var ini = leerLocal(c.inicio), fin = leerLocal(c.fin_efectivo) || ini;
+  return Math.max(0, (fin - ini) / 3600000);
+}
+function horasEnCelda(c) { return Math.min(AG_JORNADA, horasCita(c)); }
+function duraCita(c) {
+  var dias = diasDeCita(c).length;
+  return dias > 1 ? dias + " días" : duracion(horasCita(c) * 3600).replace(" h 00 min", " h");
+}
+function contenidoCita(c) {
+  return '<span class="ag-tit">' + etiquetaCita(c) + '</span><small class="ag-dura">' + esc(duraCita(c)) + "</small>";
+}
+
+/* Cita de un solo día: una ficha dentro de la celda, tan alta como dura. */
 function chipCita(c) {
-  return '<button type="button" class="ag-cita ' + clasesCita(c) + '" data-cita="' + c.id +
-    '" title="' + esc(textoCita(c, false)) + '">' + etiquetaCita(c) + "</button>";
+  var n = horasEnCelda(c);
+  return '<button type="button" class="ag-cita ' + clasesCita(c) + (n >= 3 ? " ag-cita--alta" : "") +
+    '" style="--h:' + Math.round(n * 100) / 100 + '" data-cita="' + c.id +
+    '" title="' + esc(textoCita(c, false)) + '">' + contenidoCita(c) + "</button>";
 }
 
 /* El mes se pinta por semanas. Las citas de varios días NO van dentro de las
    celdas: son una barra por semana, pintada encima de la fila y con fondo
    opaco, así que se ve como una línea seguida sin que la corten los bordes de
-   los días. Cada barra ocupa un carril (una altura) y las celdas dejan ese
-   hueco arriba para que las fichas de un solo día queden debajo. */
+   los días. Cada barra ocupa un carril (una jornada de alto, porque llena sus
+   días) y las celdas dejan ese hueco arriba para que las fichas de un solo día
+   queden debajo. */
 function pintarMes(desde, hasta, primero, citas) {
-  var hoy = isoDia(new Date()), inicioRejilla = isoDia(desde);
+  var hoy = isoDia(new Date());
   var barras = [], porDia = {};
   citas.forEach(function (c) {
     var dias = diasDeCita(c);
     if (dias.length > 1) barras.push({ c: c, dias: dias });
     else (porDia[dias[0]] = porDia[dias[0]] || []).push(c);
   });
-  var h = '<div class="ag-mesgrid"><div class="ag-cab">' +
+  var h = "", tope = AG_JORNADA;   // horas que apila la semana más cargada
+  var cab = '<div class="ag-cab">' +
     AG_DIAS.map(function (d) { return "<div>" + d + "</div>"; }).join("") + '</div><div class="ag-dias">';
   var d = new Date(desde);
   while (d <= hasta) {
@@ -9680,10 +9702,7 @@ function pintarMes(desde, hasta, primero, citas) {
       var empieza = b.dias[0] === semana[a];
       trozos.push({
         c: b.c, a: a, z: z, empieza: empieza,
-        acaba: b.dias[b.dias.length - 1] === semana[z],
-        // El título va una sola vez: el día que empieza o, si empezó antes de
-        // lo que se ve, en el primer día visible para que no quede sin nombre.
-        titulo: empieza || (semana[a] === inicioRejilla && b.dias[0] < inicioRejilla)
+        acaba: b.dias[b.dias.length - 1] === semana[z]
       });
     });
     // Carriles: cada barra en la primera altura libre; antes las que empiezan
@@ -9696,6 +9715,10 @@ function pintarMes(desde, hasta, primero, citas) {
       carriles[n] = s.z;
       s.carril = n;
     });
+
+    tope = Math.max(tope, carriles.length * AG_JORNADA + Math.max.apply(null, semana.map(function (k) {
+      return (porDia[k] || []).reduce(function (a, c) { return a + horasEnCelda(c); }, 0);
+    })));
 
     h += '<div class="ag-semana" style="--carriles:' + carriles.length + '">';
     semana.forEach(function (k) {
@@ -9716,11 +9739,16 @@ function pintarMes(desde, hasta, primero, citas) {
         '" style="--col:' + s.a + ";--span:" + (s.z - s.a + 1) + ";--carril:" + s.carril +
         ";--mi:" + (s.empieza ? "3px" : "0px") + ";--md:" + (s.acaba ? "3px" : "0px") + '"' +
         ' data-cita="' + s.c.id + '" title="' + esc(textoCita(s.c, true)) + '">' +
-        (s.titulo ? etiquetaCita(s.c) : "") + "</button>";
+        // En las semanas en que sigue, solo el nombre: el bloque es grande y
+        // vacío no se sabría de qué es.
+        (s.empieza ? contenidoCita(s.c) : '<span class="ag-tit">' + esc(s.c.titulo) + "</span>") + "</button>";
     });
     h += "</div>";
   }
-  return h + "</div></div>";
+  // La escala es la misma en todo el mes, para poder comparar. Si alguna semana
+  // va muy cargada, la hora encoge para que el mes no se haga eterno.
+  var hora = Math.max(9, Math.min(18, Math.floor(300 / tope)));
+  return '<div class="ag-mesgrid" style="--hora-mes:' + hora + 'px">' + cab + h + "</div></div>";
 }
 
 function leyendaTipos() {
@@ -9764,7 +9792,8 @@ function pintarLista(primero, citas) {
               : c.estado_clave === "pendiente" ? " tag--amber" : "";
     h += '<button type="button" class="ag-item ' + claseTipo(c.tipo) + ' ag-item--' + esc(c.estado_clave || "otro") +
       '" data-cita="' + c.id + '">' +
-      '<span class="ag-hora' + (varios ? " ag-hora--varios" : "") + '">' + esc(horas) + "</span>" +
+      '<span class="ag-hora' + (varios ? " ag-hora--varios" : "") + '">' + esc(horas) +
+      "<small>" + esc(duraCita(c)) + "</small></span>" +
       '<span class="ag-txt"><b>' + esc(c.titulo) + "</b>" +
       (detalle ? "<small>" + esc(detalle) + "</small>" : "") +
       (c.solapa ? '<small class="ag-solapa">' + ((c.profesionales || []).length > 1

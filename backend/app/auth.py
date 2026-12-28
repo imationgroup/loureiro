@@ -339,29 +339,48 @@ def responsable_por_defecto() -> int | None:
 
 
 def clientes_al_responsable():
-    """Una vez (pedido el 2026-12-24): todos los clientes pasan al responsable
-    por defecto. En `ajustes` queda quién llevaba cada uno ({cliente: usuario},
-    con null si nadie), por si hay que deshacerlo. Si el responsable aún no
-    está en Equipo no se hace nada y se vuelve a mirar en el próximo arranque."""
-    marca = "migracion_clientes_responsable_2026_12_24"
+    """Pedido el 2026-12-24."""
+    _todo_al_responsable("clientes", "migracion_clientes_responsable_2026_12_24")
+
+
+def solicitudes_al_responsable():
+    """Pedido el 2026-12-28."""
+    _todo_al_responsable("solicitudes", "migracion_solicitudes_responsable_2026_12_28")
+
+
+def obras_al_responsable():
+    """Pedido el 2026-12-28."""
+    _todo_al_responsable("obras", "migracion_obras_responsable_2026_12_28")
+
+
+def facturas_al_responsable():
+    """Pedido el 2026-12-28."""
+    _todo_al_responsable("facturas", "migracion_facturas_responsable_2026_12_28")
+
+
+def _todo_al_responsable(tabla: str, marca: str):
+    """Una vez: todas las filas de `tabla` pasan al responsable por defecto. En
+    `ajustes` queda quién llevaba cada una ({id: usuario}, con null si nadie),
+    por si hay que deshacerlo. Si el responsable aún no está en Equipo no se
+    hace nada y se vuelve a mirar en el próximo arranque."""
     if db.fila("SELECT 1 FROM ajustes WHERE clave = ?", (marca,)):
         return
     id_ = responsable_por_defecto()
     if not id_:
-        log.warning("clientes sin pasar al responsable por defecto: no está en Equipo")
+        log.warning("%s sin pasar al responsable por defecto: no está en Equipo", tabla)
         return
     with db.tx() as con:
         antes = {r["id"]: r["usuario_id"] for r in con.execute(
-            "SELECT id, usuario_id FROM clientes WHERE usuario_id IS NOT ?", (id_,))}
-        con.execute("UPDATE clientes SET usuario_id = ? WHERE usuario_id IS NOT ?", (id_, id_))
+            f"SELECT id, usuario_id FROM {tabla} WHERE usuario_id IS NOT ?", (id_,))}
+        con.execute(f"UPDATE {tabla} SET usuario_id = ? WHERE usuario_id IS NOT ?", (id_, id_))
         con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?)", (marca, json.dumps(antes)))
-    log.info("%d clientes pasados al responsable por defecto", len(antes))
+    log.info("%d %s al responsable por defecto", len(antes), tabla)
 
 
 def gastos_al_responsable():
     """Una vez (pedido el 2026-12-26): todos los gastos pasan al responsable por
     defecto. Quien los llevaba queda en `apuntado_por`, para que los siga
-    viendo, y en `ajustes`, como en clientes_al_responsable."""
+    viendo, y en `ajustes`, como en _todo_al_responsable."""
     marca = "migracion_gastos_responsable_2026_12_26"
     if db.fila("SELECT 1 FROM ajustes WHERE clave = ?", (marca,)):
         return
