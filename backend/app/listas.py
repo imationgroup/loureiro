@@ -17,6 +17,9 @@ Algunas listas llevan una marca por elemento:
 - estados de obra: si la obra cuenta como activa (el contador del panel).
 """
 
+import json
+import math
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -146,9 +149,55 @@ def _motivo_gasto(d: dict, existente: dict | None):
         d["cliente_final_id"] = None
 
 
+def lineas_gasto(d: dict, existente: dict | None = None):
+    """Las líneas de un gasto (pedido el 2026-12-28), si vienen en `d`.
+
+    Se guardan en JSON y el importe y el IVA del gasto pasan a ser los de la
+    suma: así obras, contabilidad y pagos no tienen que saber de líneas. Con
+    varios tipos de IVA, el del gasto es el que da el total exacto (un 17,35 %).
+    Quien cambia el importe sin mandar líneas las deja sin efecto."""
+    if (existente or {}).get("tiempo_id"):
+        d.pop("lineas", None)       # lo rehace su parte de horas
+        return
+    if "lineas" not in d:
+        if (existente or {}).get("lineas") and ("importe" in d or "iva" in d):
+            d["lineas"] = None
+        return
+    crudas = d["lineas"]
+    try:
+        if isinstance(crudas, str):
+            crudas = json.loads(crudas or "[]")
+        lineas = []
+        for l in crudas or []:
+            importe, iva = round(float(l["importe"]), 4), float(l.get("iva", 21))
+            if not math.isfinite(importe) or not 0 <= iva <= 100:
+                raise ValueError
+            lineas.append({"concepto": str(l.get("concepto") or "").strip()[:200],
+                           "importe": importe, "iva": int(iva) if iva == int(iva) else iva})
+    except (TypeError, ValueError, KeyError, AttributeError):
+        raise HTTPException(422, "Alguna línea del gasto no tiene bien el importe o el IVA.")
+    if len(lineas) > 100:
+        raise HTTPException(422, "Demasiadas líneas en un gasto (máximo 100).")
+    if not lineas:
+        d["lineas"] = None
+        return
+    base = round(sum(l["importe"] for l in lineas), 4)
+    total = round(sum(round(l["importe"] * (1 + l["iva"] / 100) + 1e-9, 2) for l in lineas), 2)
+    tipos = {l["iva"] for l in lineas}
+    if len(tipos) == 1:
+        iva = tipos.pop()
+    elif abs(base) < 0.005:
+        raise HTTPException(422, "Las líneas suman cero con distinto IVA: apúntalas en gastos separados.")
+    else:
+        iva = (total / base - 1) * 100
+    d["lineas"] = json.dumps(lineas, ensure_ascii=False)
+    d["importe"], d["iva"] = base, iva
+
+
 def completar_gasto(d: dict, existente: dict | None):
     """Comprueba categoría y estado de un gasto y deja `pagado` a juego."""
     _motivo_gasto(d, existente)
+    lineas_gasto(d, existente)
     if existente is None:
         d["estado"] = d.get("estado") or estado_pendiente()
         d["categoria"] = d.get("categoria") or _primero("gasto_categorias")

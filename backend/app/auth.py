@@ -338,6 +338,20 @@ def responsable_por_defecto() -> int | None:
     return next((por_nombre[n] for n in RESPONSABLE_POR_DEFECTO if n in por_nombre), None)
 
 
+def profesional_por_defecto() -> int | None:
+    """La ficha de profesional del responsable por defecto: la de su cuenta o,
+    si no la tiene puesta, la que lleva su nombre. Es el profesional de los
+    gastos que apunta el administrador (pedido el 2026-12-28)."""
+    id_ = responsable_por_defecto()
+    suya = db.escalar("SELECT profesional_id FROM usuarios WHERE id = ?", (id_,), None) if id_ else None
+    if suya:
+        return suya
+    por_nombre = {}
+    for r in db.filas("SELECT id, nombre FROM profesionales WHERE activo = 1 ORDER BY id"):
+        por_nombre.setdefault(_nombre_llano(r["nombre"]), r["id"])
+    return next((por_nombre[n] for n in RESPONSABLE_POR_DEFECTO if n in por_nombre), None)
+
+
 def clientes_al_responsable():
     """Pedido el 2026-12-24."""
     _todo_al_responsable("clientes", "migracion_clientes_responsable_2026_12_24")
@@ -464,6 +478,8 @@ def publico(u: dict) -> dict:
         "suplantado_por": u.get("suplantado_por"),
         # En quién empieza el desplegable de responsable, que solo ve el admin.
         "responsable_defecto": (responsable_por_defecto() or u["id"]) if es_admin(u) else None,
+        # Y el de profesional de un gasto, que también solo ve el admin.
+        "profesional_defecto": profesional_por_defecto() if es_admin(u) else None,
     }
 
 

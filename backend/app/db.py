@@ -1075,6 +1075,9 @@ MIGRACIONES += [(t, "usuario_id", "INTEGER") for t in TABLAS_CON_RESPONSABLE]
 # Los gastos los lleva todos el responsable por defecto: aquí queda quién apuntó
 # cada uno, que lo sigue viendo (ver auth.filtro_gastos).
 MIGRACIONES += [("costes", "apuntado_por", "INTEGER")]
+# Las líneas de un gasto con varias (JSON: concepto, importe sin IVA e iva).
+# importe e iva del gasto son su suma: ver listas.lineas_gasto.
+MIGRACIONES += [("costes", "lineas", "TEXT")]
 
 # De qué sociedad es cada cosa (ver sociedades.py). Lo que ya había es de la 1.
 TABLAS_CON_SOCIEDAD = ("clientes", "obras", "presupuestos", "facturas", "proformas", "costes", "ingresos")
