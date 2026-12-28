@@ -2517,8 +2517,8 @@ function lineasDe(g) {
   try { return (typeof l === "string" ? JSON.parse(l) : l) || []; } catch (e) { return []; }
 }
 
-// Editor de las líneas de un gasto. Con una sola se ve como siempre (importe e
-// IVA); el detalle y el botón de quitar salen al haber más de una.
+// Editor de las líneas de un gasto. El detalle se ve siempre (pedido el
+// 2026-12-28), salvo en el de un parte de horas; el botón de quitar, con más de una.
 function editorLineasGasto(g) {
   var caja = $("#f-lineas"), filas = $(".glin-filas", caja);
   function poner(l) {
@@ -2537,7 +2537,7 @@ function editorLineasGasto(g) {
   function pintar() {
     var todas = $$(".glin", filas), total = 0;
     todas.forEach(function (d) { total += Number($(".gl-imp", d).value) || 0; });
-    caja.classList.toggle("glin--una", todas.length === 1 && !$(".gl-det", todas[0]).value.trim());
+    caja.classList.toggle("glin--una", !!(g && g.tiempo_id));
     caja.classList.toggle("glin--sola", todas.length === 1);
     $("#f-lineas-total").innerHTML = todas.length > 1 ? "Total: <b>" + eur(total) + "</b>" : "";
   }
@@ -2557,7 +2557,7 @@ function editorLineasGasto(g) {
     var todas = $$(".glin", filas), ultima = todas[todas.length - 1];
     var nueva = poner({ iva: $(".gl-iva", ultima).value });
     pintar();
-    $(".gl-det", todas.length === 1 && !$(".gl-det", ultima).value ? ultima : nueva).focus();
+    $(".gl-det", nueva).focus();
   });
   return {
     // Rellena datos con lo escrito. Devuelve lo que falta, o null.
