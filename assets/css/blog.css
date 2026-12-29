@@ -74,6 +74,11 @@
   .cats a svg{ width:26px; height:26px; padding:5px; }
 }
 
+/* Subcategorías: la segunda fila, más pequeña y sin icono. */
+.cats:has(+ .cats--sub){ margin-bottom:14px; }
+.cats--sub a{ font-size:.86rem; padding:7px 16px; }
+@media (max-width:560px){ .cats--sub a{ font-size:.82rem; padding:7px 14px; } }
+
 .vacio{
   color:var(--muted); background:var(--sand);
   border:1px dashed var(--line); border-radius:var(--r-lg);

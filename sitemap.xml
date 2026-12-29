@@ -8,7 +8,7 @@
   </url>
   <url>
     <loc>https://loureirosoluciones.es/blog/</loc>
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -50,7 +50,7 @@
   </url>
   <url>
     <loc>https://loureirosoluciones.es/blog/albanileria/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -242,7 +242,7 @@
   </url>
   <url>
     <loc>https://loureirosoluciones.es/servicios/albanileria-ourense/</loc>
-    <lastmod>2026-12-12</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
@@ -275,5 +275,17 @@
     <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://loureirosoluciones.es/blog/albanileria/tratamiento-de-humedades/</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://loureirosoluciones.es/blog/albanileria/tratamiento-de-humedades/humedad-condensacion-moho-paredes-galicia.html</loc>
+    <lastmod>2026-12-29</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.6</priority>
   </url>
 </urlset>

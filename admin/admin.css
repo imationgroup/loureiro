@@ -1304,3 +1304,19 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .soc dd{ margin:0; }
 .soc__h{ margin:22px 0 10px; }
 #so-form .check{ margin-top:10px; }
+
+/* Blog: visitas por artículo */
+.blog-dos{ display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:16px; margin-top:16px; }
+@media (max-width:900px){ .blog-dos{ grid-template-columns:minmax(0,1fr); } }
+.blog-graf{ display:flex; align-items:flex-end; gap:8px; margin-top:14px; }
+.blog-graf--dias{ gap:2px; }
+.blog-graf__col{ flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; }
+.blog-graf__col b{ font-size:.74rem; height:1.5em; font-weight:600; white-space:nowrap; }
+.blog-graf__col i{ width:100%; max-width:34px; border-radius:4px 4px 0 0; background:var(--amber); }
+.blog-graf__col:hover i{ filter:brightness(1.15); }
+.blog-graf__col small{ width:100%; height:1.9em; padding-top:5px; border-top:1px solid var(--line-2); font-size:.7rem; color:var(--muted); text-align:center; }
+.blog-ori{ display:grid; grid-template-columns:1fr auto; gap:2px 12px; margin-top:12px; font-size:.88rem; }
+.blog-ori b{ font-weight:600; white-space:nowrap; }
+.blog-ori i{ grid-column:1/-1; height:5px; border-radius:3px; background:var(--amber); }
+.blog-tit{ background:none; border:0; padding:0; font:inherit; font-weight:600; color:var(--txt); text-align:left; cursor:pointer; }
+.blog-tit:hover{ color:var(--amber); text-decoration:underline; }
