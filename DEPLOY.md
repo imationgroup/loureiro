@@ -320,3 +320,18 @@ git log --oneline -10
 git reset --hard <COMMIT_HASH>
 docker compose up -d --build   # solo si afecta al backend
 ```
+
+## Subcategorías y visitas del blog
+
+Una subcategoría es una carpeta dentro de la categoría. Se crea con:
+
+    python scripts/nueva-subcategoria.py albanileria tratamiento-de-humedades "Tratamiento de humedades" "Descripción corta."
+
+El guion hace la página y los menús. Los posts van dentro de su carpeta y su
+tarjeta en la subcategoría, la categoría y `/blog/`. Después, como siempre,
+`scripts/generar-sitemap.py`.
+
+Las visitas que enseña Panel → Blog las manda `assets/js/medicion.js` a
+`POST /api/blog/visita` y las guarda `backend/app/blog.py` como totales por
+día, sin cookies ni IP. Si cambia lo que se cuenta, hay que cambiar también el
+apartado 8 de `/privacidad.html`.

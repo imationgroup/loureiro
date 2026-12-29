@@ -781,6 +781,17 @@ CREATE TABLE IF NOT EXISTS estatutos (
   actualizado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL
 );
 
+-- Visitas del blog, solo totales por día: sin nada que identifique a nadie
+-- (blog.py).
+CREATE TABLE IF NOT EXISTS blog_visitas (
+  dia     TEXT NOT NULL,
+  ruta    TEXT NOT NULL,
+  evento  TEXT NOT NULL,
+  origen  TEXT NOT NULL,
+  total   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (dia, ruta, evento, origen)
+);
+
 -- Enlaces de un solo uso para crear la contraseña (invitación) o cambiarla
 -- (recuperación). Se guarda la huella SHA-256 del enlace, no el enlace: quien
 -- lea la base de datos no puede usarlos.

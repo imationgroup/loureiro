@@ -1238,6 +1238,7 @@ var MODULOS = {
   contabilidad: { titulo: "Contabilidad", sub: "Resultado, IVA y pendientes", icono: ico.libro, especial: "contabilidad" }
 };
 
+MODULOS.blog = { titulo: "Blog", sub: "Cuánto se lee cada artículo y cuántos contactos trae", icono: ico.nota, especial: "blog" };
 MODULOS.equipo = { titulo: "Equipo", sub: "Quién entra al panel y a qué", icono: ico.equipo, especial: "equipo" };
 MODULOS.equipo_accesos = { titulo: "Accesos al panel", menu: "Accesos",
   sub: "Quién ha iniciado sesión y cuándo", icono: ico.llave, especial: "accesos", permiso: "admin" };
@@ -1327,7 +1328,7 @@ var ORDEN_MENU = [
   { sep: "Economía", items: [{ k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
                              { k: "costes", hijos: ["gastos_categorias", "gastos_estados"] }, "contabilidad"] },
   { sep: "Recursos", items: ["proveedores"] },
-  { sep: "Empresa", items: ["documentacion", { k: "equipo", hijos: ["equipo_accesos", "equipo_comunicaciones"] }, { k: "configuracion", hijos: ["obras_estados"] }] }
+  { sep: "Empresa", items: ["blog", "documentacion", { k: "equipo", hijos: ["equipo_accesos", "equipo_comunicaciones"] }, { k: "configuracion", hijos: ["obras_estados"] }] }
 ];
 
 /* ── Caché de referencias (para los desplegables) ─────────────────────── */
@@ -1510,6 +1511,7 @@ function ir(k) {
   if (m.especial === "dashboard") return verDashboard();
   if (m.especial === "equipo") return verMiembros();
   if (m.especial === "accesos") return verAccesos();
+  if (m.especial === "blog") return verBlog();
   if (m.especial === "comunicaciones") return verComunicaciones();
   if (m.especial === "configuracion") return verConfiguracion();
   if (m.especial === "estatutos") return verEstatutos();
@@ -10603,7 +10605,7 @@ function formSeccion(s) {
 // Módulos que se pueden dar a un miembro, en el orden del menú.
 var MODULOS_EQUIPO = ["agenda", "solicitudes", "visitas", "obras", "tiempos", "notas", "clientes",
   "profesionales", "presupuestos", "facturas", "certificados",
-  "contabilidad", "proveedores"];
+  "contabilidad", "proveedores", "blog"];
 
 /* ── Configuración ────────────────────────────────────────────────────── */
 // Cómo funciona el panel para toda la empresa. Solo el administrador.
@@ -10706,6 +10708,160 @@ function editarSociedad(s) {
     api("/api/admin/sociedades" + (nueva ? "" : "/" + s.id), { metodo: nueva ? "POST" : "PUT", datos: d })
       .then(hecho(nueva ? "Sociedad creada" : "Guardado")).catch(function (e) { btn.disabled = false; fallo(e); });
   });
+}
+
+/* ── Blog: visitas e impacto de cada post ─────────────────────────────── */
+// Las cifras las lleva backend/app/blog.py; la lista de posts sale del feed
+// de la web, que se rehace en cada despliegue. Así un post nuevo aparece solo,
+// aunque todavía no lo haya leído nadie.
+var BLOG_CONTACTOS = [["telefono", "Teléfono"], ["whatsapp", "WhatsApp"], ["presupuesto", "Formulario"]];
+var BLOG_ORIGENES = { google: "Google", buscadores: "Otros buscadores", ia: "Asistentes de IA (ChatGPT…)",
+  redes: "Redes sociales y WhatsApp", directo: "Directo o sin datos", web: "Otra página de vuestra web", otras: "Otras webs" };
+
+function postsDelBlog() {
+  return fetch("/feed.xml", { cache: "no-cache" }).then(function (r) {
+    if (!r.ok) throw new Error("No se ha podido leer la lista de artículos.");
+    return r.text();
+  }).then(function (t) {
+    var x = new DOMParser().parseFromString(t, "text/xml");
+    return [].map.call(x.querySelectorAll("item"), function (i) {
+      function v(k) { var e = i.querySelector(k); return e ? e.textContent.trim() : ""; }
+      return { ruta: new URL(v("link")).pathname, titulo: v("title"), categoria: v("category"),
+               fecha: new Date(v("pubDate")), relanzado: v("guid").indexOf("#novedad-") > 0 };
+    });
+  });
+}
+
+// Suma los apuntes de un post (o de varios): totales, por tramo y por origen.
+function sumarBlog(filas) {
+  var s = { visita: 0, leido: 0, telefono: 0, whatsapp: 0, presupuesto: 0, contactos: 0, cuando: {}, origen: {} };
+  filas.forEach(function (f) {
+    s[f.evento] += f.total;
+    if (f.evento === "visita") {
+      s.cuando[f.cuando] = (s.cuando[f.cuando] || 0) + f.total;
+      s.origen[f.origen] = (s.origen[f.origen] || 0) + f.total;
+    } else if (f.evento !== "leido") s.contactos += f.total;
+  });
+  return s;
+}
+
+function graficoBlog(s, periodo) {
+  var anio = periodo.length === 4, tramos = [], i;
+  if (anio) for (i = 1; i <= 12; i++) tramos.push(periodo + "-" + ("0" + i).slice(-2));
+  else for (i = 1; i <= new Date(+periodo.slice(0, 4), +periodo.slice(5), 0).getDate(); i++) tramos.push(periodo + "-" + ("0" + i).slice(-2));
+  var max = Math.max.apply(null, tramos.map(function (t) { return s.cuando[t] || 0; }).concat(1));
+  var MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+  return '<div class="blog-graf' + (anio ? "" : " blog-graf--dias") + '" role="img" aria-label="Visitas por ' + (anio ? "mes" : "día") + '">' +
+    tramos.map(function (t, n) {
+      var v = s.cuando[t] || 0, nombre = anio ? MESES[n] : String(n + 1);
+      return '<div class="blog-graf__col" title="' + nombre + ": " + v + (v === 1 ? " visita" : " visitas") + '">' +
+        "<b>" + (v && (anio || v === max) ? num(v) : "") + "</b>" +
+        '<i style="height:' + (v ? Math.max(3, Math.round(v / max * 110)) : 0) + 'px"></i>' +
+        "<small>" + (anio || n === 0 || (n + 1) % 5 === 0 ? nombre : "") + "</small></div>";
+    }).join("") + "</div>";
+}
+
+function origenesBlog(s) {
+  var o = Object.keys(s.origen).sort(function (a, b) { return s.origen[b] - s.origen[a]; });
+  return o.map(function (k) {
+    var pct = Math.round(s.origen[k] / s.visita * 100);
+    return '<div class="blog-ori"><span>' + esc(BLOG_ORIGENES[k] || k) + "</span><b>" + num(s.origen[k]) + " · " + pct + " %</b>" +
+      '<i style="width:' + Math.max(1, pct) + '%"></i></div>';
+  }).join("");
+}
+
+function pctBlog(parte, total) { return total ? Math.round(parte / total * 100) + " %" : "—"; }
+
+function verBlog() {
+  var periodo = pintarPeriodo(verBlog);
+  Promise.all([api("/api/admin/blog?periodo=" + periodo), postsDelBlog()]).then(function (res) {
+    if (vistaActual !== "blog") return;
+    var d = res[0], porRuta = {};
+    d.items.forEach(function (f) { (porRuta[f.ruta] = porRuta[f.ruta] || []).push(f); });
+    var posts = res[1].map(function (p) { p.filas = porRuta[p.ruta] || []; p.s = sumarBlog(p.filas); return p; });
+    var cats = [];
+    posts.forEach(function (p) {
+      // «Albañilería › Humedades» se puede filtrar entera o solo la subcategoría.
+      p.categoria.split(" › ").forEach(function (_, i, a) {
+        var c = a.slice(0, i + 1).join(" › ");
+        if (c && cats.indexOf(c) < 0) cats.push(c);
+      });
+    });
+    cats.sort(function (a, b) { return a.localeCompare(b, "es"); });
+
+    $("#vista").innerHTML =
+      '<div class="herr"><input type="search" id="bl-buscar" placeholder="Buscar artículo…" aria-label="Buscar artículo">' +
+      '<select id="bl-cat" aria-label="Categoría"><option value="">Todas las categorías</option>' +
+        cats.map(function (c) { return "<option>" + esc(c) + "</option>"; }).join("") + "</select>" +
+      '<select id="bl-orden" aria-label="Orden"><option value="visita">Más visitas</option><option value="contactos">Más contactos</option>' +
+        '<option value="leido">Más leídos hasta el final</option><option value="fecha">Más recientes</option></select></div>' +
+      '<div id="bl-cuerpo"></div>';
+
+    function pintar() {
+      var q = llano($("#bl-buscar").value), cat = $("#bl-cat").value, orden = $("#bl-orden").value;
+      var vistos = posts.filter(function (p) {
+        return (!q || llano(p.titulo).indexOf(q) >= 0) && (!cat || p.categoria === cat || p.categoria.indexOf(cat + " › ") === 0);
+      }).sort(function (a, b) {
+        return (orden === "fecha" ? 0 : b.s[orden] - a.s[orden]) || b.fecha - a.fecha;
+      });
+      var t = sumarBlog([].concat.apply([], vistos.map(function (p) { return p.filas; })));
+      $("#bl-cuerpo").innerHTML =
+        '<div class="metricas">' +
+          metrica(num(t.visita), "Visitas a los artículos", "") +
+          metrica(pctBlog(t.leido, t.visita), "Leen hasta el final", "") +
+          metrica(num(t.contactos), "Clics para contactar", "metrica--verde") +
+          metrica(num(vistos.length), "Artículos publicados", "") + "</div>" +
+        (t.visita
+          ? '<div class="blog-dos"><div class="tarjeta"><h3>Visitas <span>' + esc(nombrePeriodo(periodo)) + "</span></h3>" + graficoBlog(t, periodo) + "</div>" +
+            '<div class="tarjeta"><h3>De dónde llegan</h3>' + origenesBlog(t) + "</div></div>"
+          : '<div class="tarjeta" style="margin-top:16px"><div class="vacia">' +
+            (d.desde ? "Sin visitas en este periodo." : "Todavía no hay visitas apuntadas. Se empiezan a contar desde hoy.") + "</div></div>") +
+        (vistos.length
+          ? '<div class="tabla-caja" style="margin-top:16px"><div class="tabla-scroll"><table><thead><tr><th>Artículo</th>' +
+            '<th class="num">Visitas</th><th class="num">Hasta el final</th><th class="num">Contactos</th><th>Publicado</th><th class="num">Ver</th></tr></thead><tbody>' +
+            vistos.map(function (p) {
+              var como = BLOG_CONTACTOS.filter(function (c) { return p.s[c[0]]; })
+                .map(function (c) { return c[1] + " " + p.s[c[0]]; }).join(" · ");
+              return '<tr><td style="min-width:230px"><button type="button" class="blog-tit" data-post="' + esc(p.ruta) + '">' + esc(p.titulo) + "</button>" +
+                '<div style="font-size:.78rem;color:var(--muted)">' + esc(p.categoria) + "</div></td>" +
+                '<td class="num"><b>' + num(p.s.visita) + '</b></td><td class="num">' + pctBlog(p.s.leido, p.s.visita) + "</td>" +
+                '<td class="num"><b>' + num(p.s.contactos) + "</b>" + (como ? '<div style="font-size:.76rem;color:var(--muted)">' + como + "</div>" : "") + "</td>" +
+                "<td>" + p.fecha.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" }) +
+                  (p.relanzado ? '<div style="font-size:.76rem;color:var(--muted)">relanzado</div>' : "") + "</td>" +
+                '<td class="num"><a class="btn btn--fant btn--sm" href="' + esc(p.ruta) + '" target="_blank" rel="noopener" aria-label="Abrir ' + esc(p.titulo) + '">' + svg(ico.ojo) + "</a></td></tr>";
+            }).join("") + "</tbody></table></div></div>"
+          : '<div class="vacia">Ningún artículo con ese filtro.</div>') +
+        '<p style="color:var(--muted-2);font-size:.84rem;line-height:1.55;margin-top:14px">' +
+          (d.desde ? "Se cuenta desde el " + esc(fecha(d.desde)) + ". " : "") +
+          "Una visita es cada vez que se abre un artículo, no una persona distinta. «Hasta el final» es llegar abajo tras al menos 20 segundos. " +
+          "Los contactos son clics en el teléfono, WhatsApp o el formulario, no llamadas ni solicitudes hechas. " +
+          "No se cuentan los navegadores que tienen este panel abierto. Puede no coincidir con Google Analytics, que solo ve a quien acepta las cookies.</p>";
+      $$("#bl-cuerpo [data-post]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          fichaPost(posts.filter(function (p) { return p.ruta === b.dataset.post; })[0], periodo);
+        });
+      });
+    }
+    pintar();
+    $("#bl-buscar").addEventListener("input", pintar);
+    $("#bl-cat").addEventListener("change", pintar);
+    $("#bl-orden").addEventListener("change", pintar);
+  }).catch(error);
+}
+
+function fichaPost(p, periodo) {
+  var s = p.s;
+  modal(p.titulo,
+    '<p style="color:var(--muted);margin:0 0 14px">' + esc(p.categoria) + " · " + esc(nombrePeriodo(periodo)) + "</p>" +
+    '<div class="metricas">' + metrica(num(s.visita), "Visitas", "") + metrica(pctBlog(s.leido, s.visita), "Leen hasta el final", "") +
+      metrica(pctBlog(s.contactos, s.visita), "Contactos por visita", "metrica--verde") + "</div>" +
+    (s.visita ? '<h4 class="soc__h">Visitas</h4>' + graficoBlog(s, periodo) + '<h4 class="soc__h">De dónde llegan</h4>' + origenesBlog(s)
+              : '<div class="vacia">Sin visitas en este periodo.</div>') +
+    '<h4 class="soc__h">Clics para contactar</h4>' + BLOG_CONTACTOS.map(function (c) {
+      return '<div class="blog-ori"><span>' + c[1] + "</span><b>" + num(s[c[0]]) + "</b></div>";
+    }).join(""),
+    '<button class="btn btn--fant" id="bl-cerrar">Cerrar</button><a class="btn btn--amber" href="' + esc(p.ruta) + '" target="_blank" rel="noopener">Abrir el artículo</a>');
+  $("#bl-cerrar").addEventListener("click", cerrarModal);
 }
 
 // Historial de accesos (accesos.py): inicios de sesión e intentos fallidos de

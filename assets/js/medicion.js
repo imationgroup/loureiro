@@ -7,6 +7,9 @@
    también el apartado 8 de /privacidad.html.
 
    No va en /admin/ ni en /firmar/: ahí hay datos de clientes.
+
+   Abajo del todo, aparte y sin cookies, las visitas del blog que se ven en
+   el panel (backend/app/blog.py).
    ═══════════════════════════════════════════════════════════════════════ */
 (function () {
   "use strict";
@@ -126,4 +129,74 @@
   var decision = leer();
   if (decision === "si") cargar();
   else if (decision !== "no") preguntar();
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Visitas del blog, para el panel. Va a nuestro servidor y solo suma uno a
+   un total: sin cookies y sin nada que identifique a quien lee.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function () {
+  "use strict";
+
+  var ruta = location.pathname;
+  if (!/^\/blog\/([a-z0-9-]+\/){1,2}[a-z0-9-]+\.html$/.test(ruta) || !window.fetch || navigator.webdriver) return;
+  // Quien tiene el panel abierto en este navegador es de la casa: no cuenta.
+  try { if (localStorage.getItem("loureiro_token")) return; } catch (e) {}
+
+  var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  var API = (local ? "http://127.0.0.1:8005" : "https://api.loureirosoluciones.es") + "/api/blog/visita";
+
+  var origen = (function () {
+    var r = document.referrer, h = "";
+    if (!r) return "directo";
+    try { h = new URL(r).hostname.replace(/^www\./, ""); } catch (e) { return "otras"; }
+    if (h === location.hostname.replace(/^www\./, "")) return "web";
+    if (/(^|\.)(chatgpt\.com|openai\.com|perplexity\.ai|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com)$/.test(h)) return "ia";
+    if (/(^|\.)google\.[a-z.]+$/.test(h) || /^com\.google\./.test(h)) return "google";
+    if (/(^|\.)(bing\.com|duckduckgo\.com|yahoo\.com|ecosia\.org|qwant\.com|search\.brave\.com)$/.test(h)) return "buscadores";
+    if (/(^|\.)(facebook\.com|instagram\.com|t\.co|x\.com|twitter\.com|linkedin\.com|tiktok\.com|youtube\.com|pinterest\.[a-z.]+|whatsapp\.com|threads\.net)$/.test(h)) return "redes";
+    return "otras";
+  })();
+
+  var hecho = {};
+  var apuntar = function (evento) {
+    if (hecho[evento]) return;
+    hecho[evento] = true;
+    // Texto plano y keepalive: sale aunque el clic se lleve a otra página.
+    fetch(API, { method: "POST", keepalive: true, credentials: "omit",
+                 body: JSON.stringify({ ruta: ruta, evento: evento, origen: origen }) }).catch(function () {});
+  };
+
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a) return;
+    var href = a.getAttribute("href");
+    if (/^tel:/.test(href)) apuntar("telefono");
+    else if (/^https:\/\/wa\.me\/\d/.test(href)) apuntar("whatsapp");
+    else if (/^\/?#contacto$/.test(href)) apuntar("presupuesto");
+  });
+
+  // Recargar la página no es otra visita.
+  var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+  if (nav && nav.type === "reload") return;
+
+  // Una pestaña abierta detrás cuenta cuando se mira.
+  var empezar = function () {
+    if (document.visibilityState === "hidden") return;
+    document.removeEventListener("visibilitychange", empezar);
+    apuntar("visita");
+    // Leído: ha llegado a la llamada del final y lleva al menos 20 segundos.
+    var fin = document.querySelector(".artcta");
+    if (!fin || !window.IntersectionObserver) return;
+    var llego = false, tiempo = false;
+    var mirar = function () { if (llego && tiempo) apuntar("leido"); };
+    setTimeout(function () { tiempo = true; mirar(); }, 20000);
+    var ojo = new IntersectionObserver(function (v) {
+      if (!v.some(function (x) { return x.isIntersecting; })) return;
+      ojo.disconnect(); llego = true; mirar();
+    });
+    ojo.observe(fin);
+  };
+  document.addEventListener("visibilitychange", empezar);
+  empezar();
 })();

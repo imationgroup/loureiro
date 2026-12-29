@@ -42,7 +42,9 @@ REGLAS = [
     (r"^/ofertas/[^/]+/$",         "weekly",  "0.8"),
     (r"^/blog/$",                  "weekly",  "0.8"),
     (r"^/blog/[^/]+/$",            "weekly",  "0.7"),
-    (r"^/blog/[^/]+/[^/]+\.html$", "yearly",  "0.6"),
+    # Subcategorías y sus posts (scripts/nueva-subcategoria.py).
+    (r"^/blog/[^/]+/[^/]+/$",      "weekly",  "0.7"),
+    (r"^/blog/([^/]+/){1,2}[^/]+\.html$", "yearly", "0.6"),
 ]
 
 

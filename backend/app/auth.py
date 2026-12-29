@@ -141,7 +141,7 @@ def limpiar_intentos(ip: str):
 MODULOS = ("agenda", "solicitudes", "visitas", "obras", "notas", "clientes", "profesionales",
            "presupuestos", "proformas", "facturas", "certificados", "costes",
            "tiempos", "tareas", "contabilidad",
-           "stock", "proveedores", "estatutos")
+           "stock", "proveedores", "estatutos", "blog")
 
 
 def permisos_de(texto) -> list[str]:

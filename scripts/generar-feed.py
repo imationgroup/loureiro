@@ -94,6 +94,19 @@ def destacados() -> dict:
         return {}
 
 
+def categoria_de(ruta: Path) -> str:
+    """«Albañilería › Tratamiento de humedades»: el <h1> de la página de cada carpeta."""
+    nombres = []
+    for carpeta in ruta.relative_to(RAIZ / "blog").parents:
+        if carpeta == Path("."):
+            continue
+        indice = RAIZ / "blog" / carpeta / "index.html"
+        m = re.search(r"<h1>(.*?)</h1>", indice.read_text(encoding="utf-8"), re.S) if indice.exists() else None
+        nombres.insert(0, html.unescape(m.group(1)).strip() if m
+                       else carpeta.name.replace("-", " ").capitalize())
+    return " › ".join(nombres)
+
+
 def posts() -> list[dict]:
     lanzados = destacados()
     encontrados = []
@@ -108,7 +121,6 @@ def posts() -> list[dict]:
         if not titulo:
             m = re.search(r"<title>(.*?)</title>", texto, re.S)
             titulo = html.unescape(m.group(1)).split("|")[0].strip() if m else ruta.stem
-        categoria = ruta.parent.name.replace("-", " ") if ruta.parent.name != "blog" else ""
         encontrados.append({
             "url": url,
             "titulo": titulo,
@@ -119,7 +131,7 @@ def posts() -> list[dict]:
                             or primer_parrafo(texto)
                             or titulo),
             "imagen": _meta(texto, "property", "og:image") or IMAGEN_POR_DEFECTO,
-            "categoria": categoria.capitalize(),
+            "categoria": categoria_de(ruta),
             "fecha": _fecha(ruta),
         })
         # Un post relanzado a mano sale con la fecha del relanzamiento y con
