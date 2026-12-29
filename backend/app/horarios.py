@@ -386,6 +386,20 @@ def elegir_negocio(id_: int, n: Negocio, u: dict = Depends(sesion_actual)):
     return _horario(c)
 
 
+def cierre(h: dict, dia: str, desde: str = "", hasta: str = "") -> str | None:
+    """Qué pasa si se va ese día a esas horas (vacías, solo si abre)."""
+    tramos = h["dias"].get(dia, h["semanal"][date.fromisoformat(dia).weekday()])
+    if not tramos:
+        return "Ese día el cliente no abre."
+    abre = " y ".join(f"{a}–{b}" for a, b in tramos)
+    if (desde and not any(a <= desde < b for a, b in tramos)) or \
+       (hasta and not any(a < hasta <= b for a, b in tramos)):
+        return f"A esa hora el cliente está cerrado: abre {abre}."
+    if desde and hasta and hasta > desde and not any(a <= desde and hasta <= b for a, b in tramos):
+        return f"El cliente cierra en medio: abre {abre}."
+    return None
+
+
 def aviso_de_cita(cita: dict) -> str | None:
     """Para el recordatorio: si a esa hora el cliente no abre. Se vuelve a mirar
     entonces porque Google solo da los festivos con siete días de antelación."""
@@ -399,13 +413,8 @@ def aviso_de_cita(cita: dict) -> str | None:
         return h["cerrado"]
     if not h["semanal"]:
         return None
-    dia, hora = cita["inicio"][:10], cita["inicio"][11:16]
-    tramos = h["dias"].get(dia, h["semanal"][date.fromisoformat(dia).weekday()])
-    if not tramos:
-        return "Ese día el cliente no abre."
-    if hora and hora != "00:00" and not any(a <= hora < b for a, b in tramos):
-        return "A esa hora el cliente está cerrado: abre " + " y ".join(f"{a}–{b}" for a, b in tramos) + "."
-    return None
+    hora = cita["inicio"][11:16]
+    return cierre(h, cita["inicio"][:10], "" if hora == "00:00" else hora)
 
 
 class Busqueda(BaseModel):
