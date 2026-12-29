@@ -56,13 +56,16 @@ def resumen_obra(id_: int, u: dict = Depends(sesion_actual)):
     o = db.fila(f"""
         SELECT o.*, {venta('o')} AS venta,
                TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
-               c.telefono AS cliente_telefono, c.email AS cliente_email
+               c.telefono AS cliente_telefono, c.email AS cliente_email,
+               {db.sql_nombre_cliente('cf')} AS cliente_final, cf.telefono AS cliente_final_telefono
         FROM obras o LEFT JOIN clientes c ON c.id = o.cliente_id
+        LEFT JOIN clientes cf ON cf.id = o.cliente_final_id
         WHERE o.id = ? AND {f}""", (id_, *p))
     if not o:
         raise HTTPException(404, "Esa obra no existe o no la llevas tú.")
     if not ve_clientes(u):
-        for k in ("cliente_id", "cliente", "cliente_telefono", "cliente_email"):
+        for k in ("cliente_id", "cliente", "cliente_telefono", "cliente_email",
+                  "cliente_final_id", "cliente_final", "cliente_final_telefono"):
             o[k] = None
     o["activa"] = bool(db.escalar("SELECT activa FROM obra_estados WHERE nombre = ? COLLATE NOCASE",
                                   (o["estado"],)))

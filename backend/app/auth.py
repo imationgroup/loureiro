@@ -276,12 +276,14 @@ def clientes_suyos(u: dict, alias: str = "") -> tuple[str, tuple]:
         return "0=1", ()
     pre = f"{alias}." if alias else ""
     fo, po = obras_suyas(u, "ob")
-    return (f"({pre}usuario_id = ? OR {pre}id IN (SELECT ob.cliente_id FROM obras ob WHERE {fo}))",
-            (u["id"], *po))
+    return (f"({pre}usuario_id = ? OR {pre}id IN (SELECT ob.cliente_id FROM obras ob WHERE {fo}) "
+            f"OR {pre}id IN (SELECT ob.cliente_final_id FROM obras ob WHERE {fo}))",
+            (u["id"], *po, *po))
 
 
 REFERENCIAS = (("cliente_id", "clientes", "ese cliente"),
                ("cliente_final_id", "clientes", "ese cliente final"),
+               ("subcontratista_id", "clientes", "ese subcontratista"),
                ("obra_id", "obras", "esa obra"),
                ("presupuesto_id", "presupuestos", "ese presupuesto"),
                ("visita_id", "visitas", "esa visita"),

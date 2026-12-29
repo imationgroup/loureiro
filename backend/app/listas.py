@@ -139,7 +139,10 @@ def _motivo_gasto(d: dict, existente: dict | None):
         d["visita_id"] = None
     if not d.get("cliente_id", ex.get("cliente_id")):
         if m == "obra":
-            d["cliente_id"] = db.escalar("SELECT cliente_id FROM obras WHERE id = ?", (obra,), None)
+            v = db.fila("SELECT cliente_id, cliente_final_id FROM obras WHERE id = ?", (obra,)) or {}
+            d["cliente_id"] = v.get("cliente_id")
+            if not d.get("cliente_final_id", ex.get("cliente_final_id")):
+                d["cliente_final_id"] = v.get("cliente_final_id")
         elif m == "visita":
             v = db.fila("SELECT cliente_id, cliente_final_id FROM visitas WHERE id = ?", (visita,)) or {}
             d["cliente_id"] = v.get("cliente_id")

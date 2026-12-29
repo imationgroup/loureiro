@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/admin/recomendaciones", tags=["recomendaciones"]
 
 MODULO = "certificados"
 
-CAMPOS = ("cliente_id", "obra_id", "visita_id", "titular", "direccion", "autor",
+CAMPOS = ("cliente_id", "cliente_final_id", "obra_id", "visita_id", "titular", "direccion", "autor",
           "visto", "conclusion", "fecha")
 
 # De más a menos urgente: es también el orden en que salen en el PDF.
@@ -54,6 +54,7 @@ class Hoja(BaseModel):
     conclusion: str | None = Field(default=None, max_length=2000)
     fecha: str | None = None
     cliente_id: int | None = None
+    cliente_final_id: int | None = None
     obra_id: int | None = None
     visita_id: int | None = None
     usuario_id: int | None = None

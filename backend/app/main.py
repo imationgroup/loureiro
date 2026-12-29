@@ -36,6 +36,7 @@ from .admin import router as router_admin, router_crud as router_admin_crud
 from .fichas import router as router_fichas
 from .geo import router as router_geo
 from .blog import publico as router_blog_publico, router as router_blog
+from . import subcontratistas
 from .horarios import clasificar_clientes, router as router_horarios
 from .equipo import router as router_equipo
 from .estatutos import router as router_estatutos
@@ -172,6 +173,7 @@ def _arranque():
     auth.obras_al_responsable()
     auth.facturas_al_responsable()
     clasificar_clientes()
+    subcontratistas.preparar()
     rellenar_terminadas()
     log.info("base de datos lista en %s", db.RUTA_DB)
     recordatorios.arrancar()

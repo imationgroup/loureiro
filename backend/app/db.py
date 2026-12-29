@@ -1055,7 +1055,11 @@ MIGRACIONES = [
     # Notas del presupuesto que son solo para la empresa: no salen en el PDF.
     # Se rellenan con las de la solicitud (ver admin.js, editarDocumento).
     ("presupuestos", "notas_internas", "TEXT"),
-]
+    # Subcontratistas y sus clientes: ver subcontratistas.py.
+    ("clientes", "subcontratista", "INTEGER NOT NULL DEFAULT 0"),
+    ("clientes", "subcontratista_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
+] + [(t, "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL")
+     for t in ("obras", "notas", "certificados", "recomendaciones", "tests_seguridad")]
 
 # Punto de partida de las listas editables de gastos. Solo se siembran si la
 # tabla está vacía: después son del usuario.

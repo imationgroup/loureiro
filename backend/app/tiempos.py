@@ -78,9 +78,8 @@ _PRESU = ("COALESCE((SELECT {col} FROM presupuestos WHERE presupuestos.id = obra
           " (SELECT {col} FROM presupuestos WHERE presupuestos.obra_id = obras.id"
           " ORDER BY presupuestos.id DESC LIMIT 1))")
 # El cliente de la obra; si la obra no lo guarda, el de su presupuesto (es el
-# que enseña Trabajos). Y su cliente final (la casa), que solo está ahí.
+# que enseña Trabajos). El cliente final (la casa) lo guarda la obra.
 _CLIENTE = f"COALESCE(obras.cliente_id, {_PRESU.format(col='cliente_id')})"
-_FINAL = _PRESU.format(col="cliente_final_id")
 
 
 @router.get("/obras")
@@ -88,7 +87,7 @@ def obras(u: dict = Depends(sesion_actual)):
     """Las obras del desplegable del parte, con su cliente y su cliente final."""
     exigir(u, "tiempos")
     cond, params = obras_del_parte(u)
-    filas = db.filas(f"""SELECT obras.*, {_CLIENTE} AS _cliente, {_FINAL} AS cliente_final_id
+    filas = db.filas(f"""SELECT obras.*, {_CLIENTE} AS _cliente
                          FROM obras WHERE {cond} ORDER BY id DESC""", params)
     for f in filas:
         f["cliente_id"] = f.pop("_cliente")
@@ -111,7 +110,7 @@ def clientes(u: dict = Depends(sesion_actual)):
     cond, params = obras_del_parte(u)
     return db.filas(f"""SELECT * FROM clientes
                         WHERE id IN (SELECT {_CLIENTE} FROM obras WHERE {cond})
-                           OR id IN (SELECT {_FINAL} FROM obras WHERE {cond})
+                           OR id IN (SELECT obras.cliente_final_id FROM obras WHERE {cond})
                         ORDER BY nombre COLLATE NOCASE""", params + params)
 
 
@@ -182,7 +181,7 @@ def gasto_de_parte(con, tiempo_id: int):
         "Mano de obra", p["profesional"], (p["concepto"] or "").strip(),
         f"{_duracion(p['segundos'])} a {p['tarifa_hora']:g} €/h") if x)
     if p["obra_id"]:
-        cli = con.execute("SELECT cliente_id, NULL AS cliente_final_id FROM obras WHERE id = ?",
+        cli = con.execute("SELECT cliente_id, cliente_final_id FROM obras WHERE id = ?",
                           (p["obra_id"],)).fetchone()
     else:
         cli = con.execute("SELECT cliente_id, cliente_final_id FROM visitas WHERE id = ?",

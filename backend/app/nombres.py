@@ -66,7 +66,7 @@ def _nombres() -> dict[str, str]:
             LEFT JOIN solicitudes s ON s.id = p.solicitud_id
             LEFT JOIN clientes c ON c.id = o.cliente_id
             LEFT JOIN clientes cp ON cp.id = p.cliente_id
-            LEFT JOIN clientes cf ON cf.id = p.cliente_final_id
+            LEFT JOIN clientes cf ON cf.id = COALESCE(o.cliente_final_id, p.cliente_final_id)
             ORDER BY o.id"""):
         titulo = o["titulo"] or ""
         clientes = sorted({n for n in (o["c1"], o["c2"], o["c3"]) if len(n) > 2}, key=len, reverse=True)

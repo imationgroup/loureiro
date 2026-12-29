@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from . import accesos, db
-from . import sociedades
+from . import sociedades, subcontratistas
 from .iva import _segun, imp, linea, venta
 from .agenda import (avisar_cita, avisar_cita_borrada, cambiar_principal, cita_formateada,
                      con_profesionales, de_profesional, destinatarios_cita, fijar_profesionales,
@@ -176,9 +176,11 @@ TABLAS = {
     "clientes": Tabla("clientes",
         ["nombre", "apellidos", "nif", "email", "telefono", "direccion", "numero",
          "piso", "cp", "ciudad", "ayuntamiento", "provincia", "notas",
-         "resena_pedida", "origen", "tipo", "horario", "google_place_id", "sociedad_id"],
+         "resena_pedida", "origen", "tipo", "horario", "google_place_id", "sociedad_id",
+         "subcontratista", "subcontratista_id"],
         obligatorios=("nombre",),
-        validar=lambda d, existente: (completar_cliente(d, existente), completar_ficha(d, existente)),
+        validar=lambda d, existente: (completar_cliente(d, existente), completar_ficha(d, existente),
+                                      subcontratistas.completar_cliente(d, existente)),
         modulo="clientes", lectura=_LEE_CLIENTES, responsable=True),
     "profesionales": Tabla("profesionales",
         ["nombre", "categoria", "telefono", "email", "nif", "ciudades",
@@ -190,11 +192,12 @@ TABLAS = {
         obligatorios=("nombre",),
         modulo="proveedores", lectura=("proveedores", "stock", "costes")),
     "obras": Tabla("obras",
-        ["titulo", "cliente_id", "presupuesto_id", "direccion", "numero",
+        ["titulo", "cliente_id", "cliente_final_id", "presupuesto_id", "direccion", "numero",
          "piso", "cp", "ciudad", "ayuntamiento", "provincia", "estado",
          "fecha_inicio", "fecha_fin_prevista",
          "fecha_fin_real", "importe_venta", "notas", "sociedad_id"],
-        obligatorios=("titulo",), validar=completar_obra,
+        obligatorios=("titulo",),
+        validar=lambda d, existente: (completar_obra(d, existente), subcontratistas.completar_final(d, existente)),
         modulo="obras", lectura=_LEE_OBRAS, responsable=True),
     "costes": Tabla("costes",
         ["obra_id", "profesional_id", "proveedor_id", "categoria", "concepto",
@@ -244,7 +247,7 @@ TABLAS = {
     # Lo último que se ha tocado, arriba: una nota vieja que se retoca vuelve
     # a estar al día.
     "notas": Tabla("notas",
-        ["titulo", "contenido", "obra_id", "cliente_id"],
+        ["titulo", "contenido", "obra_id", "cliente_id", "cliente_final_id"],
         orden="COALESCE(actualizado, creado) DESC, id DESC", obligatorios=("contenido",),
         validar=lambda d, _: _sellar_nota(d),
         modulo="notas", responsable=True),
@@ -302,7 +305,7 @@ class PresupuestosDeObra(BaseModel):
 def elegir_presupuestos(id_: int, p: PresupuestosDeObra, u: dict = Depends(sesion_actual)):
     """Los presupuestos que lleva una obra, elegidos desde su ficha: su importe
     es la suma. Los que se quitan quedan sin obra. El principal (del que salen
-    el cliente final y las notas) no cambia mientras siga entre los elegidos."""
+    las notas) no cambia mientras siga entre los elegidos."""
     exigir(u, "obras")
     exigir(u, "presupuestos")
     obra = _fila_visible(TABLAS["obras"], u, id_)
@@ -328,6 +331,12 @@ def elegir_presupuestos(id_: int, p: PresupuestosDeObra, u: dict = Depends(sesio
         con.execute(f"UPDATE presupuestos SET obra_id = ?, en_obra = 1 WHERE id IN ({marcas})", (id_, *ids))
         con.execute("UPDATE obras SET presupuesto_id = ?, titulo = COALESCE(?, titulo) WHERE id = ?",
                     (principal, (p.titulo or "").strip() or None, id_))
+        # Con otro principal, una obra sin cliente final toma el suyo.
+        if principal != obra.get("presupuesto_id"):
+            con.execute("""UPDATE obras SET cliente_final_id = (SELECT cliente_final_id FROM presupuestos WHERE id = ?)
+                           WHERE id = ? AND cliente_final_id IS NULL
+                             AND cliente_id = (SELECT cliente_id FROM presupuestos WHERE id = ?)""",
+                        (principal, id_, principal))
     recalcular_obra(id_)
     al_guardar_obra(id_)
     cita_de_obra(id_)
@@ -499,6 +508,11 @@ def crear(recurso: str, datos: dict[str, Any], u: dict = Depends(sesion_actual))
     comprobar_referencias(u, d)
     if t.nombre == "obras":
         _importe_de_obra(d)
+        # Si no se dice nada del cliente final, el de su presupuesto.
+        if d.get("presupuesto_id") and "cliente_final_id" not in datos:
+            p = db.fila("SELECT cliente_id, cliente_final_id FROM presupuestos WHERE id = ?", (d["presupuesto_id"],))
+            if p and p["cliente_final_id"] and d.get("cliente_id") in (None, p["cliente_id"]):
+                d["cliente_final_id"] = p["cliente_final_id"]
     if t.validar:
         t.validar(d, None)
     sociedades.completar(t.nombre, d)
@@ -572,6 +586,7 @@ def actualizar(recurso: str, id_: int, datos: dict[str, Any],
     # sin querer al guardar un formulario donde ese campo no le sale.
     if not ve_clientes(u):
         d.pop("cliente_id", None)
+        d.pop("cliente_final_id", None)
     # La solicitud lleva el nombre de su cliente, que se elige de la lista.
     if t.nombre == "solicitudes" and "cliente_id" in d:
         if d["cliente_id"] in (None, ""):
@@ -959,9 +974,9 @@ def ficha_cliente(id_: int, u: dict = Depends(sesion_actual)):
     res: dict[str, Any] = {"cliente": c}
 
     res["obras"] = db.filas(f"""
-        SELECT x.id, x.titulo, x.codigo, x.estado, x.sociedad_id, {venta('x')} AS importe_venta, x.fecha_inicio,
+        SELECT x.id, x.titulo, x.codigo, x.estado, x.sociedad_id, x.cliente_id, x.cliente_final_id, {venta('x')} AS importe_venta, x.fecha_inicio,
                x.fecha_fin_real, COALESCE((SELECT SUM({imp()}) FROM costes WHERE obra_id = x.id), 0) AS costes
-        FROM obras x WHERE x.cliente_id = ? AND {f} ORDER BY x.id DESC""", (id_, *p)) \
+        FROM obras x WHERE (x.cliente_id = ? OR x.cliente_final_id = ?) AND {f} ORDER BY x.id DESC""", (id_, id_, *p)) \
         if puede(u, "obras") else None
 
     def documentos(tabla, lineas, fk):
@@ -998,8 +1013,8 @@ def ficha_cliente(id_: int, u: dict = Depends(sesion_actual)):
     # Las notas del cliente y las de sus obras.
     res["notas"] = adjuntos_de(db.filas(f"""
         SELECT x.*, o.titulo AS obra FROM notas x LEFT JOIN obras o ON o.id = x.obra_id
-        WHERE (x.cliente_id = ? OR o.cliente_id = ?) AND {f}
-        ORDER BY COALESCE(x.actualizado, x.creado) DESC, x.id DESC""", (id_, id_, *p))) \
+        WHERE ? IN (x.cliente_id, x.cliente_final_id, o.cliente_id, o.cliente_final_id) AND {f}
+        ORDER BY COALESCE(x.actualizado, x.creado) DESC, x.id DESC""", (id_, *p))) \
         if puede(u, "notas") else None
     res["citas"] = agenda_de_cliente(u, id_)
     return res
@@ -1419,12 +1434,14 @@ def informe_obras(u: dict = Depends(sesion_actual)):
         SELECT o.id, o.codigo, o.titulo, o.estado, o.ciudad, o.sociedad_id, {venta()} AS importe_venta, o.usuario_id, o.cliente_id,
                o.fecha_inicio, o.creado,
                TRIM(COALESCE(c.nombre, '') || ' ' || COALESCE(c.apellidos, '')) AS cliente,
+               o.cliente_final_id, {db.sql_nombre_cliente('cf')} AS cliente_final,
                COALESCE((SELECT SUM({imp()}) FROM costes   WHERE obra_id = o.id), 0) AS costes,
                COALESCE((SELECT SUM({imp()}) FROM ingresos WHERE obra_id = o.id), 0) AS facturado,
                COALESCE((SELECT SUM(segundos) FROM tiempos WHERE obra_id = o.id), 0) AS segundos,
                (SELECT COUNT(*) FROM obra_profesionales WHERE obra_id = o.id) AS n_profesionales
         FROM obras o
         LEFT JOIN clientes c ON c.id = o.cliente_id
+        LEFT JOIN clientes cf ON cf.id = o.cliente_final_id
         WHERE {cond}
         ORDER BY o.id DESC
     """, params) if ve_clientes(u) else sin_clientes(u, db.filas(f"""

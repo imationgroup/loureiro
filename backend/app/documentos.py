@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
 from . import db, pdf, sociedades
+from .subcontratistas import comprobar_factura
 from .iva import va_en_obra
 from .auth import (comprobar_referencias, exigir, fijar_responsable, filtro_responsable, puede, sin_clientes,
                    sesion_actual)
@@ -469,6 +470,8 @@ def crear(tipo: str, doc: Documento, u: dict = Depends(sesion_actual)):
     comprobar_referencias(u, cab)
     _cancelacion(tipo, cab)
     _exigir_paso_anterior(tipo, cab)
+    if tipo == "facturas":
+        comprobar_factura(cab)
     sociedades.completar(tipo, cab)
     with db.tx() as con:
         if tipo in SERIES:
@@ -527,6 +530,8 @@ def actualizar(tipo: str, id_: int, doc: Documento, u: dict = Depends(sesion_act
     cab.pop("numero", None)
     fijar_responsable(u, doc.cabecera, cab, creando=False)
     comprobar_referencias(u, cab, existente)
+    if tipo == "facturas":
+        comprobar_factura(cab, existente)
     sociedades.completar(tipo, cab, existente)
     # Un presupuesto o proforma que pasa a otra sociedad es de otro emisor:
     # toma el número que toque en la serie de esa.
@@ -667,10 +672,9 @@ def _copiar(origen: str, id_: int, destino: str, estado_origen: str, u: dict) ->
 
     etiqueta = "el presupuesto" if origen == "presupuestos" else "la proforma"
     cab = {
-        # La factura sale a nombre del cliente final (la casa donde se hizo el
-        # trabajo) si el presupuesto lo tiene; si no, del cliente. Pedido el
-        # 2026-12-05. Las proformas no lo llevan: ahí sigue el cliente.
-        "cliente_id": doc.get("cliente_final_id") or doc["cliente_id"],
+        # Siempre a quien nos paga (el subcontratista, si lo hay), nunca al
+        # cliente final. Pedido el 2026-12-29: ver subcontratistas.py.
+        "cliente_id": doc["cliente_id"],
         "obra_id": doc["obra_id"],
         "presupuesto_id": id_ if origen == "presupuestos" else doc.get("presupuesto_id"),
         "notas": f"Generada desde {etiqueta} {doc['numero'] or doc['id']}",
@@ -725,8 +729,7 @@ def desde_presupuesto(tipo: str, id_: int, u: dict = Depends(sesion_actual)):
     return {
         "presupuesto": {"id": p["id"], "numero": p["numero"], "estado": p["estado"]},
         "cabecera": {
-            # Cliente final si lo hay; si no, el cliente (ver _copiar).
-            "cliente_id": p.get("cliente_final_id") or p["cliente_id"],
+            "cliente_id": p["cliente_id"],     # nunca el final (ver _copiar)
             "obra_id": p["obra_id"],
             "sociedad_id": db.escalar("SELECT sociedad_id FROM obras WHERE id = ?", (p["obra_id"],), None)
                            or p["sociedad_id"],

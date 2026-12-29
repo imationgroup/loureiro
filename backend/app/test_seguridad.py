@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api/admin/tests-seguridad", tags=["tests de segurida
 
 MODULO = "certificados"
 
-CAMPOS = ("cliente_id", "obra_id", "titular", "direccion", "instalador",
+CAMPOS = ("cliente_id", "cliente_final_id", "obra_id", "titular", "direccion", "instalador",
           "observaciones", "fecha")
 
 
@@ -49,6 +49,7 @@ class Test(BaseModel):
     observaciones: str | None = Field(default=None, max_length=2000)
     fecha: str | None = None
     cliente_id: int | None = None
+    cliente_final_id: int | None = None
     obra_id: int | None = None
     usuario_id: int | None = None
     respuestas: Respuestas = Respuestas()
