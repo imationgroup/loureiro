@@ -1056,6 +1056,8 @@ MIGRACIONES = [
     # Se rellenan con las de la solicitud (ver admin.js, editarDocumento).
     ("presupuestos", "notas_internas", "TEXT"),
     # Subcontratistas y sus clientes: ver subcontratistas.py.
+    # 1 = el administrador ha dicho que ese cliente no está en Google.
+    ("clientes", "google_descartado", "INTEGER NOT NULL DEFAULT 0"),
     ("clientes", "subcontratista", "INTEGER NOT NULL DEFAULT 0"),
     ("clientes", "subcontratista_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
 ] + [(t, "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL")

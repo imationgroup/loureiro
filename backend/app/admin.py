@@ -176,7 +176,7 @@ TABLAS = {
     "clientes": Tabla("clientes",
         ["nombre", "apellidos", "nif", "email", "telefono", "direccion", "numero",
          "piso", "cp", "ciudad", "ayuntamiento", "provincia", "notas",
-         "resena_pedida", "origen", "tipo", "horario", "google_place_id", "sociedad_id",
+         "resena_pedida", "origen", "tipo", "horario", "google_place_id", "google_descartado", "sociedad_id",
          "subcontratista", "subcontratista_id"],
         obligatorios=("nombre",),
         validar=lambda d, existente: (completar_cliente(d, existente), completar_ficha(d, existente),

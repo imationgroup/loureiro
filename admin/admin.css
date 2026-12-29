@@ -1329,3 +1329,10 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .campo--check label{ display:inline-flex; align-items:center; gap:9px; cursor:pointer; color:var(--txt); }
 .campo--check input[type=checkbox]{ width:18px; height:18px; margin:0; flex:none; accent-color:var(--amber); }
 .campo--check small{ display:block; margin-top:4px; }
+
+/* Qué negocio de Google es una empresa: al agendar y en su ficha. */
+.fh-negocio{ margin-top:8px; }
+.fh-lista{ margin-top:8px; }
+.fh-busca{ display:flex; gap:8px; margin:8px 0; }
+.fh-busca input{ flex:1; min-width:0; padding:8px 11px; border-radius:8px; border:1px solid var(--line-2); background:var(--ink-3); color:var(--txt); font:inherit; }
+.fh-otro{ background:none; border:0; padding:4px 0; font:inherit; font-size:.8rem; cursor:pointer; text-decoration:underline; }

@@ -941,6 +941,7 @@ var MODULOS = {
         ayuda: "De aquí sale el informe de qué canal trae trabajo (Clientes > De dónde vienen)" },
       { c: "horario", t: "Horario de atención al cliente", tipo: "horario", soloSi: { campo: "tipo", valores: ["juridica"] } },
       { c: "google_place_id", t: "", tipo: "oculto" },
+      { c: "google_descartado", t: "", tipo: "oculto" },
       { c: "notas", t: "Notas", tipo: "area" }
     ]
   },
@@ -2374,7 +2375,7 @@ function tipoDeCliente(registro) {
 // El horario en la ficha: enlazado con su perfil de Google (se consulta cada
 // vez) o escrito a mano, que también vale de reserva si Google falla.
 function editorHorario() {
-  var caja = $("#f-horario"), oculto = $("#c-horario"), lugar = $("#c-google_place_id");
+  var caja = $("#f-horario"), oculto = $("#c-horario"), lugar = $("#c-google_place_id"), descartado = $("#c-google_descartado");
   var dias = [];
   try { dias = JSON.parse(oculto.value || "[]"); } catch (e) { dias = []; }
   function hora(d, t, i) {
@@ -2417,16 +2418,15 @@ function editorHorario() {
         ? "<p><b>Enlazado con su perfil de Google.</b> El horario se consulta cada vez. El de abajo solo se usa si Google no contesta. " +
           '<a href="#" id="fh-quitar">Quitar el enlace</a></p>'
         : '<button type="button" class="btn btn--amber btn--sm" id="fh-buscar">' + svg(ico.mapa) + "Buscar su horario en Google</button>" +
-          (lista ? (lista.length ? '<div class="eo-lista eo-lista--marcas" style="margin-top:8px">' + lista.map(function (x) {
-              return '<button type="button" class="eo-item" data-lugar="' + esc(x.id) + '"><b>' + esc(x.nombre) + "</b><small>" +
-                     esc(x.direccion) + "</small></button>";
-            }).join("") + "</div>" : "<p>Google no encuentra ningún negocio con ese nombre.</p>") : "");
+          (lista ? (lista.length ? listaNegocios(lista) : "<p>Google no encuentra ningún negocio con ese nombre.</p>")
+            : descartado.value === "1" ? "<p>Marcado como que no está en Google: vale el horario de abajo.</p>"
+            : "<p>Si no lo buscas tú, el panel lo busca solo al ponerle una visita, una obra o una cita.</p>");
     if ($("#fh-ver")) $("#fh-ver").addEventListener("click", function (e) {
       e.preventDefault();
       if (!texto()) { avisar("Escribe antes la razón social", "err"); return; }
       window.open("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(texto()), "_blank", "noopener");
     });
-    if ($("#fh-quitar")) $("#fh-quitar").addEventListener("click", function (e) { e.preventDefault(); lugar.value = ""; pintar(); });
+    if ($("#fh-quitar")) $("#fh-quitar").addEventListener("click", function (e) { e.preventDefault(); lugar.value = ""; descartado.value = "1"; pintar(); });
     if ($("#fh-buscar")) $("#fh-buscar").addEventListener("click", function () {
       if (texto().length < 3) { avisar("Escribe antes la razón social", "err"); return; }
       this.disabled = true;
@@ -2434,7 +2434,7 @@ function editorHorario() {
         .catch(function (err) { avisar(err.message, "err"); pintar(); });
     });
     $$("[data-lugar]", g).forEach(function (b) {
-      b.addEventListener("click", function () { lugar.value = b.dataset.lugar; pintar(); });
+      b.addEventListener("click", function () { lugar.value = b.dataset.lugar; descartado.value = "0"; pintar(); });
     });
   }
   api("/api/admin/horarios/google").then(function (r) { activo = r.activo; if (document.body.contains(g)) pintar(); })
@@ -2455,23 +2455,81 @@ function tramosDel(h, dia) {
 }
 function fuenteHorario(h) {
   return h.fuente === "google"
-    ? "según " + (h.url ? '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">Google Maps</a>' : "Google Maps") + ", consultado ahora"
+    ? "según " + (h.negocio ? "el perfil de «" + esc(h.negocio) + "» en " : "") + (h.url ? '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">Google Maps</a>' : "Google Maps") + ", consultado ahora"
     : "escrito a mano en su ficha" + (h.error ? " (" + esc(h.error) + ")" : "");
+}
+
+// El horario de un cliente. El servidor puede enlazarlo con su negocio de
+// Google al preguntarlo: se apunta también en lo que ya está cargado.
+function apuntarLugar(id, h) {
+  (cache.clientes || []).forEach(function (x) { if (String(x.id) === String(id)) x.google_place_id = h.lugar || null; });
+  return h;
+}
+function pedirHorario(id) {
+  return api("/api/admin/clientes/" + id + "/horario").then(function (h) { return apuntarLugar(id, h); });
+}
+// La lista de negocios de Google para elegir uno.
+function listaNegocios(lista) {
+  return '<div class="eo-lista eo-lista--marcas fh-lista">' + lista.map(function (x) {
+    return '<button type="button" class="eo-item" data-lugar="' + esc(x.id) + '"><b>' + esc(x.nombre) + "</b><small>" +
+           esc(x.direccion) + "</small></button>";
+  }).join("") + "</div>";
+}
+// Cuando Google no deja claro cuál es (o no es el que ha encontrado): se elige
+// aquí mismo, se busca con otro nombre o se dice que no está.
+function negocioHTML(h) {
+  if (!h.candidatos)
+    return h.lugar ? '<button type="button" class="enlace-ficha fh-otro" data-fh="otro">No es este negocio</button>' : "";
+  return "<b>" + (h.candidatos.length ? "¿Cuál es en Google?" : h.corrige ? "Búscalo por el nombre con el que sale en Google." : "No lo encuentro en Google.") + "</b>" +
+    (h.candidatos.length ? listaNegocios(h.candidatos) : "") +
+    '<div class="fh-busca"><input type="text" data-fh-texto aria-label="Buscar en Google con otro nombre" placeholder="Nombre comercial y pueblo">' +
+    '<button type="button" class="btn btn--fant btn--sm" data-fh="buscar">Buscar</button></div>' +
+    '<button type="button" class="enlace-ficha fh-otro" data-fh="no">No está en Google</button>';
+}
+// «cambia(h)» recibe el horario nuevo; «actual()» da el que se está viendo.
+function activarNegocio(caja, id, actual, cambia) {
+  function elegir(lugar) {
+    api("/api/admin/clientes/" + id() + "/horario/negocio", { metodo: "PUT", datos: { lugar: lugar } })
+      .then(function (h) { cambia(apuntarLugar(id(), h)); }).catch(function (e) { avisar(e.message, "err"); });
+  }
+  function buscar() {
+    var t = $("[data-fh-texto]", caja).value.trim();
+    if (t.length < 3) { avisar("Escribe el nombre con el que sale en Google", "err"); return; }
+    api("/api/admin/horarios/buscar", { metodo: "POST", datos: { texto: t } })
+      .then(function (l) { cambia(Object.assign({}, actual(), { candidatos: l, error: null })); })
+      .catch(function (e) { avisar(e.message, "err"); });
+  }
+  caja.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-lugar],[data-fh]");
+    if (!b) return;
+    if (b.dataset.lugar) elegir(b.dataset.lugar);
+    else if (b.dataset.fh === "no") elegir(null);
+    else if (b.dataset.fh === "otro") cambia(Object.assign({}, actual(), { candidatos: [], corrige: true }));
+    else buscar();
+  });
+  caja.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && ev.target.matches("[data-fh-texto]")) { ev.preventDefault(); buscar(); }
+  });
+  // Escribir aquí no es cambiar el formulario.
+  ["input", "change"].forEach(function (t) { caja.addEventListener(t, function (ev) { ev.stopPropagation(); }); });
 }
 
 // Enseña el horario del cliente junto a las fechas y avisa si alguna cae
 // fuera. No impide guardar: la primera vez que se pulsa Guardar lo dice, y la
 // segunda guarda. Lo que ya estaba así y no se toca no vuelve a preguntar.
 function vigilarHorario(op) {
-  var caja = document.createElement("div"), h = null, de = null, visto = null, turno = 0;
+  var caja = document.createElement("div"), h = null, de = null, visto = null, turno = 0, espera = false, sigue = null;
   caja.className = "horario-cli";
   caja.hidden = true;
   // Detrás del campo; si va en una fila de dos, detrás de la fila.
   var campo = op.tras.closest(".rejilla-2") || op.tras.closest(".campo");
   campo.parentNode.insertBefore(caja, campo.nextSibling);
   function problemas() {
-    if (!h || !h.semanal) return [];
-    return op.momentos().map(function (x, i) {
+    if (!h || h.tipo !== "juridica") return [];
+    if (h.cerrado) return [h.cerrado];
+    if (!h.semanal) return [];
+    var ms = op.momentos(), a = String((ms[0] || {}).v || ""), b = String((ms[1] || {}).v || "");
+    var fuera = ms.map(function (x, i) {
       var v = String(x.v || ""), dia = v.slice(0, 10), hora = v.slice(11, 16);
       if (!/^\d{4}-\d\d-\d\d$/.test(dia)) return null;
       var tramos = tramosDel(h, dia);
@@ -2482,50 +2540,76 @@ function vigilarHorario(op) {
       return x.t + " (" + diaLargo(dia) + (hora && hora !== "00:00" ? ", " + hora : "") + "): ese día " +
         (tramos.length ? "abre " + tramosTexto(tramos) : "no abre");
     }).filter(Boolean);
+    // Empieza y termina abierto, pero cierra en medio.
+    if (!fuera.length && a.length > 10 && b.slice(0, 10) === a.slice(0, 10) && b > a &&
+        a.slice(11, 16) !== "00:00" && !tramosDel(h, a.slice(0, 10)).some(function (t) {
+          return a.slice(11, 16) >= t[0] && b.slice(11, 16) <= t[1]; }))
+      fuera.push("Cierra en medio: ese día abre " + tramosTexto(tramosDel(h, a.slice(0, 10))));
+    return fuera;
   }
   function firma() { return de + "|" + op.momentos().map(function (x) { return x.v; }).join("|"); }
   function pintar() {
     if (visto !== null && visto !== firma() && op.boton.textContent === "Guardar igualmente") op.boton.textContent = "Guardar";
-    caja.hidden = !h || h.tipo !== "juridica";
+    caja.hidden = !espera && (!h || h.tipo !== "juridica");
     if (caja.hidden) return;
+    if (!h) { caja.className = "horario-cli"; caja.textContent = "Consultando su horario en Google…"; return; }
     var p = problemas();
     var dias = op.momentos().map(function (x) { return String(x.v || "").slice(0, 10); })
       .filter(function (d, i, a) { return d.length === 10 && a.indexOf(d) === i; });
-    caja.className = "horario-cli" + (p.length || h.cerrado ? " horario-cli--mal" : "");
+    caja.className = "horario-cli" + (p.length || (h.candidatos && !h.semanal) ? " horario-cli--mal" : "");
     caja.innerHTML = (h.cerrado ? "<b>" + esc(h.cerrado) + "</b><br>" : "") +
-      (!h.semanal ? "Este cliente no tiene horario en su ficha." + (h.error ? " " + esc(h.error) : "")
+      (h.cerrado ? "" : !h.semanal ? "No sé qué horario tiene esta empresa." + (h.error ? " " + esc(h.error) : h.candidatos || h.lugar ? "" : " No está en Google: escríbelo en su ficha.")
         : (p.length ? "<b>Fuera del horario del cliente.</b><br>" + p.map(esc).join("<br>") : "") +
           (p.length ? "" : dias.length ? dias.map(function (d) { return "Horario del " + esc(diaLargo(d)) + ": <b>" + tramosTexto(tramosDel(h, d)) + "</b>"; }).join("<br>")
             : semanaTexto(h.semanal)) +
-          "<small>" + fuenteHorario(h) + "</small>");
+          "<small>" + fuenteHorario(h) + "</small>") +
+      (h.candidatos || h.lugar ? '<div class="fh-negocio">' + negocioHTML(h) + "</div>" : "");
   }
   function mirar() {
     var id = op.cliente();
     if (String(id || "") === String(de || "")) { pintar(); return; }
     de = id; h = null;
-    pintar();
-    if (!id) return;
+    var cli = (cache.clientes || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    espera = !!id && !(cli && cli.tipo !== "juridica");
     var este = ++turno;
-    api("/api/admin/clientes/" + id + "/horario").then(function (r) {
-      if (este !== turno) return;
-      h = r;
-      if (inicial === null) inicial = firma();
-      pintar();
-    }).catch(function () {});
+    pintar();
+    if (!espera) { listo(); return; }
+    pedirHorario(id).catch(function () { return { tipo: "juridica", semanal: null, dias: {}, error: "No se pudo consultar." }; })
+      .then(function (r) {
+        if (este !== turno) return;
+        h = r; espera = false;
+        pintar(); listo();
+      });
   }
-  // Lo que traía el registro al abrirlo (solo si ya existía).
-  var inicial = op.nuevo === false ? null : "";
+  // Se pulsó Guardar antes de saber el horario: ahora sí se guarda (o avisa).
+  function listo() {
+    if (!sigue) return;
+    var t = sigue; sigue = null;
+    op.boton.disabled = false; op.boton.textContent = t;
+    if (document.body.contains(op.boton)) op.boton.click();
+  }
   op.zona.addEventListener("change", function () { setTimeout(mirar, 0); });
   op.zona.addEventListener("input", function () { setTimeout(pintar, 0); });
+  activarNegocio(caja, function () { return de; }, function () { return h; }, function (r) { h = r; visto = ""; pintar(); });
   mirar();
+  // Lo que traía el registro al abrirlo (solo si ya existía).
+  var inicial = op.nuevo === false ? firma() : "";
   return {
     frena: function () {
-      if (!problemas().length || firma() === visto || firma() === inicial) return false;
+      mirar();
+      if (espera) {
+        if (!sigue) sigue = op.boton.textContent;
+        op.boton.disabled = true; op.boton.textContent = "Mirando su horario…";
+        return true;
+      }
+      var duda = h && h.candidatos && !h.semanal && !h.corrige;
+      if ((!duda && !problemas().length) || firma() === visto || firma() === inicial) return false;
       visto = firma();
       pintar();
       caja.scrollIntoView({ block: "center" });
       op.boton.textContent = "Guardar igualmente";
-      avisar("Está fuera del horario del cliente. Si quieres dejarlo así, pulsa «Guardar igualmente»", "err");
+      avisar((duda ? "No sé el horario de esta empresa: dime cuál es en Google" : "Está fuera del horario del cliente") +
+             ". Si quieres dejarlo así, pulsa «Guardar igualmente»", "err");
       return true;
     }
   };
@@ -4785,11 +4869,18 @@ function verFichaCliente() {
       pintarFotos($("#vista"));
 
       // Manejadores.
-      if ($("#fc-horario")) api("/api/admin/clientes/" + c.id + "/horario").then(function (h) {
+      if ($("#fc-horario")) pedirHorario(c.id).then(function (h) {
         var el = $("#fc-horario");
-        if (el) el.innerHTML = (h.cerrado ? "<b>" + esc(h.cerrado) + "</b><br>" : "") +
+        function pinta() {
+          c.google_place_id = h.lugar || null;
+          el.innerHTML = (h.cerrado ? "<b>" + esc(h.cerrado) + "</b><br>" : "") +
           (h.semanal ? semanaTexto(h.semanal) + '<br><small style="color:var(--muted-2)">' + fuenteHorario(h) + "</small>"
-                     : "Sin poner" + (h.error ? ". " + esc(h.error) : ""));
+                     : "Sin poner" + (h.error ? ". " + esc(h.error) : "")) +
+          (puedeVer("clientes") && (h.candidatos || h.lugar) ? '<div class="fh-negocio">' + negocioHTML(h) + "</div>" : "");
+        }
+        if (!el) return;
+        activarNegocio(el, function () { return c.id; }, function () { return h; }, function (r) { h = r; pinta(); });
+        pinta();
       }).catch(function () { if ($("#fc-horario")) $("#fc-horario").textContent = "No se pudo consultar"; });
       $("#fc-volver").addEventListener("click", function () { ir("clientes"); });
       $("#fc-editar").addEventListener("click", desdeFicha(function () { abrirFormulario("clientes", c); }));
@@ -10716,7 +10807,7 @@ function verConfiguracion() {
       }).join("") +
       '<button class="btn btn--amber btn--sm" id="cf-soc-nueva">' + svg(ico.mas) + "Nueva sociedad</button></div>" +
       '<div class="tarjeta" style="max-width:760px;margin-top:16px"><h3>Horario de los clientes en Google</h3>' +
-      "<p>" + (hayGoogle ? "<b>Hay una clave guardada.</b> El horario de los clientes enlazados se consulta en Google al abrir su ficha y al agendar."
+      "<p>" + (hayGoogle ? "<b>Hay una clave guardada.</b> A las empresas se les busca el horario en Google al abrir su ficha y al ponerles una visita, una obra o una cita."
         : "Sin clave: el horario de cada cliente se escribe a mano en su ficha.") + "</p>" +
       '<div class="campo" style="max-width:460px"><label for="cf-google">' + (hayGoogle ? "Cambiar la clave (en blanco, quitarla)" : "Clave de Google") +
         '</label><input id="cf-google" type="password" autocomplete="off" placeholder="' + (hayGoogle ? "••••••••" : "Pégala aquí") + '"></div>' +
