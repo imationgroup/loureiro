@@ -327,7 +327,7 @@ Una subcategoría es una carpeta dentro de la categoría. Se crea con:
 
     python scripts/nueva-subcategoria.py albanileria tratamiento-de-humedades "Tratamiento de humedades" "Descripción corta."
 
-El guion hace la página y los menús. Los posts van dentro de su carpeta y su
+El guion hace la página y el apartado «Subcategorías» (portada, categoría y hermanas). Los posts van dentro de su carpeta y su
 tarjeta en la subcategoría, la categoría y `/blog/`. Después, como siempre,
 `scripts/generar-sitemap.py`.
 

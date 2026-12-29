@@ -74,10 +74,34 @@
   .cats a svg{ width:26px; height:26px; padding:5px; }
 }
 
-/* Subcategorías: la segunda fila, más pequeña y sin icono. */
-.cats:has(+ .cats--sub){ margin-bottom:14px; }
-.cats--sub a{ font-size:.86rem; padding:7px 16px; }
-@media (max-width:560px){ .cats--sub a{ font-size:.82rem; padding:7px 14px; } }
+/* ── Subcategorías ───────────────────────────────────────────────────
+   Un apartado propio y no otra fila de botones: las categorías son
+   píldoras blancas; esto, un recuadro con título y fichas con su
+   descripción. Lo escribe scripts/nueva-subcategoria.py.            */
+.subcats{
+  background:var(--sand); border-left:4px solid var(--amber);
+  border-radius:var(--r); padding:clamp(20px,2.6vw,30px);
+  margin-bottom:clamp(30px,4vw,44px);
+}
+.subcats__cab{ display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 20px; margin-bottom:16px; }
+.subcats h2{ font-size:1.15rem; margin:0; }
+.subcats__cab a{ font-size:.9rem; font-weight:600; color:var(--amber-txt); }
+.subcats__fichas{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr)); gap:14px; }
+.subcat{
+  display:flex; align-items:flex-start; gap:14px; padding:16px 18px;
+  background:var(--white); border:1px solid var(--line); border-radius:10px;
+  text-decoration:none; color:var(--txt);
+  transition:border-color .2s var(--ease), box-shadow .2s var(--ease);
+}
+.subcat:hover{ border-color:var(--amber); box-shadow:var(--sh); }
+.subcat svg{ width:26px; height:26px; flex:none; margin-top:1px; fill:var(--amber-soft); stroke:var(--amber-txt); stroke-width:1.6; stroke-linejoin:round; }
+.subcat span{ display:flex; flex-direction:column; gap:3px; }
+.subcat small{ font-size:.74rem; font-weight:600; color:var(--muted); }
+.subcat b{ font-family:var(--ff-head); font-size:1.02rem; font-weight:700; }
+.subcat em{ font-style:normal; font-size:.88rem; line-height:1.5; color:var(--muted); }
+.subcat.is-on{ border:2px solid var(--amber); }
+.subcat.is-on em{ color:var(--amber-txt); font-weight:600; }
+.subcats__lista{ font-size:clamp(1.3rem,2.4vw,1.6rem); margin:0 0 20px; }
 
 .vacio{
   color:var(--muted); background:var(--sand);

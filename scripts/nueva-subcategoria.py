@@ -4,10 +4,11 @@
     python scripts/nueva-subcategoria.py albanileria tratamiento-de-humedades \
         "Tratamiento de humedades" "Condensación, moho y filtraciones: de dónde vienen y cómo se arreglan."
 
-    python scripts/nueva-subcategoria.py --menus     # solo rehace los menús
+    python scripts/nueva-subcategoria.py --menus     # solo rehace el apartado
 
 Crea /blog/<categoria>/<subcategoria>/ a partir de la página de la categoría y
-rehace el menú de subcategorías en la categoría y en todas sus hermanas. Los
+rehace el apartado «Subcategorías» en la portada del blog, la categoría y sus
+hermanas. Los
 posts van dentro de esa carpeta, y su tarjeta se pone en tres sitios: la
 subcategoría, su categoría y la portada del blog.
 
@@ -24,6 +25,8 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 BLOG = RAIZ / "blog"
 WEB = "https://loureirosoluciones.es"
+CARPETA = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10'
+           'a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>')
 MENU = re.compile(r"[ \t]*<!-- subcategorías -->.*?<!-- /subcategorías -->\n", re.S)
 
 
@@ -51,22 +54,50 @@ def cambiar(texto: str, patron: str, nuevo: str) -> str:
     return texto
 
 
-def rehacer_menus(categoria: Path):
-    """El mismo menú en la categoría y en cada subcategoría, con la suya marcada."""
-    hijas = subcategorias(categoria)
-    base = f"/blog/{categoria.name}/"
-    for pagina in [categoria, *hijas]:
-        enlaces = [(base, f"Todo en {nombre_de(categoria)}", pagina == categoria)]
-        enlaces += [(f"{base}{h.name}/", nombre_de(h), pagina == h) for h in hijas]
-        menu = "" if not hijas else (
-            "      <!-- subcategorías -->\n"
-            f'      <nav class="cats cats--sub" aria-label="Subcategorías de {html.escape(nombre_de(categoria))}">\n'
-            + "".join(f'      <a href="{u}"{" class=" + chr(34) + "is-on" + chr(34) if puesta else ""}>'
-                      f"<span>{html.escape(t)}</span></a>\n" for u, t, puesta in enlaces)
-            + "      </nav>\n      <!-- /subcategorías -->\n")
-        texto = MENU.sub("", leer(pagina / "index.html"))
-        fin = texto.index("</nav>", texto.index('<nav class="cats"')) + len("</nav>\n")
-        escribir(pagina / "index.html", texto[:fin] + menu + texto[fin:])
+def descripcion_de(carpeta: Path) -> str:
+    """La frase que va debajo del <h1>."""
+    return html.unescape(re.search(r"</h1>\s*<p>(.*?)</p>", leer(carpeta / "index.html"), re.S).group(1)).strip()
+
+
+def poner_apartado(pagina: Path, titulo: str, hijas: list[Path], volver: str = "", lista: str = ""):
+    """El apartado de subcategorías, debajo de los botones de categorías."""
+    fichas = ""
+    for h in hijas:
+        aqui = h == pagina.parent
+        # En la portada del blog, cada una dice de qué categoría es.
+        de = f"<small>{html.escape(nombre_de(h.parent))}</small>" if pagina.parent == BLOG else ""
+        fichas += (
+            f'        <a class="subcat{" is-on" if aqui else ""}" href="/blog/{h.parent.name}/{h.name}/"'
+            f'{" aria-current=" + chr(34) + "page" + chr(34) if aqui else ""}>\n'
+            f"          {CARPETA}\n"
+            f"          <span>{de}<b>{html.escape(nombre_de(h))}</b>"
+            f"<em>{'Estás aquí' if aqui else html.escape(descripcion_de(h))}</em></span>\n        </a>\n")
+    bloque = "" if not hijas else (
+        "    <!-- subcategorías -->\n"
+        '    <nav class="subcats" aria-labelledby="subcats-t">\n'
+        f'      <div class="subcats__cab"><h2 id="subcats-t">{html.escape(titulo)}</h2>{volver}</div>\n'
+        f'      <div class="subcats__fichas">\n{fichas}      </div>\n    </nav>\n'
+        + (f'    <h2 class="subcats__lista">{html.escape(lista)}</h2>\n' if lista else "")
+        + "    <!-- /subcategorías -->\n")
+    texto = MENU.sub("", leer(pagina))
+    fin = texto.index("</nav>", texto.index('<nav class="cats"')) + len("</nav>\n")
+    escribir(pagina, texto[:fin] + bloque + texto[fin:])
+
+
+def rehacer_menus():
+    """En la portada del blog, en cada categoría y en cada subcategoría."""
+    categorias = sorted((d for d in BLOG.iterdir() if (d / "index.html").exists()), key=nombre_de)
+    todas = []
+    for c in categorias:
+        hijas, nombre = subcategorias(c), nombre_de(c)
+        todas += hijas
+        poner_apartado(c / "index.html", f"Subcategorías de {nombre}", hijas,
+                       lista=f"Todos los artículos de {nombre}")
+        for h in hijas:
+            poner_apartado(h / "index.html", f"Subcategorías de {nombre}", hijas,
+                           volver=f'<a href="/blog/{c.name}/">← Ver todo {html.escape(nombre)}</a>',
+                           lista=f"Artículos de {nombre_de(h)}")
+    poner_apartado(BLOG / "index.html", "Subcategorías", todas)
 
 
 def crear(categoria: Path, slug: str, nombre: str, descripcion: str):
@@ -104,8 +135,7 @@ def crear(categoria: Path, slug: str, nombre: str, descripcion: str):
 def main():
     args = sys.argv[1:]
     if args == ["--menus"]:
-        for categoria in (d for d in BLOG.iterdir() if (d / "index.html").exists()):
-            rehacer_menus(categoria)
+        rehacer_menus()
         return
     if len(args) != 4:
         sys.exit(__doc__)
@@ -113,7 +143,7 @@ def main():
     if not (categoria / "index.html").exists():
         sys.exit(f"No existe la categoría blog/{args[0]}/")
     crear(categoria, *args[1:])
-    rehacer_menus(categoria)
+    rehacer_menus()
     print(f"Creada: /blog/{args[0]}/{args[1]}/")
 
 
