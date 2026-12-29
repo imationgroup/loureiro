@@ -847,6 +847,15 @@ CREATE TABLE IF NOT EXISTS cita_avisos_enviados (
   enviado  TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (cita_id, minutos, inicio)
 );
+-- De qué ha avisado ya el repaso de horarios (repaso_horarios.py).
+CREATE TABLE IF NOT EXISTS horario_avisos (
+  que     TEXT NOT NULL,      -- obra | visita | cita
+  ref     INTEGER NOT NULL,
+  cuando  TEXT NOT NULL,
+  pasa    TEXT NOT NULL,
+  creado  TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (que, ref, cuando, pasa)
+);
 
 CREATE INDEX IF NOT EXISTS idx_costes_obra       ON costes(obra_id);
 CREATE INDEX IF NOT EXISTS idx_ingresos_obra     ON ingresos(obra_id);

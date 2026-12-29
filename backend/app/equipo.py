@@ -37,7 +37,8 @@ HORAS_RECUPERAR = 2
 # Más margen que cuando lo pide uno mismo: el correo llega sin que lo espere.
 HORAS_RESTABLECER = 24
 # Los correos automáticos al equipo (cobros, citas y recordatorios) están
-# apagados (pedido el 2026-12-22). True los vuelve a encender. No afecta a
+# apagados (pedido el 2026-12-22). True los vuelve a encender. No afecta al
+# repaso de horarios (repaso_horarios.py, pedido después con correo) ni a
 # invitaciones, contraseñas, solicitudes de la web ni a lo que va a clientes.
 CORREOS_EQUIPO = False
 
