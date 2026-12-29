@@ -314,6 +314,12 @@ def _avisar(cita_id: int, destinatarios: list[int], ahora: datetime):
     versiones = cita_formateada(cita_id)
     if not versiones:
         return
+    try:
+        from .horarios import aviso_de_cita
+        cerrado = aviso_de_cita(db.fila("SELECT * FROM citas WHERE id = ?", (cita_id,)))
+    except Exception:  # noqa: BLE001  (el recordatorio sale igual)
+        log.exception("no se pudo mirar el horario de la cita %s", cita_id)
+        cerrado = None
     for uid in destinatarios:
         try:
             u = usuario_por_id(uid)
@@ -323,7 +329,8 @@ def _avisar(cita_id: int, destinatarios: list[int], ahora: datetime):
             inicio = datetime.strptime(c["inicio"], FORMATO)
             falta = _cuanto_falta(inicio, ahora)
             donde = c.get("direccion_efectiva") or ""
-            cuerpo = " · ".join(x for x in (falta[0].upper() + falta[1:],
+            ojo = "Ojo: " + cerrado if cerrado and ve_clientes(u) else ""
+            cuerpo = " · ".join(x for x in (falta[0].upper() + falta[1:], ojo,
                                             c.get("cliente") or "", donde) if x)
             enviar_push(uid, {"titulo": f"⏰ {c['titulo']}", "cuerpo": cuerpo,
                               "url": "/admin/#agenda", "tag": f"cita-{cita_id}"},
@@ -331,6 +338,8 @@ def _avisar(cita_id: int, destinatarios: list[int], ahora: datetime):
             if CORREOS_EQUIPO and (u.get("email") or "").strip():
                 parrafos = [f"Te recordamos que tienes una cita {falta}.",
                             f"Qué: {c['titulo']}", f"Cuándo: {_cuando(c)}"]
+                if ojo:
+                    parrafos.append(ojo)
                 maps = None
                 if donde:
                     parrafos.append(f"Dónde: {donde}")

@@ -8,6 +8,9 @@ Sale de dos sitios:
   identificador, y así el horario es siempre el que tiene puesto hoy, con sus
   festivos de los próximos siete días. Solo se recuerda un rato en memoria,
   para no repetir la misma consulta (cada una cuenta en la cuota de Google).
+  Si no está enlazada, se busca sola por su nombre y su población (pedido el
+  2026-12-29): si solo encaja un negocio se enlaza, y si hay dudas se ofrecen
+  para elegir. A quien se marca como que no está en Google no se le busca más.
 - Del escrito a mano en su ficha (`clientes.horario`), si no está enlazado, si
   no hay clave de Google o si Google no contesta.
 
@@ -20,6 +23,7 @@ El horario son siete días, de lunes a domingo, cada uno con sus tramos:
 import json
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -39,12 +43,14 @@ MADRID = ZoneInfo("Europe/Madrid")
 PLACES = "https://places.googleapis.com/v1/places"
 DURA = 3600          # lo que vale una respuesta de Google
 DURA_FALLO = 120     # y un fallo, para no insistir en cada tecla
+DURA_BUSCA = 86400   # una búsqueda sin resultado claro
 TIPOS = ("fisica", "juridica")
 LEEN = ("clientes", "agenda", "visitas", "obras")
 
 _HORA = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 _LUGAR = re.compile(r"^[A-Za-z0-9_-]{10,300}$")
 _cache: dict[str, tuple[float, dict]] = {}
+_buscados: dict[str, tuple[float, list]] = {}
 
 
 # ── Persona física o jurídica ───────────────────────────────────────────
@@ -94,11 +100,21 @@ def completar_ficha(d: dict, existente: dict | None):
         d["horario"] = _limpiar(d["horario"])
     if d.get("google_place_id") and not _LUGAR.match(str(d["google_place_id"])):
         raise HTTPException(422, "Ese negocio de Google no es válido.")
+    # El enlace con Google solo se quita a propósito (google_descartado = 1).
+    # En blanco y sin decirlo es un formulario abierto antes de que se enlazara.
+    descarta = str(d.pop("google_descartado", None) or "") in ("1", "True")
+    if d.get("google_place_id"):
+        d["google_descartado"] = 0
+    elif descarta:
+        d["google_place_id"], d["google_descartado"] = None, 1
+    else:
+        d.pop("google_place_id", None)
     if (d.get("tipo") or e.get("tipo")) == "juridica":
         if d.get("apellidos") or e.get("apellidos"):
             d["apellidos"] = None
-    elif d.get("horario") or d.get("google_place_id") or e.get("horario") or e.get("google_place_id"):
+    else:
         d["horario"] = d["google_place_id"] = None
+        d["google_descartado"] = 0
 
 
 # ── El horario ──────────────────────────────────────────────────────────
@@ -250,6 +266,67 @@ def _de_google(lugar: str) -> dict:
     return res
 
 
+# ── Encontrar su negocio ────────────────────────────────────────────────
+
+def _palabras(texto: str | None) -> set[str]:
+    """Las palabras de un nombre, sin tildes, forma jurídica ni artículos."""
+    limpio = _FORMA.sub("", (texto or "").strip())
+    limpio = unicodedata.normalize("NFD", limpio.lower())
+    limpio = "".join(x for x in limpio if unicodedata.category(x) != "Mn")
+    return set(re.findall(r"[a-z0-9]+", limpio)) - {"de", "del", "la", "el", "los", "las", "y", "e", "o", "a", "os", "as", "do", "da"}
+
+
+def _buscar(texto: str) -> list[dict]:
+    r = _google(f"{PLACES}:searchText", "places.id,places.displayName,places.formattedAddress",
+                {"textQuery": texto, "languageCode": "es", "regionCode": "ES", "pageSize": 6})
+    return [{"id": p["id"], "nombre": (p.get("displayName") or {}).get("text") or "",
+             "direccion": p.get("formattedAddress") or ""} for p in r.get("places") or []]
+
+
+def _seguro(c: dict, lista: list[dict]) -> dict | None:
+    """El único negocio que es el del cliente sin lugar a dudas: mismo nombre y
+    misma población. Con varios locales en ella, el de su calle y número."""
+    suyo, pueblo = _palabras(c["nombre"]), _palabras(c["ciudad"] or c["ayuntamiento"])
+    if not pueblo or len("".join(suyo)) < 4:
+        return None
+    def encaja(x):
+        otro = _palabras(x["nombre"])
+        return pueblo <= _palabras(x["direccion"]) and \
+            (suyo <= otro or (len(otro - pueblo) >= 2 and otro - pueblo <= suyo))
+    iguales = [x for x in lista if encaja(x)]
+    if len(iguales) > 1 and c["direccion"] and c["numero"]:
+        calle = _palabras(f"{c['direccion']} {c['numero']}")
+        iguales = [x for x in iguales if calle <= _palabras(x["direccion"])]
+    return iguales[0] if len(iguales) == 1 else None
+
+
+def _enlazar(c: dict, lugar: str | None):
+    """Guarda cuál es su negocio, o que no está en Google (None)."""
+    with db.tx() as con:
+        con.execute("UPDATE clientes SET google_place_id = ?, google_descartado = ? WHERE id = ?",
+                    (lugar, 0 if lugar else 1, c["id"]))
+    c["google_place_id"], c["google_descartado"] = lugar, 0 if lugar else 1
+
+
+def _encontrar(c: dict) -> dict:
+    """Busca el negocio de una empresa sin enlazar. Lo enlaza si está claro."""
+    texto = " ".join(x for x in (c["nombre"], c["ciudad"] or c["ayuntamiento"]) if x)
+    ahora, visto = time.monotonic(), _buscados.get(texto)
+    if visto and visto[0] > ahora:
+        lista = visto[1]
+    else:
+        try:
+            lista = _buscar(texto)
+        except ErrorGoogle as e:
+            return {"error": str(e)}
+        _buscados[texto] = (ahora + DURA_BUSCA, lista)
+    bueno = _seguro(c, lista)
+    if bueno:
+        _enlazar(c, bueno["id"])
+        return {}
+    return {"candidatos": lista, "error": None if lista else "Google no encuentra ningún negocio con ese nombre."}
+
+
 def _cliente(u: dict, id_: int) -> dict:
     exigir(u, *LEEN)
     cond, params = clientes_suyos(u)
@@ -262,15 +339,59 @@ def _cliente(u: dict, id_: int) -> dict:
 @router.get("/clientes/{id_}/horario")
 def ver_horario(id_: int, u: dict = Depends(sesion_actual)):
     """El horario de hoy de un cliente, y de dónde sale."""
-    c = _cliente(u, id_)
+    return _horario(_cliente(u, id_))
+
+
+def _horario(c: dict) -> dict:
     if c["tipo"] != "juridica":
         return {"tipo": c["tipo"], "fuente": None, "semanal": None, "dias": {}}
-    g = _de_google(c["google_place_id"]) if c["google_place_id"] else {}
+    g = _encontrar(c) if not c["google_place_id"] and not c["google_descartado"] else {}
+    if c["google_place_id"]:
+        g = _de_google(c["google_place_id"])
+    comun = {"tipo": "juridica", "lugar": c["google_place_id"], "candidatos": g.get("candidatos")}
     if g.get("semanal"):
-        return {"tipo": "juridica", "fuente": "google", **g}
+        return {**g, **comun, "fuente": "google"}
     mano = _a_mano(c["horario"])
-    return {"tipo": "juridica", "fuente": "mano" if mano else None, "semanal": mano, "dias": {},
+    return {**comun, "fuente": "mano" if mano else None, "semanal": mano, "dias": {},
             "negocio": g.get("negocio"), "url": g.get("url"), "cerrado": g.get("cerrado"), "error": g.get("error")}
+
+
+class Negocio(BaseModel):
+    lugar: str | None = Field(default=None, max_length=300)
+
+
+@router.put("/clientes/{id_}/horario/negocio")
+def elegir_negocio(id_: int, n: Negocio, u: dict = Depends(sesion_actual)):
+    """Desde el aviso al agendar: cuál de los de Google es, o ninguno."""
+    c = _cliente(u, id_)
+    if c["tipo"] != "juridica":
+        raise HTTPException(422, "Solo las empresas tienen horario.")
+    if n.lugar and not _LUGAR.match(n.lugar):
+        raise HTTPException(422, "Ese negocio de Google no es válido.")
+    _enlazar(c, n.lugar or None)
+    return _horario(c)
+
+
+def aviso_de_cita(cita: dict) -> str | None:
+    """Para el recordatorio: si a esa hora el cliente no abre. Se vuelve a mirar
+    entonces porque Google solo da los festivos con siete días de antelación."""
+    o = db.fila("SELECT cliente_id, cliente_final_id FROM obras WHERE id = ?", (cita.get("obra_id"),)) or {}
+    id_ = cita.get("cliente_final_id") or cita.get("cliente_id") or o.get("cliente_final_id") or o.get("cliente_id")
+    c = db.fila("SELECT * FROM clientes WHERE id = ? AND tipo = 'juridica'", (id_,))
+    if not c:
+        return None
+    h = _horario(c)
+    if h.get("cerrado"):
+        return h["cerrado"]
+    if not h["semanal"]:
+        return None
+    dia, hora = cita["inicio"][:10], cita["inicio"][11:16]
+    tramos = h["dias"].get(dia, h["semanal"][date.fromisoformat(dia).weekday()])
+    if not tramos:
+        return "Ese día el cliente no abre."
+    if hora and hora != "00:00" and not any(a <= hora < b for a, b in tramos):
+        return "A esa hora el cliente está cerrado: abre " + " y ".join(f"{a}–{b}" for a, b in tramos) + "."
+    return None
 
 
 class Busqueda(BaseModel):
@@ -280,14 +401,11 @@ class Busqueda(BaseModel):
 @router.post("/horarios/buscar")
 def buscar(b: Busqueda, u: dict = Depends(sesion_actual)):
     """Los negocios de Google que encajan, para enlazar la ficha con el suyo."""
-    exigir(u, "clientes")
+    exigir(u, *LEEN)
     try:
-        r = _google(f"{PLACES}:searchText", "places.id,places.displayName,places.formattedAddress",
-                    {"textQuery": b.texto, "languageCode": "es", "regionCode": "ES", "pageSize": 6})
+        return _buscar(b.texto)
     except ErrorGoogle as e:
         raise HTTPException(502, str(e))
-    return [{"id": p["id"], "nombre": (p.get("displayName") or {}).get("text") or "",
-             "direccion": p.get("formattedAddress") or ""} for p in r.get("places") or []]
 
 
 @router.get("/horarios/google")
@@ -308,4 +426,5 @@ def guardar_clave(c: Clave, u: dict = Depends(sesion_actual)):
         con.execute("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
                     "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor", (CLAVE, c.clave.strip()))
     _cache.clear()
+    _buscados.clear()
     return {"activo": bool(_clave())}
