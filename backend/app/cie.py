@@ -38,7 +38,7 @@ MAX_CIRCUITOS = 8
 
 # Lo que se puede escribir. Es, campo a campo, lo que tiene el impreso.
 CAMPOS = (
-    "cliente_id", "obra_id",
+    "cliente_id", "cliente_final_id", "obra_id",
     "titular", "titular_nif", "emplazamiento", "numero_via", "piso", "ref_catastral",
     "provincia", "ayuntamiento", "distribuidora", "uso", "superficie",
     "tipo_instalacion", "grado",
@@ -93,6 +93,7 @@ class Certificado(BaseModel):
     instalador_nif: str | None = Field(default=None, max_length=20)
     fecha: str | None = None
     cliente_id: int | None = None
+    cliente_final_id: int | None = None
     obra_id: int | None = None
     usuario_id: int | None = None
     circuitos: list[Circuito] = []

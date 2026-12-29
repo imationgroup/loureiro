@@ -723,8 +723,7 @@ var MODULOS = {
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
       // Como en la visita: el cliente es a quien se factura; el cliente final,
       // la casa donde es la cita. La dirección sale del final (o del cliente).
-      { c: "cliente_final_id", t: "Cliente final", tipo: "busca", de: "clientes", mitad: true,
-        placeholder: "Vacío = el mismo cliente", etiqueta: function (c) { return nombreCliente(c); } },
+      { c: "cliente_final_id", t: "Cliente final", tipo: "ref", de: "clientes", mitad: true },
       { c: "obra_id", t: "Obra", tipo: "ref", de: "obras" },
       // Una cita de tipo visita se enlaza con su visita (notas y fotos).
       { c: "visita_id", t: "Visita", tipo: "ref", de: "visitas", soloSi: { campo: "tipo", valores: ["visita"] },
@@ -781,8 +780,7 @@ var MODULOS = {
       // cliente final, la casa donde se trabaja.
       { c: "cliente_id", t: "Cliente", req: true, tipo: "busca", de: "clientes", mitad: true,
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
-      { c: "cliente_final_id", t: "Cliente final", tipo: "busca", de: "clientes", mitad: true,
-        placeholder: "Vacío = el mismo cliente", etiqueta: function (c) { return nombreCliente(c); } },
+      { c: "cliente_final_id", t: "Cliente final", tipo: "ref", de: "clientes", mitad: true },
       { c: "email", t: "Email", tipo: "email", mitad: true },
       { c: "telefono", t: "Teléfono", mitad: true },
       { c: "servicio", t: "Servicio", mitad: true },
@@ -811,7 +809,8 @@ var MODULOS = {
       { c: "titulo", t: "Título", ayuda: "Opcional. Por ejemplo: pedido de azulejo" },
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
         placeholder: "Opcional", etiqueta: function (c) { return nombreCliente(c); } },
-      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras", mitad: true,
+      { c: "cliente_final_id", t: "Cliente final", tipo: "ref", de: "clientes", mitad: true },
+      { c: "obra_id", t: "Obra", tipo: "ref", de: "obras",
         ayuda: "Cliente y obra son opcionales: una nota puede no ser de nadie" },
       { c: "contenido", t: "Nota", tipo: "area", req: true,
         ayuda: "Admite **negrita**, listas empezando la línea con «- » y títulos con «## »" }
@@ -925,6 +924,11 @@ var MODULOS = {
       { c: "nif", t: "NIF / CIF", mitad: true },
       { c: "telefono", t: "Teléfono", mitad: true },
       { c: "email", t: "Email", tipo: "email", mitad: true },
+      // Subcontratistas: ver backend/app/subcontratistas.py.
+      { c: "subcontratista", t: "Es subcontratista", tipo: "check",
+        ayuda: "Nos encarga trabajos para sus propios clientes. Se le presupuesta y factura a él" },
+      { c: "subcontratista_id", t: "Viene del subcontratista", tipo: "ref", de: "clientes",
+        ayuda: "Si este cliente nos lo ha dado un subcontratista, elige cuál. Saldrá como cliente final suyo" },
       { c: "direccion", t: "Dirección", ayuda: "La calle, sin el número" },
       { c: "numero", t: "Número", mitad: true, placeholder: "12, s/n" },
       { c: "piso", t: "Piso y puerta", mitad: true, placeholder: "3º B" },
@@ -974,24 +978,17 @@ var MODULOS = {
     recurso: "obras", especial: "obras",
     horario: [["fecha_inicio", "El inicio"], ["fecha_fin_prevista", "El fin previsto"]],
     // Al elegir el cliente se copia su dirección (ver abrirFormulario).
-    // Si el presupuesto elegido tiene cliente final, la dirección es la de
-    // ese cliente: la obra se hace en su casa, aunque la pague otro.
+    // Con cliente final, la suya: la obra se hace en su casa, aunque la pague
+    // el subcontratista.
     direccionDe: { campo: "cliente_id", de: "clientes", final: function () {
-      var inp = $('#f-form [data-busca="presupuesto_id"]');
-      var campo = MODULOS.obras.campos.filter(function (c) { return c.c === "presupuesto_id"; })[0];
-      var op = inp && campo && buscaElegida(campo, inp.value);
-      if (!inp) {
-        var marcado = $("#f-presus input:checked");
-        op = marcado && { fila: (cache["documentos/presupuestos"] || []).filter(function (p) {
-          return String(p.id) === marcado.value; })[0] || {} };
-      }
-      return op && op.fila.cliente_final_id;
+      return ($("#c-cliente_final_id") || {}).value;
     } },
     campos: [
       { c: "titulo", t: "Título de la obra", req: true },
       { c: "sociedad_id", t: "Sociedad", tipo: "select", sociedad: "La de su presupuesto" },
       { c: "estado", t: "Estado", tipo: "lista", de: "listas/obra-estados", mitad: true },
       { c: "cliente_id", t: "Cliente", tipo: "ref", de: "clientes", mitad: true },
+      { c: "cliente_final_id", t: "Cliente final (la dirección de la obra)", tipo: "ref", de: "clientes" },
       { c: "presupuesto_id", t: "Presupuesto", tipo: "busca", de: "documentos/presupuestos", conModulo: "presupuestos",
         placeholder: "Escribe el número o el cliente",
         etiqueta: function (p) {
@@ -999,7 +996,8 @@ var MODULOS = {
         },
         filtra: function (p) { return p.estado !== "cancelado"; },
         trae: [{ campo: "importe_venta", de: "base" },
-               { campo: "cliente_id", de: "cliente_id" }],
+               { campo: "cliente_id", de: "cliente_id" },
+               { campo: "cliente_final_id", de: "cliente_final_id" }],
         // Al editar, casillas para marcar uno o varios (ver marcasDeObra). Un
         // buscador ya relleno solo sugiere lo que tiene escrito: no dejaba elegir.
         marcasAlEditar: true,
@@ -1131,8 +1129,7 @@ var MODULOS = {
       // final, la casa. Escribir el cliente deja solo sus obras.
       { c: "cliente_id", t: "Cliente", tipo: "busca", de: "clientes", mitad: true, filtraObras: "obra_id",
         placeholder: "Escribe para buscar el cliente", etiqueta: function (c) { return nombreCliente(c); } },
-      { c: "cliente_final_id", t: "Cliente final", tipo: "busca", de: "clientes", mitad: true,
-        placeholder: "Vacío = el mismo cliente", etiqueta: function (c) { return nombreCliente(c); } },
+      { c: "cliente_final_id", t: "Cliente final", tipo: "ref", de: "clientes", mitad: true },
       { c: "profesional_id", t: "Profesional", tipo: "ref", de: "profesionales", mitad: true, pordefecto: "profesionalGasto",
         soloAdmin: true },   // un miembro solo apunta gastos a su nombre: el servidor pone su ficha
       // El proveedor solo tiene sentido en lo que se compra fuera (no en la
@@ -1377,23 +1374,84 @@ function soloDelCliente(lista, cid, sel) {
   if (!cid) return lista;
   return lista.filter(function (o) {
     var de = o.cliente_id === undefined ? (o.fila || {}).cliente_id : o.cliente_id;
-    // También lo del cliente final: la factura va a su nombre (ver finalDe).
+    // También lo del cliente final (ver finalDe).
     return !de || String(de) === String(cid) || String(finalDe(o.fila || o)) === String(cid) ||
            String(o.id) === String(sel);
   });
 }
 // El cliente final (la casa donde se trabaja) de una visita, un presupuesto
-// o una obra. La obra no lo guarda: lo dice su presupuesto. Desde el
-// 2026-12-05 la factura sale por defecto a nombre del cliente final, y lo que
-// es suyo tiene que seguir ofreciéndose con él elegido.
-function finalDe(f) {
-  if (!f) return null;
-  if (f.cliente_final_id) return f.cliente_final_id;
-  if (f.presupuesto_id && f.titulo !== undefined) {
-    var p = (cache["documentos/presupuestos"] || []).filter(function (x) { return x.id === f.presupuesto_id; })[0];
-    return p ? p.cliente_final_id || null : null;
+// o una obra. Las facturas de antes del 2026-12-29 pueden ir a su nombre, y lo
+// que es suyo tiene que seguir ofreciéndose con él elegido.
+function finalDe(f) { return (f && f.cliente_final_id) || null; }
+
+// La casilla «Cliente final» de cualquier formulario. Solo sale si el cliente
+// es subcontratista, y ofrece los clientes que nos ha dado él. Lo que ya
+// estuviera guardado de antes se conserva mientras no se cambie el cliente.
+// «mando» es el campo del cliente (campoMando, si es un buscador).
+function montarFinal(mando, sel, campoMando) {
+  if (!mando || !sel) return;
+  var caja = sel.closest(".campo"), nota = document.createElement("small");
+  nota.className = "final-nota";
+  caja.appendChild(nota);
+  function idCli() {
+    if (!campoMando) return mando.value;
+    var op = buscaElegida(campoMando, mando.value);
+    return op ? String(op.id) : "";
   }
-  return null;
+  var extra = sel.value ? { de: idCli(), id: sel.value } : null;
+  function pintar(quiere) {
+    var id = idCli(), todos = cache.clientes || [], antes = sel.value;
+    var c = todos.filter(function (x) { return String(x.id) === id; })[0];
+    var esSub = !!(c && Number(c.subcontratista)), vale = extra && extra.de === id ? extra.id : "";
+    var lista = todos.filter(function (x) {
+      return String(x.id) !== id && (String(x.id) === vale || (esSub ? String(x.subcontratista_id) === id : !!vale));
+    });
+    var ajeno = vale && !lista.some(function (x) { return String(x.id) === vale; });
+    sel.innerHTML = '<option value="">' + (esSub ? "— sin indicar —" : "— el mismo cliente —") + "</option>" +
+      (ajeno ? '<option value="' + esc(vale) + '">(lo lleva otra persona)</option>' : "") +
+      lista.map(function (x) { return '<option value="' + x.id + '">' + esc(nombreCliente(x)) + "</option>"; }).join("");
+    sel.value = quiere === undefined ? antes : quiere;
+    if (sel.selectedIndex < 0) sel.value = "";
+    caja.hidden = !esSub && !vale;
+    nota.textContent = !esSub ? "" : lista.length ? "Los clientes de " + nombreCliente(c)
+      : "Aún no tiene clientes suyos. Se ponen en la ficha de cada uno, en «Viene del subcontratista»";
+    if (sel.value !== antes) sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  sel.refrescar = function () { pintar(); };
+  sel.ponerFinal = function (id) {
+    id = id ? String(id) : "";
+    if (id) extra = { de: idCli(), id: id };
+    pintar(id);
+  };
+  mando.addEventListener("change", sel.refrescar);
+  pintar();
+}
+
+// En los certificados, los datos del titular salen del cliente final si lo hay
+// y, si no, del cliente. Se rellena lo vacío o lo que se puso solo antes: lo
+// escrito a mano manda. «datosDe(cliente)» da { campo: valor }.
+function rellenarTitular(datosDe) {
+  var cli = $("#k-cliente_id"), fin = $("#k-cliente_final_id"), puesto = {};
+  function poner() {
+    var c = (cache.clientes || []).filter(function (x) { return String(x.id) === (fin.value || cli.value); })[0];
+    if (!c) return;
+    var datos = datosDe(c), traido = false;
+    Object.keys(datos).forEach(function (k) {
+      var el = $("#k-" + k);
+      if (!el || (el.value.trim() && el.value !== puesto[k])) return;
+      if (datos[k] && el.value !== datos[k]) traido = true;
+      el.value = puesto[k] = datos[k];
+    });
+    if (traido) avisar("Datos tomados de la ficha de " + nombreCliente(c));
+  }
+  montarFinal(cli, fin);
+  cli.addEventListener("change", poner);
+  fin.addEventListener("change", poner);
+}
+function titularYDireccion(c) {
+  var calle = [c.direccion, c.numero].filter(Boolean).join(" ");
+  return { titular: nombreCliente(c),
+           direccion: [[calle, c.piso].filter(Boolean).join(", "), c.ayuntamiento || c.ciudad].filter(Boolean).join(" · ") };
 }
 
 function pintarDatalist(id, ops) {
@@ -1875,7 +1933,8 @@ function celda(col, fila) {
         return "<option" + (o === v ? " selected" : "") + ">" + esc(o) + "</option>";
       }).join("") + "</select>";
   }
-  if (col.tipo === "nombreCliente") return esc(nombreCliente(fila)) || "—";
+  if (col.tipo === "nombreCliente") return (esc(nombreCliente(fila)) || "—") +
+    (Number(fila.subcontratista) ? ' <span class="tag tag--azul">Subcontratista</span>' : "");
   if (col.tipo === "tag") {
     var clase = "";
     if (v === "en curso" || v === "atendida" || v === "terminada") clase = " tag--verde";
@@ -2045,6 +2104,10 @@ function campoHTML(campo, valor, esNuevo) {
     return '<div class="campo" id="f-lineas"><div class="glin-filas"></div><div class="glin-pie">' +
       '<button type="button" class="btn btn--fant btn--sm" id="f-linea-mas">' + svg(ico.mas) + "Añadir línea</button>" +
       '<span id="f-lineas-total"></span></div></div>';
+  if (campo.tipo === "check")
+    return '<div class="campo campo--check"><label><input type="checkbox" id="c-' + campo.c + '" data-c="' + campo.c + '"' +
+      (Number(v) ? " checked" : "") + "><span>" + esc(campo.t) + "</span></label>" +
+      (campo.ayuda ? '<small style="color:var(--muted-2);font-size:.79rem">' + esc(campo.ayuda) + "</small>" : "") + "</div>";
   if (campo.tipo === "oculto")
     return '<input type="hidden" id="c-' + campo.c + '" data-c="' + campo.c + '" value="' + esc(v) + '">';
   var h = '<div class="campo"' +
@@ -2290,19 +2353,19 @@ function textoAvisos(avisos) {
 var DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
 // El formulario de cliente según el tipo: la razón social en vez del nombre y,
-// en las empresas, el horario. El CIF ya dice que es una empresa.
-function tipoDeCliente() {
-  var sel = $("#c-tipo"), nif = $("#c-nif");
+// en las empresas, el horario. El tipo se elige a mano (pedido el 2026-12-29).
+function tipoDeCliente(registro) {
+  var sel = $("#c-tipo");
   function pintar() {
     $('label[for="c-nombre"]').textContent = sel.value === "juridica" ? "Razón social *" : "Nombre *";
   }
   sel.addEventListener("change", pintar);
-  nif.addEventListener("change", function () {
-    if (sel.value === "juridica" ||
-        !/^(ES)?[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(nif.value.toUpperCase().replace(/[\s.\-]/g, ""))) return;
-    sel.value = "juridica";
-    sel.dispatchEvent(new Event("change", { bubbles: true }));
-    avisar("Ese CIF es de una empresa: queda como persona jurídica");
+  // De quién puede venir: solo de un subcontratista, y no de sí mismo.
+  var de = $("#c-subcontratista_id");
+  if (de) $$("option", de).forEach(function (o) {
+    var c = (cache.clientes || []).filter(function (x) { return String(x.id) === o.value; })[0];
+    if (!o.value) o.textContent = "— ninguno: es cliente directo —";
+    else if (c && !o.selected && (!Number(c.subcontratista) || (registro && registro.id === c.id))) o.remove();
   });
   pintar();
   editorHorario();
@@ -2774,6 +2837,14 @@ function abrirFormulario(clave, registro, inicial) {
 
     var marcas = $("#f-presus") ? marcasDeObra(registro, selCliente) : null;
 
+    // Antes que lo de las direcciones: al cambiar de cliente, el final del
+    // anterior tiene que haberse quitado ya.
+    var campoCli = campos.filter(function (c) { return c.c === "cliente_id"; })[0];
+    function prepararFinal() {
+      montarFinal(selCliente, $("#c-cliente_final_id"), campoCli && campoCli.tipo === "busca" ? campoCli : null);
+    }
+    if (selCliente && $("#c-cliente_final_id")) prepararFinal();
+
     // Al elegir en un desplegable con buscador, el campo que depende de él se
     // rellena solo (el importe de la obra sale del presupuesto). Si lo escrito
     // no es ninguna de las opciones se borra: dejar un texto a medias haría
@@ -2793,7 +2864,8 @@ function abrirFormulario(clave, registro, inicial) {
           if (!destino) return;
           var valor = op ? op.fila[t.de] : "";
           if (valor === null || valor === undefined) valor = "";
-          if (destino.hasAttribute("data-valor")) {
+          if (destino.ponerFinal) destino.ponerFinal(valor);
+          else if (destino.hasAttribute("data-valor")) {
             destino.dataset.valor = valor;
             destino.value = valor === "" ? "" : eur(valor);
           } else {
@@ -2868,7 +2940,7 @@ function abrirFormulario(clave, registro, inicial) {
 
     var lineasG = $("#f-lineas") ? editorLineasGasto(registro) : null;
     if (clave === "costes" && !(registro && registro.tiempo_id)) montarConcepto(!editando);
-    if (clave === "clientes") tipoDeCliente();
+    if (clave === "clientes") tipoDeCliente(registro);
     var vigila = m.horario ? vigilarHorario({
       nuevo: !editando, tras: $("#c-" + m.horario[m.horario.length - 1][0]), zona: $("#f-form"), boton: $("#f-guardar"),
       cliente: function () {
@@ -2881,8 +2953,7 @@ function abrirFormulario(clave, registro, inicial) {
         }
         // La casa a la que se va (el cliente final) o, si no hay, el cliente.
         var obra = (cache.obras || []).filter(function (o) { return String(o.id) === puesto("obra_id"); })[0];
-        return puesto("cliente_final_id") || (m.direccionDe && m.direccionDe.final && m.direccionDe.final()) ||
-               puesto("cliente_id") || (obra && (finalDe(obra) || obra.cliente_id));
+        return puesto("cliente_final_id") || puesto("cliente_id") || (obra && (finalDe(obra) || obra.cliente_id));
       },
       momentos: function () {
         return m.horario.map(function (x) { return { t: x[1], v: ($("#c-" + x[0]) || {}).value }; });
@@ -2924,7 +2995,10 @@ function abrirFormulario(clave, registro, inicial) {
         var el = $("#c-" + c);
         return !!el && (!el.value.trim() || el.value === puesto[c]);
       };
-      if (selCli) selCli.addEventListener("change", function () {
+      var copiarDireccion = function (forzar) {
+        if (forzar === true) ["direccion", "numero", "piso", "cp", "ciudad", "ayuntamiento"].forEach(function (c) {
+          if ($("#c-" + c)) puesto[c] = $("#c-" + c).value;
+        });
         var idDir = (m.direccionDe.final && m.direccionDe.final()) || selCli.value;
         var cli = (cache[m.direccionDe.de] || []).filter(function (x) {
           return String(x.id) === String(idDir);
@@ -2953,6 +3027,18 @@ function abrirFormulario(clave, registro, inicial) {
           puesto[c] = valor;
         });
         if (copiado) avisar("Dirección copiada de la ficha de " + nombreCliente(cli));
+      };
+      if (selCli) selCli.addEventListener("change", copiarDireccion);
+      // El cliente final manda en la dirección. Si ya hay otra que no se puso
+      // sola (la obra ya existía), se pregunta antes de cambiarla.
+      var selFin = $("#c-cliente_final_id");
+      if (selFin) selFin.addEventListener("change", function () {
+        var f = (cache.clientes || []).filter(function (x) { return String(x.id) === selFin.value; })[0];
+        var ajena = !libre("direccion") && f && String(f.direccion || "").trim() &&
+          llano([f.direccion, f.numero, f.piso].join(" ")) !==
+          llano(["direccion", "numero", "piso"].map(function (c) { return $("#c-" + c).value; }).join(" "));
+        if (ajena && !confirm("La obra ya tiene una dirección. ¿Cambiarla por la de " + nombreCliente(f) + "?")) return;
+        copiarDireccion(!!ajena);
       });
       // Nueva y con el cliente ya puesto (Crear obra desde un presupuesto):
       // la dirección se copia sin esperar a que alguien toque el cliente.
@@ -2977,13 +3063,14 @@ function abrirFormulario(clave, registro, inicial) {
         ponerDireccion(o ? direccionCompleta(o) : "", "Dirección de la obra puesta");
       });
       var clienteElegido = function (c) {
-        var inp = $('#f-form [data-busca="' + c + '"]');
-        var campo = campos.filter(function (x) { return x.c === c; })[0];
-        var op = inp && campo && buscaElegida(campo, inp.value);
+        var inp = $("#c-" + c), campo = campos.filter(function (x) { return x.c === c; })[0];
+        if (!inp || !campo) return null;
+        if (campo.tipo !== "busca") return (cache.clientes || []).filter(function (x) { return String(x.id) === inp.value; })[0] || null;
+        var op = buscaElegida(campo, inp.value);
         return op ? op.fila : null;
       };
       ["cliente_id", "cliente_final_id"].forEach(function (c) {
-        var inp = $('#f-form [data-busca="' + c + '"]');
+        var inp = $("#c-" + c);
         if (inp) inp.addEventListener("change", function () {
           var cli = clienteElegido("cliente_final_id") || clienteElegido("cliente_id");
           ponerDireccion(cli ? direccionCompleta(cli) : "",
@@ -2996,14 +3083,14 @@ function abrirFormulario(clave, registro, inicial) {
     if ($("#c-visita_id")) $("#c-visita_id").addEventListener("change", function () {
       var vis = (cache.visitas || []).filter(function (x) { return String(x.id) === $("#c-visita_id").value; })[0];
       if (!vis) return;
-      [["cliente_id", vis.cliente_id], ["cliente_final_id", vis.cliente_final_id]].forEach(function (par) {
-        var inp = $('#f-form [data-busca="' + par[0] + '"]');
-        if (!inp || inp.value.trim() || !par[1]) return;
-        var cli = (cache.clientes || []).filter(function (x) { return String(x.id) === String(par[1]); })[0];
-        if (!cli) return;
+      var inp = $('#f-form [data-busca="cliente_id"]'), fin = $("#c-cliente_final_id");
+      var cli = (cache.clientes || []).filter(function (x) { return x.id === vis.cliente_id; })[0];
+      if (inp && !inp.value.trim() && cli) {
         inp.value = nombreCliente(cli);
         inp.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      }
+      if (fin && fin.ponerFinal && !fin.value && vis.cliente_final_id && inp && cli && inp.value === nombreCliente(cli))
+        fin.ponerFinal(vis.cliente_final_id);
     });
     $$("#f-form [data-duracion]").forEach(function (caja) {
       var c = caja.dataset.duracion, oculto = $("#c-" + c);
@@ -3060,7 +3147,8 @@ function abrirFormulario(clave, registro, inicial) {
         var campo = m.campos.filter(function (c) { return c.c === el.dataset.c; })[0];
         var val = el.value.trim();
         if (campo.req && !val) falta = falta || campo.t;
-        if (campo.tipo === "eurofijo") {
+        if (campo.tipo === "check") datos[el.dataset.c] = el.checked ? 1 : 0;
+        else if (campo.tipo === "eurofijo") {
           // Vacío = sin importe conocido; no se manda, para no poner a cero
           // una obra antigua que lo tuviera escrito a mano.
           if (el.dataset.valor !== "") datos[el.dataset.c] = Number(el.dataset.valor);
@@ -3992,7 +4080,8 @@ function verObras() {
         var bruto = (o.importe_venta || 0) - (o.costes || 0), margen = margenNeto(bruto, o.sociedad_id);
         return "<tr><td><b>" + enlaceFicha("ficha_obra", o.id, esc(o.titulo)) + "</b>" + tagSociedad(o.sociedad_id) +
              "</td>" + (veClientes() ? "<td>" + (o.cliente && o.cliente_id && puedeVer("clientes")
-               ? enlaceFicha("ficha_cliente", o.cliente_id, esc(o.cliente)) : esc(o.cliente) || "—") + "</td>" : "") +
+               ? enlaceFicha("ficha_cliente", o.cliente_id, esc(o.cliente)) : esc(o.cliente) || "—") +
+               (o.cliente_final ? '<div class="fc-sub">para ' + esc(o.cliente_final) + "</div>" : "") + "</td>" : "") +
              '<td><span class="tag ' + claseEstadoObra(o.estado, res[5]) + '">' + esc(o.estado) + "</span></td>" +
              '<td><button class="btn btn--sm ' + (o.n_profesionales ? "btn--fant" : "btn--amber") +
              '" data-equipo="' + o.id + '" title="Asignar profesionales a esta obra">' +
@@ -4579,7 +4668,7 @@ function verFichaCliente() {
                      Math.round(aceptados.length / decididos.length * 100) + " %", "");
       // Lo que ha dejado el cliente: la suma del margen de sus obras.
       if (d.obras && obras.length && veImporteObra()) {
-        var benef = obras.reduce(function (a, o) { return a + margenNeto((o.importe_venta || 0) - (o.costes || 0), o.sociedad_id); }, 0);
+        var benef = obras.reduce(function (a, o) { return o.cliente_id !== c.id ? a : a + margenNeto((o.importe_venta || 0) - (o.costes || 0), o.sociedad_id); }, 0);
         h += metrica(eur(benef), etiquetaMargen() + " de sus obras", benef >= 0 ? "metrica--verde" : "metrica--rojo");
       }
       if (d.cuentas) {
@@ -4606,6 +4695,9 @@ function verFichaCliente() {
         dato("Email", c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") +
         (variasSociedades() ? dato("Sociedad", esc(sociedadDe(c.sociedad_id).nombre)) : "") +
         dato("Tipo", c.tipo === "juridica" ? "Persona jurídica" : "Persona física") +
+        (Number(c.subcontratista) ? dato("Subcontratista", "Sí: nos encarga trabajos para sus clientes") : "") +
+        (c.subcontratista_id ? dato("Viene de", enlaceFicha("ficha_cliente", c.subcontratista_id,
+          esc(nombreDe("clientes", c.subcontratista_id) || "su subcontratista"))) : "") +
         dato("NIF", esc(c.nif)) +
         (c.tipo === "juridica" ? dato("Horario", '<span id="fc-horario">Consultando…</span>') : "") +
         dato("Dirección", esc(dir)) +
@@ -4623,6 +4715,15 @@ function verFichaCliente() {
           : '<div class="vacia">Sin dirección en la ficha.</div>') +
         "</div></div>";
 
+      // Los clientes que nos ha dado, si es subcontratista.
+      if (Number(c.subcontratista)) {
+        var suyos = (cache.clientes || []).filter(function (x) { return x.subcontratista_id === c.id; });
+        h += seccion("Sus clientes", suyos.length, suyos.map(function (x) {
+          return "<tr><td><b>" + enlaceFicha("ficha_cliente", x.id, esc(nombreCliente(x))) + "</b></td><td>" +
+            (esc(x.telefono) || "—") + "</td><td>" + (esc(direccionCompleta(x)) || "—") + "</td></tr>";
+        }), "<th>Cliente</th><th>Teléfono</th><th>Dirección</th>");
+      }
+
       // Agenda: lo próximo con este cliente y la última vez que se le vio.
       if (d.citas) {
         h += '<div class="tarjeta fc-bloque"><h3>Agenda <span>' + plural(d.citas.proximas.length, "próxima", "próximas") + "</span></h3>" +
@@ -4636,6 +4737,8 @@ function verFichaCliente() {
         h += seccion("Obras", obras.length, obras.map(function (o) {
           var margen = margenNeto((o.importe_venta || 0) - (o.costes || 0), o.sociedad_id);
           return '<tr data-obra="' + o.id + '"><td><b>' + esc(o.titulo) + "</b>" +
+            (o.cliente_id !== c.id ? '<div class="fc-sub">como cliente final · la paga ' + esc(nombreDe("clientes", o.cliente_id) || "otro cliente") + "</div>"
+             : o.cliente_final_id ? '<div class="fc-sub">para ' + esc(nombreDe("clientes", o.cliente_final_id)) + "</div>" : "") +
             "</td>" +
             '<td><span class="tag ' + claseEstadoObra(o.estado, cache["listas/obra-estados"]) + '">' + esc(o.estado) + "</span></td>" +
             (veImporteObra() ? '<td class="num">' + eur(o.importe_venta) + "</td>" : "") + '<td class="num">' + eur(o.costes) + "</td>" +
@@ -4949,6 +5052,10 @@ function verFichaObra() {
           ? dt("Cliente", (puedeVer("clientes") && o.cliente_id ? enlaceFicha("ficha_cliente", o.cliente_id, esc(o.cliente)) : esc(o.cliente)) +
                (o.cliente_telefono ? ' · <a href="tel:' + esc(o.cliente_telefono.replace(/\s/g, "")) + '">' + esc(o.cliente_telefono) + "</a>" : ""))
           : "") +
+        (veClientes() && o.cliente_final
+          ? dt("Cliente final", (puedeVer("clientes") ? enlaceFicha("ficha_cliente", o.cliente_final_id, esc(o.cliente_final)) : esc(o.cliente_final)) +
+               (o.cliente_final_telefono ? ' · <a href="tel:' + esc(o.cliente_final_telefono.replace(/\s/g, "")) + '">' + esc(o.cliente_final_telefono) + "</a>" : ""))
+          : "") +
         dt("Dirección", dir ? esc(dir) + ' · <a href="#" id="fo-ruta">Cómo llegar</a>' : "") +
         dt(van.length > 1 ? "Presupuestos" : "Presupuesto", van.map(function (pres) {
           return esc(pres.numero || "#" + pres.id) + ' <span class="tag ' + claseEstadoDoc(pres.estado) + '">' +
@@ -5137,7 +5244,7 @@ function pintarMarcasPresus(caja, d, marcados, alCambiar) {
   total();
   return leer;
 }
-// El principal (del que salen el cliente final y las notas) va el primero, y no
+// El principal (del que salen las notas) va el primero, y no
 // cambia mientras siga marcado.
 function idsDeMarcados(o, ms) {
   var ids = ms.map(function (p) { return p.id; });
@@ -6128,6 +6235,7 @@ function obraDePresupuesto(p) {
     var sol = (cache.solicitudes || []).filter(function (x) { return String(x.id) === String(p.solicitud_id); })[0];
     var notas = String(p.notas_internas || "").trim() || textoDeSolicitud(sol);
     abrirFormulario("obras", null, { titulo: titulo, presupuesto_id: p.id, cliente_id: p.cliente_id || null,
+                                     cliente_final_id: p.cliente_final_id || null,
                                      importe_venta: p.base, notas: notas || null });
   });
 }
@@ -6152,7 +6260,7 @@ function nuevaFactura() {
   }).catch(error);
 }
 function facturaDeObra(o) {
-  // A nombre del cliente final de la obra si lo tiene (el de su presupuesto).
+  // Siempre a quien nos paga (el subcontratista), nunca al cliente final.
   cargarRef("documentos/presupuestos").then(function () {
     var van = (cache["documentos/presupuestos"] || []).filter(function (p) {
       return p.id === o.presupuesto_id || (p.obra_id === o.id && Number(p.en_obra) && p.estado !== "cancelado");
@@ -6160,7 +6268,7 @@ function facturaDeObra(o) {
     elegirPresupuesto(van.length ? van : [{ id: o.presupuesto_id || null }], "Factura: ¿de qué presupuesto?",
       "Esta obra lleva varios presupuestos: cada uno se factura por separado.", function (p) {
         VOLVER = volver;
-        editarDocumento("facturas", null, { obra_id: o.id, cliente_id: finalDe(o) || o.cliente_id || null,
+        editarDocumento("facturas", null, { obra_id: o.id, cliente_id: o.cliente_id || null,
                                             presupuesto_id: p.id });
       });
   }).catch(error);
@@ -6206,7 +6314,7 @@ function cargarTrabajos() {
       // Todos los clientes del trabajo (el que paga y el de la casa): la
       // ficha de cualquiera de ellos lo enseña.
       var ids = [s && s.cliente_id, v && v.cliente_id, v && v.cliente_final_id, p && p.cliente_id,
-                 p && p.cliente_final_id, o && o.cliente_id]
+                 p && p.cliente_final_id, o && o.cliente_id, o && o.cliente_final_id]
         .filter(Boolean).map(String);
       return { s: s, v: v, p: p, o: o, fs: fs, juntos: juntos, todos: todos,
                libres: todos.filter(function (x) { return !obraDe(x); }), paso: paso, cerrado: cerrado, nDe: nDe || "", ids: ids,
@@ -6681,6 +6789,7 @@ function abrirVisita(id, inicial) {
         ? [calleCliente(c), [c.cp, c.ciudad].filter(Boolean).join(" ")].filter(Boolean).join(", ")
         : "";
     }
+    montarFinal($("#v-cliente"), $("#v-final"));
     $("#v-cliente").addEventListener("change", rellenarDireccion);
     $("#v-final").addEventListener("change", rellenarDireccion);
     // Elegir la solicitud pone su cliente y lo que pide, si aún no están.
@@ -6688,7 +6797,11 @@ function abrirVisita(id, inicial) {
       var sel = this.value;
       var so = (cache.solicitudes || []).filter(function (x) { return String(x.id) === sel; })[0];
       if (!so) return;
-      if (so.cliente_id && !$("#v-cliente").value) { $("#v-cliente").value = so.cliente_id; rellenarDireccion(); }
+      if (so.cliente_id && !$("#v-cliente").value) {
+        $("#v-cliente").value = so.cliente_id;
+        $("#v-final").ponerFinal(so.cliente_final_id);
+        rellenarDireccion();
+      }
       if (so.servicio && !$("#v-titulo").value.trim()) $("#v-titulo").value = so.servicio;
     });
     if (!id && (v.cliente_id || v.cliente_final_id) && !v.direccion) rellenarDireccion();
@@ -8023,8 +8136,7 @@ function editarDocumento(tipo, id, inicial) {
         }).concat(propias);
         // El cliente lo manda siempre el presupuesto: una factura con las líneas
         // de un presupuesto y el nombre de otro cliente está mal emitida, y es
-        // un fallo que no se ve hasta que la recibe quien no era. Es su cliente
-        // final si lo tiene, y si no el cliente (lo decide el servidor).
+        // un fallo que no se ve hasta que la recibe quien no era.
         if (r.cabecera.cliente_id) {
           $("#d-cliente").value = r.cabecera.cliente_id;
           pegado.cliente = $("#d-cliente").value;
@@ -8057,8 +8169,10 @@ function editarDocumento(tipo, id, inicial) {
     // suyos: buscar entre los de toda la empresa es buscar de más. Y si lo que
     // había puesto era de otro cliente se quita, porque una factura a nombre de
     // Carmen colgada de la obra de Manuel no la cuadra nadie.
+    if ($("#d-final")) montarFinal($("#d-cliente"), $("#d-final"));
     function filtrarPorCliente() {
       var cid = $("#d-cliente").value;
+      if ($("#d-final")) $("#d-final").refrescar();
       var selObra = $("#d-obra");
       var obra = (cache.obras || []).filter(function (o) {
         return String(o.id) === selObra.value;
@@ -8111,7 +8225,7 @@ function editarDocumento(tipo, id, inicial) {
         seguirSoc();
       }
       if (visita && visita.cliente_final_id && $("#d-final") && !$("#d-final").value) {
-        $("#d-final").value = visita.cliente_final_id;
+        if (String(visita.cliente_id) === $("#d-cliente").value) $("#d-final").ponerFinal(visita.cliente_final_id);
       }
       // La solicitud es la de la visita.
       if (visita && visita.solicitud_id && $("#d-sol") && !$("#d-sol").value) {
@@ -8124,6 +8238,7 @@ function editarDocumento(tipo, id, inicial) {
       if (so && so.cliente_id && !$("#d-cliente").value) {
         $("#d-cliente").value = so.cliente_id;
         filtrarPorCliente();
+        if ($("#d-final") && so.cliente_final_id) $("#d-final").ponerFinal(so.cliente_final_id);
         seguirSoc();
       }
     });
@@ -8581,7 +8696,8 @@ function editarCie(id) {
 
     var cuerpo = '<div class="aviso aviso--err" id="cie-err" hidden></div><form id="cie-form">' +
       '<h3 class="cie-tit">Titular y emplazamiento</h3>' +
-      dos(refer("cliente_id", "Cliente (opcional)", "clientes"), refer("obra_id", "Obra (opcional)", "obras")) +
+      dos(refer("cliente_id", "Cliente (opcional)", "clientes"), refer("cliente_final_id", "Cliente final", "clientes")) +
+      refer("obra_id", "Obra (opcional)", "obras") +
       dos(campo("titular", "Titular"), campo("titular_nif", "NIF")) +
       campo("emplazamiento", "Emplazamiento") +
       dos(campo("numero_via", "Número"), campo("piso", "Piso")) +
@@ -8652,16 +8768,10 @@ function editarCie(id) {
       });
     });
     // Al elegir el cliente se trae lo que ya está en su ficha: titular, NIF
-    // y el emplazamiento. Solo se rellena lo que está vacío, que lo escrito
-    // a mano manda (el titular del boletín no siempre es el cliente).
-    var selCli = $("#k-cliente_id");
-    if (selCli) selCli.addEventListener("change", function () {
-      var cli = (cache.clientes || []).filter(function (x) {
-        return String(x.id) === selCli.value;
-      })[0];
-      if (!cli) return;
+    // y el emplazamiento.
+    rellenarTitular(function (cli) {
       var mayus = function (x) { return String(x || "").trim().toUpperCase(); };
-      var datos = {
+      return {
         titular: nombreCliente(cli),
         titular_nif: cli.nif || "",
         emplazamiento: cli.direccion || "",
@@ -8670,14 +8780,6 @@ function editarCie(id) {
         provincia: mayus(cli.provincia),
         ayuntamiento: mayus(cli.ayuntamiento || cli.ciudad)
       };
-      var traido = false;
-      Object.keys(datos).forEach(function (k) {
-        var el = $("#k-" + k);
-        if (!el || el.value.trim() || !datos[k]) return;
-        el.value = datos[k];
-        traido = true;
-      });
-      if (traido) avisar("Datos tomados de la ficha de " + nombreCliente(cli));
     });
 
     $("#cie-no").addEventListener("click", cerrarModal);
@@ -9243,7 +9345,8 @@ function editarRecomendacion(id) {
 
     var cuerpo = '<div class="aviso aviso--err" id="rec-err" hidden></div><form id="rec-form">' +
       '<h3 class="cie-tit">De dónde sale</h3>' +
-      dos(refer("cliente_id", "Cliente (opcional)", "clientes"), refer("visita_id", "Visita (opcional)", "visitas")) +
+      dos(refer("cliente_id", "Cliente (opcional)", "clientes"), refer("cliente_final_id", "Cliente final", "clientes")) +
+      refer("visita_id", "Visita (opcional)", "visitas") +
       dos(refer("obra_id", "Obra (opcional)", "obras"), campo("fecha", "Fecha", "date")) +
       dos(campo("titular", "Nombre del cliente en la hoja"), campo("direccion", "Dirección")) +
       campo("autor", "Electricista") +
@@ -9301,22 +9404,16 @@ function editarRecomendacion(id) {
         if (el && !el.value.trim() && datos[k]) el.value = datos[k];
       });
     }
-    function datosCliente(cid) {
-      var cli = (cache.clientes || []).filter(function (x) { return String(x.id) === String(cid); })[0];
-      if (!cli) return {};
-      var calle = [cli.direccion, cli.numero].filter(Boolean).join(" ");
-      return {
-        titular: nombreCliente(cli),
-        direccion: [[calle, cli.piso].filter(Boolean).join(", "), cli.ayuntamiento || cli.ciudad]
-          .filter(Boolean).join(" · ")
-      };
-    }
-    $("#k-cliente_id").addEventListener("change", function () { rellenar(datosCliente($("#k-cliente_id").value)); });
+    rellenarTitular(titularYDireccion);
     $("#k-visita_id").addEventListener("change", function () {
       var v = (cache.visitas || []).filter(function (x) { return String(x.id) === $("#k-visita_id").value; })[0];
       if (!v) return;
-      if (v.cliente_id && !$("#k-cliente_id").value) $("#k-cliente_id").value = String(v.cliente_id);
-      var datos = datosCliente(v.cliente_id);
+      if (v.cliente_id && !$("#k-cliente_id").value) {
+        $("#k-cliente_id").value = String(v.cliente_id);
+        $("#k-cliente_final_id").ponerFinal(v.cliente_final_id);
+      }
+      var suyo = (cache.clientes || []).filter(function (x) { return x.id === (v.cliente_final_id || v.cliente_id); })[0];
+      var datos = suyo ? titularYDireccion(suyo) : {};
       if (v.direccion) datos.direccion = v.direccion;
       datos.visto = v.notas;
       datos.fecha = v.fecha;
@@ -9532,7 +9629,8 @@ function editarTest(id) {
     var cuerpo = '<div class="aviso aviso--err" id="ts-err" hidden></div>' +
       '<div class="ts-nota" id="ts-nota"></div><form id="ts-form">' +
       '<h3 class="cie-tit">Vivienda</h3>' +
-      dos(refer("cliente_id", "Cliente (opcional)", "clientes"), refer("obra_id", "Obra (opcional)", "obras")) +
+      dos(refer("cliente_id", "Cliente (opcional)", "clientes"), refer("cliente_final_id", "Cliente final", "clientes")) +
+      refer("obra_id", "Obra (opcional)", "obras") +
       dos(campo("titular", "Titular"), campo("direccion", "Dirección")) +
       dos(campo("instalador", "Quién lo revisa"), campo("fecha", "Fecha", "date")) +
       '<p class="ts-ayuda">Marca <b>Sí</b> si se cumple y <b>No</b> si hay defecto. Lo que no se marca ' +
@@ -9599,23 +9697,8 @@ function editarTest(id) {
       evaluarLuego();
     });
 
-    // Al elegir el cliente se trae su nombre y su dirección, si están vacíos.
-    $("#k-cliente_id").addEventListener("change", function () {
-      var cli = (cache.clientes || []).filter(function (x) {
-        return String(x.id) === $("#k-cliente_id").value;
-      })[0];
-      if (!cli) return;
-      var calle = [cli.direccion, cli.numero].filter(Boolean).join(" ");
-      var datos = {
-        titular: nombreCliente(cli),
-        direccion: [[calle, cli.piso].filter(Boolean).join(", "), cli.ayuntamiento || cli.ciudad]
-          .filter(Boolean).join(" · ")
-      };
-      Object.keys(datos).forEach(function (k) {
-        var el = $("#k-" + k);
-        if (el && !el.value.trim() && datos[k]) el.value = datos[k];
-      });
-    });
+    // Al elegir el cliente se trae su nombre y su dirección.
+    rellenarTitular(titularYDireccion);
 
     $("#ts-no").addEventListener("click", cerrarModal);
     if (id) $("#ts-pdf").addEventListener("click", function () {

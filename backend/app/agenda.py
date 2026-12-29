@@ -114,7 +114,7 @@ def cita_de_obra(obra_id: int) -> None:
     La cita es de un día: si la obra dura más, la cita marca el comienzo (una
     hora) y el fin previsto va en sus notas.
     """
-    o = db.fila("""SELECT id, titulo, cliente_id, fecha_inicio, fecha_fin_prevista,
+    o = db.fila("""SELECT id, titulo, cliente_id, cliente_final_id, fecha_inicio, fecha_fin_prevista,
                           usuario_id, cita_id FROM obras WHERE id = ?""", (obra_id,))
     if not o:
         return
@@ -132,16 +132,16 @@ def cita_de_obra(obra_id: int) -> None:
     ya = o["cita_id"] and db.fila("SELECT id FROM citas WHERE id = ?", (o["cita_id"],))
     if ya:
         with db.tx() as con:
-            con.execute("""UPDATE citas SET titulo = ?, inicio = ?, fin = ?, cliente_id = ?, notas = ?
-                           WHERE id = ?""", (titulo, inicio, fin, o["cliente_id"], notas, ya["id"]))
+            con.execute("""UPDATE citas SET titulo = ?, inicio = ?, fin = ?, cliente_id = ?, cliente_final_id = ?, notas = ?
+                           WHERE id = ?""", (titulo, inicio, fin, o["cliente_id"], o["cliente_final_id"], notas, ya["id"]))
         return
     nueva = {}
     completar_estado_cita(nueva, None)
     with db.tx() as con:
         cur = con.execute(
-            """INSERT INTO citas (titulo, tipo, inicio, fin, cliente_id, obra_id, estado, notas, usuario_id)
-               VALUES (?, 'obra', ?, ?, ?, ?, ?, ?, ?)""",
-            (titulo, inicio, fin, o["cliente_id"], o["id"], nueva["estado"], notas, o["usuario_id"]))
+            """INSERT INTO citas (titulo, tipo, inicio, fin, cliente_id, cliente_final_id, obra_id, estado, notas, usuario_id)
+               VALUES (?, 'obra', ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (titulo, inicio, fin, o["cliente_id"], o["cliente_final_id"], o["id"], nueva["estado"], notas, o["usuario_id"]))
         con.execute("UPDATE obras SET cita_id = ? WHERE id = ?", (cur.lastrowid, o["id"]))
 
 

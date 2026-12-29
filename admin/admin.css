@@ -1320,3 +1320,12 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .blog-ori i{ grid-column:1/-1; height:5px; border-radius:3px; background:var(--amber); }
 .blog-tit{ background:none; border:0; padding:0; font:inherit; font-weight:600; color:var(--txt); text-align:left; cursor:pointer; }
 .blog-tit:hover{ color:var(--amber); text-decoration:underline; }
+
+/* Cliente final: solo sale con un subcontratista; sin él, el otro ocupa la fila. */
+.campo[hidden]{ display:none; }
+.rejilla-2:has(> .campo[hidden]){ grid-template-columns:minmax(0,1fr); }
+.rejilla-2:has(.final-nota){ align-items:start; }
+.final-nota{ color:var(--muted-2); font-size:.79rem; }
+.campo--check label{ display:inline-flex; align-items:center; gap:9px; cursor:pointer; color:var(--txt); }
+.campo--check input[type=checkbox]{ width:18px; height:18px; margin:0; flex:none; accent-color:var(--amber); }
+.campo--check small{ display:block; margin-top:4px; }

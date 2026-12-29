@@ -89,7 +89,7 @@ def completar_ficha(d: dict, existente: dict | None):
             raise HTTPException(422, "El cliente es persona física o jurídica.")
         d.pop("tipo")
     if "tipo" not in d and not existente:
-        d["tipo"] = "fisica" if d.get("apellidos") else tipo_probable(d.get("nombre"), d.get("nif"))
+        d["tipo"] = "fisica"      # las jurídicas se marcan a mano (2026-12-29)
     if "horario" in d:
         d["horario"] = _limpiar(d["horario"])
     if d.get("google_place_id") and not _LUGAR.match(str(d["google_place_id"])):
