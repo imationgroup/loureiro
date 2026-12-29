@@ -276,6 +276,17 @@ def _palabras(texto: str | None) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", limpio)) - {"de", "del", "la", "el", "los", "las", "y", "e", "o", "a", "os", "as", "do", "da"}
 
 
+# «Calle Barcelona» en la ficha es «Rúa Barcelona» en Google.
+_VIAS = {"calle", "c", "cl", "rua", "r", "avenida", "avda", "avd", "av", "plaza", "praza", "pza", "pl", "paseo", "pso",
+         "carretera", "estrada", "ctra", "camino", "travesia", "ronda", "numero", "num", "n", "no"}
+
+
+def _calle(direccion: str | None, numero: str | None = "") -> set[str]:
+    todas = _palabras(f"{direccion or ''} {numero or ''}")
+    # Si solo queda el número («Rúa do Paseo 8»), el tipo de vía es el nombre.
+    return todas - _VIAS if any(not x[0].isdigit() for x in todas - _VIAS) else todas - {"calle", "c", "cl", "rua", "r", "n", "no"}
+
+
 def _buscar(texto: str) -> list[dict]:
     r = _google(f"{PLACES}:searchText", "places.id,places.displayName,places.formattedAddress",
                 {"textQuery": texto, "languageCode": "es", "regionCode": "ES", "pageSize": 6})
@@ -284,19 +295,22 @@ def _buscar(texto: str) -> list[dict]:
 
 
 def _seguro(c: dict, lista: list[dict]) -> dict | None:
-    """El único negocio que es el del cliente sin lugar a dudas: mismo nombre y
-    misma población. Con varios locales en ella, el de su calle y número."""
+    """El único negocio que es el del cliente sin lugar a dudas: en su población,
+    con su nombre y en su calle y número o, si no se sabe la calle, el único
+    que se llama igual. La población puede ir o no en el nombre («Audika Lugo»)."""
     suyo, pueblo = _palabras(c["nombre"]), _palabras(c["ciudad"] or c["ayuntamiento"])
-    if not pueblo or len("".join(suyo)) < 4:
+    marca = suyo - pueblo or suyo
+    if not pueblo or len("".join(marca)) < 4:
         return None
-    def encaja(x):
-        otro = _palabras(x["nombre"])
-        return pueblo <= _palabras(x["direccion"]) and \
-            (suyo <= otro or (len(otro - pueblo) >= 2 and otro - pueblo <= suyo))
-    iguales = [x for x in lista if encaja(x)]
-    if len(iguales) > 1 and c["direccion"] and c["numero"]:
-        calle = _palabras(f"{c['direccion']} {c['numero']}")
-        iguales = [x for x in iguales if calle <= _palabras(x["direccion"])]
+    cerca = [(x, _palabras(x["nombre"])) for x in lista if pueblo <= _palabras(x["direccion"])]
+    if c["direccion"] and c["numero"]:
+        calle = _calle(c["direccion"], c["numero"])
+        con_nombre = any(not x[0].isdigit() for x in calle)     # el número solo no dice nada
+        ahi = [x for x, otro in cerca if con_nombre and marca <= otro and calle <= _palabras(x["direccion"])]
+        if ahi:
+            return ahi[0] if len(ahi) == 1 else None
+    iguales = [x for x, otro in cerca if suyo <= otro or otro - pueblo == marca or
+               (len(otro - pueblo) >= 2 and otro - pueblo <= suyo)]
     return iguales[0] if len(iguales) == 1 else None
 
 
