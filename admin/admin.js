@@ -6419,7 +6419,7 @@ function cargarTrabajos() {
       var ids = [s && s.cliente_id, v && v.cliente_id, v && v.cliente_final_id, p && p.cliente_id,
                  p && p.cliente_final_id, o && o.cliente_id, o && o.cliente_final_id]
         .filter(Boolean).map(String);
-      return { s: s, v: v, p: p, o: o, fs: fs, juntos: juntos, todos: todos,
+      return { s: s, v: v, vs: v ? [v] : [], p: p, o: o, fs: fs, juntos: juntos, todos: todos,
                libres: todos.filter(function (x) { return !obraDe(x); }), paso: paso, cerrado: cerrado,
                cancelado: cancelado, cancelados: cancelados, nDe: nDe || "", ids: ids,
                clienteId: (v && v.cliente_id) || (p && p.cliente_id) || (o && o.cliente_id) || (s && s.cliente_id) || null,
@@ -6500,8 +6500,36 @@ function cargarTrabajos() {
       lista.push(trabajo(null, null, p, obraDe(p)));
     });
     obras.forEach(function (o) { if (!usadaO[o.id]) lista.push(trabajo(null, null, null, o)); });
+    lista = unaPorObra(lista);
     lista.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
     return lista;
+  });
+}
+// Una obra con presupuestos de orígenes distintos (uno con visita y otro sin
+// ella, o de dos visitas) salía una vez por cada origen, con las mismas
+// facturas en todas (visto el 2026-12-30). Se juntan en la fila del
+// presupuesto principal, con todo lo de las demás.
+function unaPorObra(lista) {
+  var grupos = {}, salida = [];
+  lista.forEach(function (t) {
+    if (!t.o) { salida.push(t); return; }
+    if (!grupos[t.o.id]) { grupos[t.o.id] = []; salida.push(grupos[t.o.id]); }
+    grupos[t.o.id].push(t);
+  });
+  return salida.map(function (g) {
+    if (!Array.isArray(g)) return g;
+    var t = g.filter(function (x) { return x.p && x.p.id === x.o.presupuesto_id; })[0] || g[0];
+    if (g.length < 2) return t;
+    g.forEach(function (x) {
+      if (x === t) return;
+      t.s = t.s || x.s;
+      t.v = t.v || x.v;
+      ["juntos", "todos", "libres", "ids", "vs"].forEach(function (k) {
+        t[k] = t[k].concat(x[k].filter(function (y) { return t[k].indexOf(y) < 0; }));
+      });
+    });
+    t.nDe = t.juntos.length + " presupuestos en la obra";
+    return t;
   });
 }
 
@@ -6573,7 +6601,7 @@ function pintarTrabajos(caja, vis, volver) {
                  t.s ? ' data-abre="s"' : null,
                  t.s ? fecha(t.s.creado) + (t.s.procedencia ? " · " + t.s.procedencia : "") : (t.paso > 1 ? "sin solicitud" : "")) +
         pastilla(2, "Visita", t.paso > 2 ? (t.v ? true : "salto") : false, t.paso === 2,
-                 t.v ? ' data-abre="v"' : null, t.v ? fecha(t.v.fecha) + (t.v.hora ? " " + t.v.hora : "") : (t.paso > 2 ? "sin visita" : "")) +
+                 t.v ? ' data-abre="v"' : null, t.vs.length > 1 ? plural(t.vs.length, "visita", "visitas") : t.v ? fecha(t.v.fecha) + (t.v.hora ? " " + t.v.hora : "") : (t.paso > 2 ? "sin visita" : "")) +
         pastilla(3, "Presupuesto", t.paso > 3, t.paso === 3 && !t.cancelado,
                  t.p || t.cancelados.length ? ' data-abre="p"' : null, t.cancelados.length
                    ? t.cancelados.map(function (p) { return p.numero || "#" + p.id; }).join(", ") + " · cancelado"
@@ -6596,6 +6624,9 @@ function pintarTrabajos(caja, vis, volver) {
         var a = b.dataset.abre;
         VOLVER = volver;
         if (a === "s") abrirFormulario("solicitudes", t.s);
+        else if (a === "v" && t.vs.length > 1) elegirOrigen("¿Qué visita quieres ver?", "Esta obra viene de varias visitas.",
+          t.vs.map(function (x) { return { fila: x, txt: tituloVisita(x), sub: fecha(x.fecha) + " · " + clientesVisita(x) }; }), "",
+          function (x) { VOLVER = volver; abrirVisita(x.id); });
         else if (a === "v") abrirVisita(t.v.id);
         else if (a === "p") elegirDocumento(t.cancelado ? t.cancelados : t.todos, "¿Qué presupuesto quieres ver?",
           "Este trabajo tiene varios presupuestos." +
