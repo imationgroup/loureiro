@@ -1031,6 +1031,9 @@ MIGRACIONES = [
     # dirección. El cliente de siempre (cliente_id) es a quien se le factura y
     # contra quien va todo lo contable y legal. Vacío = el mismo.
     ("visitas", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),
+    # Día en que se dijo que lo de esa visita no sigue adelante: el trabajo
+    # deja de pedir presupuesto en «Trabajos». Vacío = sigue en marcha.
+    ("visitas", "descartada", "TEXT"),
     # Lo mismo en el presupuesto: el cliente es a quien se le factura y el
     # que firma; el cliente final, la casa donde se hace el trabajo.
     ("presupuestos", "cliente_final_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL"),

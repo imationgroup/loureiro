@@ -239,7 +239,8 @@ TABLAS = {
     # La lista, el borrado y las fotos van en visitas.py; aquí solo el alta y
     # la edición. Sin cliente no hay visita: es a casa de alguien.
     "visitas": Tabla("visitas",
-        ["titulo", "cliente_id", "cliente_final_id", "fecha", "hora", "direccion", "notas", "solicitud_id"],
+        ["titulo", "cliente_id", "cliente_final_id", "fecha", "hora", "direccion", "notas", "solicitud_id",
+         "descartada"],
         orden="fecha DESC, id DESC", obligatorios=("cliente_id",),
         validar=lambda d, existente: _con_cliente(d, existente),
         modulo="visitas", lectura=("visitas", "presupuestos", "certificados", "agenda", "costes", "tiempos"),

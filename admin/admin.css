@@ -1242,7 +1242,7 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .tr-paso.is-salto{ opacity:.55; border-style:dashed; }
 .tr-paso:not(:disabled):hover{ border-color:var(--line-2); color:var(--txt); }
 .tr-item__sig{ justify-self:end; display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; align-items:center; }
-#tr-tabs em{ font-style:normal; opacity:.65; font-size:.78rem; }
+:is(#tr-tabs, #tr-ver) em{ font-style:normal; opacity:.65; font-size:.78rem; }
 
 .eo-lista{ display:flex; flex-direction:column; gap:6px; max-height:52vh; overflow:auto; }
 .eo-item{ display:flex; flex-direction:column; text-align:left; background:var(--ink-2); font:inherit; color:var(--txt);
