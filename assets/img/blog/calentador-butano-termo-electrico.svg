@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="Ilustración: a la izquierda, un calentador de gas con su bombona de butano; a la derecha, un termo eléctrico blanco colgado en la pared">
+  <defs><linearGradient id="ct-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FAF7F3"/><stop offset="1" stop-color="#F0EBE4"/></linearGradient></defs>
+  <rect width="800" height="450" fill="url(#ct-w)"/>
+  <rect y="372" width="800" height="78" fill="#E3DCD1"/>
+  <g stroke="#D6CEC0" stroke-width="2"><path d="M0 372h800M0 412h800M160 372v78M400 372v78M640 372v78"/></g>
+
+  <!-- Calentador de gas -->
+  <path d="M154 104V44" stroke="#A9AFB9" stroke-width="30"/>
+  <rect x="96" y="100" width="116" height="168" rx="10" fill="#E4E1DB" stroke="#B9B4AA" stroke-width="3"/>
+  <rect x="124" y="186" width="60" height="38" rx="6" fill="#2B3039"/>
+  <g fill="#5B9BD5"><path d="M136 218c-5-8 2-12 4-20 5 7 8 13 3 20zM150 218c-5-8 2-12 4-20 5 7 8 13 3 20zM164 218c-5-8 2-12 4-20 5 7 8 13 3 20z"/></g>
+  <circle cx="134" cy="246" r="8" fill="#8B93A0"/><circle cx="174" cy="246" r="8" fill="#8B93A0"/>
+  <path d="M154 268c0 50 112 0 112 26" fill="none" stroke="#D9772B" stroke-width="7"/>
+
+  <!-- Bombona -->
+  <rect x="252" y="284" width="28" height="16" rx="4" fill="#6F7681"/>
+  <path d="M222 322c0-16 18-24 44-24s44 8 44 24v58c0 10-8 16-18 16h-52c-10 0-18-6-18-16z" fill="#E8792B"/>
+  <path d="M222 340h88" stroke="#C9601A" stroke-width="4"/>
+  <text x="266" y="373" font-family="Inter, sans-serif" font-size="18" font-weight="bold" fill="#fff" text-anchor="middle">25 kg</text>
+
+  <!-- Flecha -->
+  <circle cx="400" cy="200" r="38" fill="#F2A81C"/>
+  <path d="M382 200h34M403 186l14 14-14 14" fill="none" stroke="#1E2533" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Termo eléctrico -->
+  <rect x="500" y="70" width="132" height="212" rx="34" fill="#FFFFFF" stroke="#CFCAC0" stroke-width="3"/>
+  <path d="M520 104v140" stroke="#EDE9E2" stroke-width="10" stroke-linecap="round"/>
+  <rect x="540" y="212" width="52" height="26" rx="6" fill="#1E2533"/>
+  <text x="566" y="231" font-family="Inter, sans-serif" font-size="16" fill="#F2A81C" text-anchor="middle">60°</text>
+  <path d="M572 122l-20 32h15l-3 24 21-33h-15z" fill="#F2A81C"/>
+  <path d="M540 282v64" stroke="#4A7FB5" stroke-width="8"/><path d="M592 282v64" stroke="#C8553D" stroke-width="8"/>
+  <!-- Enchufe -->
+  <path d="M632 236c34 0 26 44 54 44" fill="none" stroke="#3A414C" stroke-width="5"/>
+  <rect x="686" y="258" width="44" height="44" rx="8" fill="#fff" stroke="#CFCAC0" stroke-width="3"/>
+  <circle cx="708" cy="280" r="13" fill="#3A414C"/>
+</svg>
