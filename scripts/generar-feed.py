@@ -107,6 +107,15 @@ def categoria_de(ruta: Path) -> str:
     return " › ".join(nombres)
 
 
+def categorias_extra(texto: str) -> list[str]:
+    """Las demás categorías que dice el artículo; la primera es la de su carpeta."""
+    bloque = re.search(r'<div class="art__meta">(.*?)</div>', texto, re.S)
+    if not bloque:
+        return []
+    nombres = re.findall(r'<a class="cat"[^>]*>(.*?)</a>', bloque.group(1), re.S)
+    return [html.unescape(n).strip() for n in nombres[1:]]
+
+
 def posts() -> list[dict]:
     lanzados = destacados()
     encontrados = []
@@ -131,7 +140,7 @@ def posts() -> list[dict]:
                             or primer_parrafo(texto)
                             or titulo),
             "imagen": _meta(texto, "property", "og:image") or IMAGEN_POR_DEFECTO,
-            "categoria": categoria_de(ruta),
+            "categorias": [c for c in [categoria_de(ruta), *categorias_extra(texto)] if c],
             "fecha": _fecha(ruta),
         })
         # Un post relanzado a mano sale con la fecha del relanzamiento y con
@@ -176,8 +185,8 @@ def main():
             f"      <pubDate>{format_datetime(p['fecha'])}</pubDate>",
             f"      <description>{xml(p['descripcion'])}</description>",
         ]
-        if p["categoria"]:
-            piezas.append(f"      <category>{xml(p['categoria'])}</category>")
+        for categoria in p["categorias"]:
+            piezas.append(f"      <category>{xml(categoria)}</category>")
         # enclosure es lo que leen los conectores para coger la foto.
         tipo = "image/png" if p["imagen"].lower().endswith(".png") else "image/jpeg"
         piezas.append(f'      <enclosure url="{xml(p["imagen"])}" type="{tipo}" length="0"/>')
