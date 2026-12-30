@@ -5260,7 +5260,7 @@ function verFichaObra() {
       $("#fo-gasto").addEventListener("click", deFicha(function () { abrirFormulario("costes", null, { obra_id: o.id }); }));
       $("#fo-gastos").addEventListener("click", function () { desgloseGastos(o, din, d.gastos_lista || []); });
       if ($("#fo-presupuesto")) $("#fo-presupuesto").addEventListener("click", deFicha(function () {
-        elegirPresupuesto(van.length ? van : [presObra], "¿Qué presupuesto quieres ver?", "Esta obra lleva varios presupuestos.",
+        elegirDocumento(van.length ? van : [presObra], "¿Qué presupuesto quieres ver?", "Esta obra lleva varios presupuestos.",
           function (p) { VOLVER = "ficha_obra"; editarDocumento("presupuestos", p.id); });
       }));
       $$("[data-elegir-presu]").forEach(function (b) {
@@ -6357,7 +6357,7 @@ function facturaDeObra(o) {
     var van = (cache["documentos/presupuestos"] || []).filter(function (p) {
       return p.id === o.presupuesto_id || (p.obra_id === o.id && Number(p.en_obra) && p.estado !== "cancelado");
     }), volver = VOLVER;
-    elegirPresupuesto(van.length ? van : [{ id: o.presupuesto_id || null }], "Factura: ¿de qué presupuesto?",
+    elegirDocumento(van.length ? van : [{ id: o.presupuesto_id || null }], "Factura: ¿de qué presupuesto?",
       "Esta obra lleva varios presupuestos: cada uno se factura por separado.", function (p) {
         VOLVER = volver;
         editarDocumento("facturas", null, { obra_id: o.id, cliente_id: o.cliente_id || null,
@@ -6505,10 +6505,10 @@ function cargarTrabajos() {
   });
 }
 
-// Con varios presupuestos se pregunta cuál; con uno solo, se va directo.
-function elegirPresupuesto(presus, titulo, explica, alElegir) {
-  if (presus.length < 2) { alElegir(presus[0]); return; }
-  elegirOrigen(titulo, explica, presus.map(function (p) {
+// Con varios presupuestos o facturas se pregunta cuál; con uno solo, se va directo.
+function elegirDocumento(docs, titulo, explica, alElegir) {
+  if (docs.length < 2) { alElegir(docs[0]); return; }
+  elegirOrigen(titulo, explica, docs.map(function (p) {
     return { fila: p, txt: (p.numero || "#" + p.id) + " · " + eur(p.total),
              sub: [fecha(p.fecha), p.estado, p.cliente].filter(Boolean).join(" · ") };
   }), "", alElegir);
@@ -6597,13 +6597,14 @@ function pintarTrabajos(caja, vis, volver) {
         VOLVER = volver;
         if (a === "s") abrirFormulario("solicitudes", t.s);
         else if (a === "v") abrirVisita(t.v.id);
-        else if (a === "p") elegirPresupuesto(t.cancelado ? t.cancelados : t.todos, "¿Qué presupuesto quieres ver?",
+        else if (a === "p") elegirDocumento(t.cancelado ? t.cancelados : t.todos, "¿Qué presupuesto quieres ver?",
           "Este trabajo tiene varios presupuestos." +
             (t.o ? (t.juntos.length > 1 ? " Los de esta obra son " : " El de esta obra es el ") +
                      t.juntos.map(function (p) { return esc(p.numero || "#" + p.id); }).join(", ") + "." : ""),
           function (p) { VOLVER = volver; editarDocumento("presupuestos", p.id); });
         else if (a === "o") abrirFichaObra(t.o.id);
-        else editarDocumento("facturas", t.fs[0].id);
+        else elegirDocumento(t.fs, "¿Qué factura quieres ver?", "Esta obra tiene varias facturas.",
+          function (x) { VOLVER = volver; editarDocumento("facturas", x.id); });
       });
     });
     var desc = $("[data-descartar]", el);
@@ -6632,7 +6633,7 @@ function pintarTrabajos(caja, vis, volver) {
       else if (sig.dataset.sig === "presupuesto")
         editarDocumento("presupuestos", null, { cliente_id: t.v.cliente_id,
           cliente_final_id: t.v.cliente_final_id || null, visita_id: t.v.id, solicitud_id: t.v.solicitud_id || null });
-      else if (sig.dataset.sig === "obra") elegirPresupuesto(t.libres, "Crear obra: ¿de qué presupuesto?",
+      else if (sig.dataset.sig === "obra") elegirDocumento(t.libres, "Crear obra: ¿de qué presupuesto?",
         "Hay varios presupuestos sin obra. Elige el que se va a hacer.",
         function (p) { VOLVER = volver; obraParaPresupuesto(p); });
       else facturaDeObra(t.o);
