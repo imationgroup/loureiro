@@ -304,13 +304,16 @@ function sociedadDe(id) {
          CONFIG.sociedades[0] || SOC_BASE;
 }
 // Con una sola sociedad el panel no habla de ellas: ni columnas ni casillas.
-function variasSociedades() { return CONFIG.sociedades.length > 1; }
+// Tampoco cuenta una desactivada que no tenga nada suyo.
+function enUso() { return CONFIG.sociedades.filter(function (s) { return s.en_uso; }); }
+function activas() { return CONFIG.sociedades.filter(function (s) { return s.activa; }); }
+function variasSociedades() { return enUso().length > 1; }
 function nombreSociedad(id) { var s = sociedadDe(id); return s.marca || s.nombre; }
 // La elegida arriba del menú (0 = todas). Solo la usa el administrador.
 var SOCIEDAD = 0;
 try { SOCIEDAD = Number(localStorage.getItem("loureiro_sociedad")) || 0; } catch (e) {}
 function socElegida() {
-  return esAdmin() && variasSociedades() && CONFIG.sociedades.some(function (s) { return s.id === SOCIEDAD; }) ? SOCIEDAD : 0;
+  return esAdmin() && activas().length > 1 && activas().some(function (s) { return s.id === SOCIEDAD; }) ? SOCIEDAD : 0;
 }
 function deSociedad(f) { return !socElegida() || Number(f.sociedad_id || 1) === socElegida(); }
 function qsSociedad() { return socElegida() ? "&sociedad=" + socElegida() : ""; }
@@ -319,10 +322,10 @@ function tagSociedad(id) {
 }
 function pintarSociedades() {
   var caja = $("#sel-sociedad");
-  caja.hidden = !(esAdmin() && variasSociedades());
+  caja.hidden = !(esAdmin() && activas().length > 1);
   if (caja.hidden) { caja.innerHTML = ""; return; }
   caja.innerHTML = '<label for="soc-ver">Sociedad</label><select id="soc-ver"><option value="0">Todas</option>' +
-    CONFIG.sociedades.map(function (s) {
+    activas().map(function (s) {
       return '<option value="' + s.id + '"' + (s.id === socElegida() ? " selected" : "") + ">" + esc(s.marca || s.nombre) + "</option>";
     }).join("") + "</select>";
   $("#soc-ver").addEventListener("change", function () {
@@ -331,15 +334,15 @@ function pintarSociedades() {
     ir(vistaActual);
   });
 }
-// Opciones de un desplegable de sociedad: las que están de alta y la puesta.
+// Opciones de un desplegable de sociedad: las activas y la puesta.
 function opsSociedad(puesta) {
   return CONFIG.sociedades.filter(function (s) { return s.activa || String(s.id) === String(puesta); })
-    .map(function (s) { return { v: String(s.id), t: s.nombre + (s.activa ? "" : " (de baja)") }; });
+    .map(function (s) { return { v: String(s.id), t: s.nombre + (s.activa ? "" : " (desactivada)") }; });
 }
 // Las sociedades que cuentan en lo que se está viendo.
 function socsAlaVista(id) {
   return id ? [sociedadDe(id)] : socElegida() ? [sociedadDe(socElegida())]
-    : CONFIG.sociedades.length ? CONFIG.sociedades : [SOC_BASE];
+    : enUso().length ? enUso() : [SOC_BASE];
 }
 
 // Cómo van ingresos, gastos y márgenes: sin IVA si la sociedad opera con IVA
@@ -7997,7 +8000,8 @@ function editarDocumento(tipo, id, inicial) {
   // La sociedad que le toca: la de la obra, la del presupuesto o la del cliente.
   function socDe(obra, presu, cliente) {
     return (deVisita ? 0 : registro("obras", obra).sociedad_id || registro("documentos/presupuestos", presu).sociedad_id) ||
-           registro("clientes", cliente).sociedad_id || socElegida() || 1;
+           (sociedadDe(registro("clientes", cliente).sociedad_id).activa && registro("clientes", cliente).sociedad_id) ||
+           socElegida() || 1;
   }
   function ponerSoc(v) { soc = Number(v) || 1; sinIva = tipo === "presupuestos" && !sociedadDe(soc).presupuestos_con_iva; }
   Promise.all([
@@ -8589,7 +8593,7 @@ function verContabilidad() {
       h += '<div class="tarjeta" style="margin-top:16px"><h3>Por sociedad <span>' + anio + "</span></h3>" +
         '<div class="tabla-scroll"><table><thead><tr><th>Sociedad</th><th class="num">Ingresos</th><th class="num">Gastos</th>' +
         '<th class="num">IRPF</th><th class="num">Resultado</th></tr></thead><tbody>' +
-        CONFIG.sociedades.map(function (s) {
+        enUso().map(function (s) {
           var x = d.por_sociedad.filter(function (p) { return p.sociedad_id === s.id; })[0] || {};
           var r = (x.ingresos || 0) - (x.gastos || 0), i = irpfDe(r, s.id);
           return "<tr><td><b>" + esc(s.marca || s.nombre) + '</b><div style="font-size:.76rem;color:var(--muted)">' + etiquetaIva(s.id) +
@@ -10877,11 +10881,14 @@ function verConfiguracion() {
     $("#vista").innerHTML =
       '<div class="tarjeta" style="max-width:760px"><h3>Sociedades</h3>' +
       "<p>Cada sociedad es una empresa independiente, con sus datos, sus impuestos y su numeración de presupuestos y facturas. " +
-      "Cada cliente es de una, y de ahí sale la que se propone en lo que se le haga; en cada presupuesto, obra o gasto se puede elegir otra.</p>" +
+      "Cada cliente es de una, y de ahí sale la que se propone en lo que se le haga; en cada presupuesto, obra o gasto se puede elegir otra. " +
+      "Una sociedad desactivada no se ofrece para nada nuevo ni sale en el filtro; lo que ya tiene se conserva.</p>" +
       CONFIG.sociedades.map(function (s) {
-        return '<div class="soc"><div class="soc__cab"><b>' + esc(s.nombre) + "</b>" +
+        return '<div class="soc' + (s.activa ? "" : " soc--no") + '"><div class="soc__cab">' +
+          '<label class="soc__activa" title="' + (s.id === 1 ? "La sociedad principal está siempre activa" : "Activar o desactivar esta sociedad") +
+            '"><input type="checkbox" data-soc-activa="' + s.id + '"' + (s.activa ? " checked" : "") + (s.id === 1 ? " disabled" : "") + ">Activa</label>" +
+          "<b>" + esc(s.nombre) + "</b>" +
           (s.id === 1 ? '<span class="tag">Por defecto</span>' : "") +
-          (s.activa ? "" : '<span class="tag tag--rojo">De baja</span>') +
           '<button class="btn btn--fant btn--sm" data-soc="' + s.id + '">' + svg(ico.lapiz) + "Editar</button></div><dl>" +
           linea("NIF", s.nif ? esc(s.nif) : '<span style="color:var(--amber)">Falta: sin él no salen sus facturas</span>') +
           linea("IVA", s.opera_con_iva ? "Opera con IVA · pone el " + num(s.iva_defecto) + " %" : "Opera sin IVA" +
@@ -10908,6 +10915,16 @@ function verConfiguracion() {
       }).catch(error);
     });
     $("#cf-soc-nueva").addEventListener("click", function () { editarSociedad(null); });
+    $$("[data-soc-activa]").forEach(function (b) {
+      b.addEventListener("change", function () {
+        b.disabled = true;
+        api("/api/admin/sociedades/" + b.dataset.socActiva, { metodo: "PUT", datos: { activa: b.checked } }).then(function (s) {
+          invalidar();
+          avisar(s.nombre + (s.activa ? ": activada" : ": desactivada"));
+          verConfiguracion();
+        }).catch(function (e) { b.checked = !b.checked; b.disabled = false; avisar(e.message, "err"); });
+      });
+    });
     $$("[data-soc]").forEach(function (b) {
       b.addEventListener("click", function () { editarSociedad(sociedadDe(b.dataset.soc)); });
     });
@@ -10942,7 +10959,7 @@ function editarSociedad(s) {
     si("presupuestos_con_iva", "Presupuestos con el IVA desglosado", "En el editor. Sin marcar, cada línea lleva su precio final y el total es la suma.") +
     si("irpf_activo", "Descontar IRPF del margen", "Grava lo que se gana, no lo que se factura. Si una obra pierde dinero, no lleva IRPF.") +
     '<div class="campo" id="so-irpf-caja" style="max-width:220px;margin-top:12px"><label for="so-irpf">Porcentaje de IRPF</label><input id="so-irpf" data-so="irpf_pct" type="number" min="0" max="60" step="0.5" value="' + esc(s.irpf_pct || 0) + '"></div>' +
-    (s.id > 1 ? si("activa", "De alta", "De baja no se ofrece para nada nuevo; lo que ya tiene se conserva.") : "") + "</div>",
+    (s.id > 1 ? si("activa", "Activa", "Desactivada no se ofrece para nada nuevo; lo que ya tiene se conserva.") : "") + "</div>",
     (s.id > 1 ? '<button class="btn btn--peligro" id="so-borrar" style="margin-right:auto">Borrar</button>' : "") +
     '<button class="btn btn--fant" id="so-cancelar">Cancelar</button><button class="btn btn--amber" id="so-guardar">Guardar</button>');
   function irpf() { $("#so-irpf-caja").hidden = !$('[data-so="irpf_activo"]').checked; }
