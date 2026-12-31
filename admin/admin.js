@@ -1252,6 +1252,9 @@ MODULOS.gastos_categorias = { titulo: "Categorías de gasto", menu: "Categorías
   icono: ico.etiqueta, especial: "listaEditable", lista: "gasto-categorias", permiso: "admin" };
 MODULOS.gastos_estados = { titulo: "Estados de gasto", menu: "Estados", sub: "Pendiente, pagado… los que uséis",
   icono: ico.ok, especial: "listaEditable", lista: "gasto-estados", permiso: "admin" };
+MODULOS.gastos_cubiertos = { titulo: "Costes sin financiador", menu: "Sin financiador",
+  sub: "Lo que hoy te pagan y tendrías que pagar tú. No cuenta en los gastos reales",
+  icono: ico.euro, especial: "cubiertos", permiso: "admin" };
 MODULOS.agenda_estados = { titulo: "Estados de cita", menu: "Estados", sub: "Pendiente, hecha… los que uséis",
   icono: ico.ok, especial: "listaEditable", lista: "cita-estados", permiso: "admin" };
 MODULOS.obras_estados = { titulo: "Estados de obra", menu: "Estados", sub: "Presupuesto, en curso… los que uséis",
@@ -1327,7 +1330,7 @@ var ORDEN_MENU = [
                             { k: "clientes", hijos: ["clientes_origen", "clientes_origenes"] },
                             "profesionales"] },
   { sep: "Economía", items: [{ k: "certificados", hijos: ["certificados_cie", "tests_seguridad", "recomendaciones"] },
-                             { k: "costes", hijos: ["gastos_categorias", "gastos_estados"] }, "contabilidad"] },
+                             { k: "costes", hijos: ["gastos_cubiertos", "gastos_categorias", "gastos_estados"] }, "contabilidad"] },
   { sep: "Recursos", items: ["proveedores"] },
   { sep: "Empresa", items: ["blog", "documentacion", { k: "equipo", hijos: ["equipo_accesos", "equipo_comunicaciones"] }, { k: "configuracion", hijos: ["obras_estados"] }] }
 ];
@@ -1576,6 +1579,7 @@ function ir(k) {
   if (m.especial === "blog") return verBlog();
   if (m.especial === "comunicaciones") return verComunicaciones();
   if (m.especial === "configuracion") return verConfiguracion();
+  if (m.especial === "cubiertos") return verCubiertos();
   if (m.especial === "estatutos") return verEstatutos();
   if (m.especial === "documentacion") return verDocumentacion();
   if (m.especial === "guia") return verGuia();
@@ -10983,6 +10987,92 @@ function editarSociedad(s) {
     btn.disabled = true;
     api("/api/admin/sociedades" + (nueva ? "" : "/" + s.id), { metodo: nueva ? "POST" : "PUT", datos: d })
       .then(hecho(nueva ? "Sociedad creada" : "Guardado")).catch(function (e) { btn.disabled = false; fallo(e); });
+  });
+}
+
+/* ── Costes sin financiador ───────────────────────────────────────────── */
+// Lo que hoy paga un financiador y habría que pagar sin él, y cómo quedarían
+// las cuentas del periodo. Es un cálculo aparte (backend/app/cubiertos.py): no
+// toca los gastos ni el margen del Panel.
+var TIPOS_CUBIERTO = { mes: "€ al mes", anio: "€ al año", sueldos: "% de la mano de obra" };
+function verCubiertos() {
+  var periodo = pintarPeriodo(verCubiertos);
+  api("/api/admin/costes-cubiertos?periodo=" + periodo).then(function (d) {
+    if (vistaActual !== "gastos_cubiertos") return;
+    var real = d.ingresos - d.gastos, sin = real - d.total;
+    function rojo(n) { return n < 0 ? "metrica--rojo" : "metrica--verde"; }
+    function cuanto(c) { return !c.importe ? '<span style="color:var(--amber)">Falta el importe</span>'
+      : c.tipo === "sueldos" ? num(c.importe) + " % de la mano de obra" : eur(c.importe) + (c.tipo === "mes" ? " al mes" : " al año"); }
+    var h = '<div class="metricas">' +
+      metrica(eur(real), "Resultado con la ayuda", rojo(real)) +
+      metrica(eur(d.total), "Lo que te cubren", "metrica--azul") +
+      metrica(eur(sin), "Resultado sin la ayuda", rojo(sin)) +
+      (sin < 0 && d.meses ? metrica(eur(-sin / d.meses), "Más margen al mes para no perder", "") : "") + "</div>" +
+      '<p style="color:var(--muted);font-size:.88rem;margin:0 0 16px">' + esc(nombrePeriodo(periodo)) + " · " + esc(etiquetaIva()) +
+      ", antes de IRPF" + (variasSociedades() ? ", todas las sociedades" : "") + ". Cuenta " + plural(d.meses, "mes", "meses") + (periodo.length === 4 ? ", desde el primero con movimientos en el panel" : "") +
+      ", y " + eur(d.sueldos) + " de mano de obra. Nada de esto se suma a los gastos reales.</p>";
+    h += d.items.length
+      ? '<div class="tabla-caja"><div class="tabla-scroll"><table><thead><tr><th>Cuenta</th><th>Concepto</th><th>Cuánto</th>' +
+          '<th class="num">En el periodo</th><th></th></tr></thead><tbody>' + d.items.map(function (c) {
+          return "<tr" + (c.activo ? "" : ' style="opacity:.5"') + '><td><input type="checkbox" class="cub-check" data-cub-activo="' + c.id +
+            '" aria-label="Contar ' + esc(c.concepto) + '"' + (c.activo ? " checked" : "") + "></td><td><b>" + esc(c.concepto) + "</b>" +
+            (c.notas ? '<br><small style="color:var(--muted)">' + esc(c.notas) + "</small>" : "") + "</td><td>" + cuanto(c) +
+            '</td><td class="num">' + eur(c.total) + '</td><td class="num"><button class="btn btn--fant btn--sm" data-cub="' + c.id + '">' +
+            svg(ico.lapiz) + "Editar</button></td></tr>";
+        }).join("") + "</tbody></table></div></div>"
+      : '<div class="tabla-caja"><div class="vacia">Todavía no has puesto nada. Puedes empezar con los habituales (Seguridad Social, ' +
+          "cuota de autónomo, gestoría, seguros…) y poner el importe de cada uno.<br><br>" +
+          '<button class="btn btn--amber" id="cub-habituales">Poner los habituales</button></div></div>';
+    $("#vista").innerHTML = h + '<button class="btn btn--' + (d.items.length ? "amber" : "fant") + '" id="cub-nuevo" style="margin-top:16px">' +
+      svg(ico.mas) + "Añadir coste</button>";
+    function deId(id) { return d.items.filter(function (c) { return String(c.id) === String(id); })[0]; }
+    $("#cub-nuevo").addEventListener("click", function () { editarCubierto(null); });
+    if ($("#cub-habituales")) $("#cub-habituales").addEventListener("click", function () {
+      this.disabled = true;
+      api("/api/admin/costes-cubiertos/habituales", { metodo: "POST" })
+        .then(function () { avisar("Lista creada: pon el importe de cada uno"); verCubiertos(); }).catch(error);
+    });
+    $$("[data-cub]").forEach(function (b) { b.addEventListener("click", function () { editarCubierto(deId(b.dataset.cub)); }); });
+    $$("[data-cub-activo]").forEach(function (b) {
+      b.addEventListener("change", function () {
+        var c = deId(b.dataset.cubActivo);
+        b.disabled = true;
+        api("/api/admin/costes-cubiertos/" + c.id, { metodo: "PUT",
+          datos: { concepto: c.concepto, tipo: c.tipo, importe: c.importe, notas: c.notas, activo: b.checked } })
+          .then(verCubiertos).catch(function (e) { b.checked = !b.checked; b.disabled = false; avisar(e.message, "err"); });
+      });
+    });
+  }).catch(error);
+}
+function editarCubierto(c) {
+  var nuevo = !c;
+  c = c || { concepto: "", tipo: "mes", importe: "", activo: true };
+  modal(nuevo ? "Añadir coste" : "Editar coste",
+    '<div class="aviso aviso--err" id="cu-err" hidden></div>' +
+    '<div class="campo"><label for="cu-concepto">Concepto *</label><input id="cu-concepto" maxlength="160" value="' + esc(c.concepto) + '"></div>' +
+    '<div class="rejilla-2"><div class="campo"><label for="cu-importe">Cuánto</label><input id="cu-importe" type="number" min="0" step="0.01" inputmode="decimal" value="' +
+      esc(c.importe || "") + '"></div>' +
+    '<div class="campo"><label for="cu-tipo">Se paga como</label><select id="cu-tipo">' + Object.keys(TIPOS_CUBIERTO).map(function (k) {
+      return '<option value="' + k + '"' + (k === c.tipo ? " selected" : "") + ">" + TIPOS_CUBIERTO[k] + "</option>"; }).join("") + "</select></div></div>" +
+    '<p style="color:var(--muted-2);font-size:.79rem;margin-top:0">El porcentaje es para lo que sube con los sueldos, como la Seguridad Social.</p>' +
+    '<div class="campo"><label for="cu-notas">Notas</label><textarea id="cu-notas" maxlength="500">' + esc(c.notas || "") + "</textarea></div>",
+    (nuevo ? "" : '<button class="btn btn--peligro" id="cu-borrar" style="margin-right:auto">Borrar</button>') +
+    '<button class="btn btn--fant" id="cu-cancelar">Cancelar</button><button class="btn btn--amber" id="cu-guardar">Guardar</button>');
+  function fallo(e) { $("#cu-err").textContent = e.message; $("#cu-err").hidden = false; }
+  function hecho(t) { return function () { cerrarModal(); avisar(t); verCubiertos(); }; }
+  $("#cu-cancelar").addEventListener("click", cerrarModal);
+  if ($("#cu-borrar")) $("#cu-borrar").addEventListener("click", function () {
+    if (!confirm("¿Borrar «" + c.concepto + "» de la lista?")) return;
+    api("/api/admin/costes-cubiertos/" + c.id, { metodo: "DELETE" }).then(hecho("Borrado")).catch(fallo);
+  });
+  $("#cu-guardar").addEventListener("click", function () {
+    var btn = this, concepto = $("#cu-concepto").value.trim(), importe = Number($("#cu-importe").value || 0);
+    if (!concepto) return fallo(new Error("Pon el concepto."));
+    if (!$("#cu-importe").validity.valid) return fallo(new Error("Revisa el importe: tiene que ser un número de 0 en adelante."));
+    btn.disabled = true;
+    api("/api/admin/costes-cubiertos" + (nuevo ? "" : "/" + c.id), { metodo: nuevo ? "POST" : "PUT",
+      datos: { concepto: concepto, tipo: $("#cu-tipo").value, importe: importe, notas: $("#cu-notas").value.trim() || null, activo: c.activo } })
+      .then(hecho("Guardado")).catch(function (e) { btn.disabled = false; fallo(e); });
   });
 }
 
