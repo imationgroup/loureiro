@@ -8000,8 +8000,7 @@ function editarDocumento(tipo, id, inicial) {
   // La sociedad que le toca: la de la obra, la del presupuesto o la del cliente.
   function socDe(obra, presu, cliente) {
     return (deVisita ? 0 : registro("obras", obra).sociedad_id || registro("documentos/presupuestos", presu).sociedad_id) ||
-           (sociedadDe(registro("clientes", cliente).sociedad_id).activa && registro("clientes", cliente).sociedad_id) ||
-           socElegida() || 1;
+           registro("clientes", cliente).sociedad_id || socElegida() || 1;
   }
   function ponerSoc(v) { soc = Number(v) || 1; sinIva = tipo === "presupuestos" && !sociedadDe(soc).presupuestos_con_iva; }
   Promise.all([
@@ -10882,7 +10881,7 @@ function verConfiguracion() {
       '<div class="tarjeta" style="max-width:760px"><h3>Sociedades</h3>' +
       "<p>Cada sociedad es una empresa independiente, con sus datos, sus impuestos y su numeración de presupuestos y facturas. " +
       "Cada cliente es de una, y de ahí sale la que se propone en lo que se le haga; en cada presupuesto, obra o gasto se puede elegir otra. " +
-      "Una sociedad desactivada no se ofrece para nada nuevo ni sale en el filtro; lo que ya tiene se conserva.</p>" +
+      "Una sociedad desactivada no se ofrece para nada nuevo ni sale en el filtro, y sus clientes pasan a la de por defecto (vuelven si la activas). Los documentos que ya tiene se conservan.</p>" +
       CONFIG.sociedades.map(function (s) {
         return '<div class="soc' + (s.activa ? "" : " soc--no") + '"><div class="soc__cab">' +
           '<label class="soc__activa" title="' + (s.id === 1 ? "La sociedad principal está siempre activa" : "Activar o desactivar esta sociedad") +
@@ -10920,7 +10919,8 @@ function verConfiguracion() {
         b.disabled = true;
         api("/api/admin/sociedades/" + b.dataset.socActiva, { metodo: "PUT", datos: { activa: b.checked } }).then(function (s) {
           invalidar();
-          avisar(s.nombre + (s.activa ? ": activada" : ": desactivada"));
+          avisar(s.nombre + (s.activa ? ": activada" : ": desactivada") + (s.clientes_movidos
+            ? ". " + plural(s.clientes_movidos, "cliente pasa", "clientes pasan") + " a " + (s.activa ? "ella" : nombreSociedad(1)) : ""));
           verConfiguracion();
         }).catch(function (e) { b.checked = !b.checked; b.disabled = false; avisar(e.message, "err"); });
       });
@@ -10959,7 +10959,7 @@ function editarSociedad(s) {
     si("presupuestos_con_iva", "Presupuestos con el IVA desglosado", "En el editor. Sin marcar, cada línea lleva su precio final y el total es la suma.") +
     si("irpf_activo", "Descontar IRPF del margen", "Grava lo que se gana, no lo que se factura. Si una obra pierde dinero, no lleva IRPF.") +
     '<div class="campo" id="so-irpf-caja" style="max-width:220px;margin-top:12px"><label for="so-irpf">Porcentaje de IRPF</label><input id="so-irpf" data-so="irpf_pct" type="number" min="0" max="60" step="0.5" value="' + esc(s.irpf_pct || 0) + '"></div>' +
-    (s.id > 1 ? si("activa", "Activa", "Desactivada no se ofrece para nada nuevo; lo que ya tiene se conserva.") : "") + "</div>",
+    (s.id > 1 ? si("activa", "Activa", "Desactivada no se ofrece para nada nuevo y sus clientes pasan a la de por defecto; los documentos que ya tiene se conservan.") : "") + "</div>",
     (s.id > 1 ? '<button class="btn btn--peligro" id="so-borrar" style="margin-right:auto">Borrar</button>' : "") +
     '<button class="btn btn--fant" id="so-cancelar">Cancelar</button><button class="btn btn--amber" id="so-guardar">Guardar</button>');
   function irpf() { $("#so-irpf-caja").hidden = !$('[data-so="irpf_activo"]').checked; }
