@@ -2,7 +2,7 @@
 
 No son gastos: no se apuntan en `costes` ni cambian ningún resultado del panel.
 Sirven para ver cómo quedarían las cuentas de un periodo si esa ayuda se
-acabara (Gastos › Sin financiador, pedido el 2026-12-31). Solo el administrador.
+acabara (Gastos › Gastos fijos, pedido el 2026-12-31). Solo el administrador.
 
 Tres formas de poner cada uno: tanto al mes, tanto al año o un porcentaje de
 la mano de obra del periodo (la Seguridad Social a cargo de la empresa, que
@@ -106,7 +106,7 @@ def crear(c: Coste, u: dict = Depends(_admin)):
 def habituales(u: dict = Depends(_admin)):
     with db.tx() as con:
         if con.execute("SELECT COUNT(*) FROM costes_cubiertos").fetchone()[0]:
-            raise HTTPException(409, "Ya hay costes en la lista: añade los que falten uno a uno.")
+            raise HTTPException(409, "Ya hay gastos en la lista: añade los que falten uno a uno.")
         con.executemany("INSERT INTO costes_cubiertos (concepto, tipo, importe, notas) VALUES (?,?,?,?)", HABITUALES)
     return {"ok": True}
 

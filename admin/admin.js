@@ -1252,7 +1252,7 @@ MODULOS.gastos_categorias = { titulo: "Categorías de gasto", menu: "Categorías
   icono: ico.etiqueta, especial: "listaEditable", lista: "gasto-categorias", permiso: "admin" };
 MODULOS.gastos_estados = { titulo: "Estados de gasto", menu: "Estados", sub: "Pendiente, pagado… los que uséis",
   icono: ico.ok, especial: "listaEditable", lista: "gasto-estados", permiso: "admin" };
-MODULOS.gastos_cubiertos = { titulo: "Costes sin financiador", menu: "Sin financiador",
+MODULOS.gastos_cubiertos = { titulo: "Gastos fijos", menu: "Gastos fijos",
   sub: "Lo que hoy te pagan y tendrías que pagar tú. No cuenta en los gastos reales",
   icono: ico.euro, especial: "cubiertos", permiso: "admin" };
 MODULOS.agenda_estados = { titulo: "Estados de cita", menu: "Estados", sub: "Pendiente, hecha… los que uséis",
@@ -10990,7 +10990,7 @@ function editarSociedad(s) {
   });
 }
 
-/* ── Costes sin financiador ───────────────────────────────────────────── */
+/* ── Gastos fijos (los que cubre el financiador) ───────────────────────────────────────────── */
 // Lo que hoy paga un financiador y habría que pagar sin él, y cómo quedarían
 // las cuentas del periodo. Es un cálculo aparte (backend/app/cubiertos.py): no
 // toca los gastos ni el margen del Panel.
@@ -11024,7 +11024,7 @@ function verCubiertos() {
           "cuota de autónomo, gestoría, seguros…) y poner el importe de cada uno.<br><br>" +
           '<button class="btn btn--amber" id="cub-habituales">Poner los habituales</button></div></div>';
     $("#vista").innerHTML = h + '<button class="btn btn--' + (d.items.length ? "amber" : "fant") + '" id="cub-nuevo" style="margin-top:16px">' +
-      svg(ico.mas) + "Añadir coste</button>";
+      svg(ico.mas) + "Añadir gasto fijo</button>";
     function deId(id) { return d.items.filter(function (c) { return String(c.id) === String(id); })[0]; }
     $("#cub-nuevo").addEventListener("click", function () { editarCubierto(null); });
     if ($("#cub-habituales")) $("#cub-habituales").addEventListener("click", function () {
@@ -11047,7 +11047,7 @@ function verCubiertos() {
 function editarCubierto(c) {
   var nuevo = !c;
   c = c || { concepto: "", tipo: "mes", importe: "", activo: true };
-  modal(nuevo ? "Añadir coste" : "Editar coste",
+  modal(nuevo ? "Añadir gasto fijo" : "Editar gasto fijo",
     '<div class="aviso aviso--err" id="cu-err" hidden></div>' +
     '<div class="campo"><label for="cu-concepto">Concepto *</label><input id="cu-concepto" maxlength="160" value="' + esc(c.concepto) + '"></div>' +
     '<div class="rejilla-2"><div class="campo"><label for="cu-importe">Cuánto</label><input id="cu-importe" type="number" min="0" step="0.01" inputmode="decimal" value="' +
