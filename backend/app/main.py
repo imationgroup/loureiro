@@ -54,7 +54,7 @@ from .test_seguridad import router as router_test_seguridad
 from .recomendaciones import router as router_recomendaciones
 from .velvet import router as router_velvet
 from .tareas import rellenar_terminadas, router as router_tareas
-from . import cobros, recordatorios
+from . import cobros, cubiertos, recordatorios
 from .agenda import limpiar_avisos_agenda_miembros
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -190,6 +190,7 @@ app.include_router(router_geo)
 app.include_router(router_blog)
 app.include_router(router_blog_publico)
 app.include_router(sociedades.router)
+app.include_router(cubiertos.router)
 app.include_router(router_horarios)
 app.include_router(router_equipo)
 app.include_router(recordatorios.router)

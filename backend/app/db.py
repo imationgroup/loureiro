@@ -726,6 +726,18 @@ CREATE TABLE IF NOT EXISTS tareas (
   creado      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Lo que hoy paga un financiador y habría que pagar sin él (cubiertos.py). No
+-- son gastos: no entran en ningún resultado.
+CREATE TABLE IF NOT EXISTS costes_cubiertos (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  concepto TEXT NOT NULL,
+  tipo     TEXT NOT NULL DEFAULT 'mes',   -- mes|anio (€) | sueldos (% de la mano de obra)
+  importe  REAL NOT NULL DEFAULT 0,
+  activo   INTEGER NOT NULL DEFAULT 1,
+  notas    TEXT,
+  creado   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Ajustes sueltos del panel (clave -> valor). Hoy solo el token secreto del
 -- enlace de la agenda para Google Calendar.
 CREATE TABLE IF NOT EXISTS ajustes (

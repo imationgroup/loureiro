@@ -1342,3 +1342,4 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .soc__activa input{ width:18px; height:18px; accent-color:var(--amber); cursor:inherit; }
 .soc__activa:has(:disabled){ cursor:default; }
 .soc--no > dl, .soc--no .soc__cab > b{ opacity:.5; }
+.cub-check{ width:18px; height:18px; accent-color:var(--amber); cursor:pointer; }
