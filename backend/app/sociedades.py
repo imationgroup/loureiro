@@ -55,8 +55,15 @@ def _de(tabla: str, id_) -> int | None:
     return db.escalar(f"SELECT sociedad_id FROM {tabla} WHERE id = ?", (id_,), None) if id_ else None
 
 
+def _de_cliente(id_) -> int | None:
+    """La del cliente, si está activa: con la suya desactivada, lo nuevo que
+    se le haga va a la principal."""
+    return db.escalar("SELECT s.id FROM clientes c JOIN sociedades s ON s.id = c.sociedad_id "
+                      "WHERE c.id = ? AND s.activa = 1", (id_,), None) if id_ else None
+
+
 def _comprobar(d: dict, existente: dict | None):
-    """La sociedad que llega tiene que existir; una dada de baja no se elige
+    """La sociedad que llega tiene que existir; una desactivada no se elige
     para nada nuevo. En blanco es no decir nada."""
     if "sociedad_id" not in d:
         return
@@ -71,7 +78,7 @@ def _comprobar(d: dict, existente: dict | None):
     if not s:
         raise HTTPException(422, "Esa sociedad no existe.")
     if not s["activa"] and sid != (existente or {}).get("sociedad_id"):
-        raise HTTPException(422, f"{s['nombre']} está dada de baja: elige otra sociedad.")
+        raise HTTPException(422, f"{s['nombre']} está desactivada: elige otra sociedad o actívala en Configuración.")
     d["sociedad_id"] = sid
 
 
@@ -103,7 +110,7 @@ def completar(tabla: str, d: dict, existente: dict | None = None):
         d["sociedad_id"] = de_obra
     if nuevo and "sociedad_id" not in d:
         d["sociedad_id"] = (_de("presupuestos", d.get("presupuesto_id")) if tabla == "proformas" else None) \
-            or (_de("clientes", d.get("cliente_id")) if tabla != "clientes" else None) or PRINCIPAL
+            or (_de_cliente(d.get("cliente_id")) if tabla != "clientes" else None) or PRINCIPAL
 
 
 def filtro(sociedad_id: int | None, alias: str = "") -> str:
@@ -140,6 +147,10 @@ def todas() -> list[dict]:
             s["nif"] = NIF or None
         for k in ("opera_con_iva", "presupuestos_con_iva", "irpf_activo", "activa"):
             s[k] = bool(s[k])
+        # Desactivada y sin nada suyo, el panel hace como si no estuviera; con
+        # apuntes tiene que seguir diciendo de quién es cada uno.
+        s["en_uso"] = s["activa"] or any(
+            db.escalar(f"SELECT EXISTS (SELECT 1 FROM {t} WHERE sociedad_id = ?)", (s["id"],)) for t in CON_SOCIEDAD)
     return lista
 
 
@@ -192,7 +203,7 @@ def editar(id_: int, datos: Sociedad, u: dict = Depends(sesion_actual)):
         raise HTTPException(404, "Esa sociedad no existe.")
     d = _limpia(datos, datos.model_fields_set, id_)
     if id_ == PRINCIPAL and d.get("activa") == 0:
-        raise HTTPException(409, "La sociedad principal no se puede dar de baja.")
+        raise HTTPException(409, "La sociedad principal no se puede desactivar.")
     if d:
         with db.tx() as con:
             con.execute(f"UPDATE sociedades SET {', '.join(k + ' = ?' for k in d)} WHERE id = ?",
@@ -206,7 +217,7 @@ def borrar(id_: int, u: dict = Depends(sesion_actual)):
     if id_ == PRINCIPAL:
         raise HTTPException(409, "La sociedad principal no se puede borrar.")
     if any(db.escalar(f"SELECT COUNT(*) FROM {t} WHERE sociedad_id = ?", (id_,)) for t in CON_SOCIEDAD):
-        raise HTTPException(409, "Esa sociedad ya tiene clientes, obras o documentos: dala de baja en vez de borrarla.")
+        raise HTTPException(409, "Esa sociedad ya tiene clientes, obras o documentos: desactívala en vez de borrarla.")
     with db.tx() as con:
         if not con.execute("DELETE FROM sociedades WHERE id = ?", (id_,)).rowcount:
             raise HTTPException(404, "Esa sociedad no existe.")

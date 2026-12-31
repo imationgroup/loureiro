@@ -1554,7 +1554,7 @@ def contabilidad(anio: int | None = None, sociedad: int | None = None, u: dict =
     fg, pg = filtro_gastos(u)
     fg = f"({fg}) AND {sociedades.filtro(sociedad)}"
     i, cuota = imp(), _segun("sociedad_id", "importe * iva / 100", "0")
-    hay_iva = any(s["opera_con_iva"] for s in sociedades.todas() if not sociedad or s["id"] == sociedad)
+    hay_iva = any(s["opera_con_iva"] for s in sociedades.todas() if (s["en_uso"] and not sociedad) or s["id"] == sociedad)
 
     meses = db.filas(f"""
         SELECT mes,

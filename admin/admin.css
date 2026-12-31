@@ -1336,3 +1336,9 @@ body.con-ver-como .lat{top:44px;height:calc(100dvh - 44px)}
 .fh-busca{ display:flex; gap:8px; margin:8px 0; }
 .fh-busca input{ flex:1; min-width:0; padding:8px 11px; border-radius:8px; border:1px solid var(--line-2); background:var(--ink-3); color:var(--txt); font:inherit; }
 .fh-otro{ background:none; border:0; padding:4px 0; font:inherit; font-size:.8rem; cursor:pointer; text-decoration:underline; }
+
+/* Casilla «Activa» de cada sociedad (Configuración). */
+.soc__activa{ display:inline-flex; align-items:center; gap:7px; font-size:.85rem; color:var(--muted); cursor:pointer; }
+.soc__activa input{ width:18px; height:18px; accent-color:var(--amber); cursor:inherit; }
+.soc__activa:has(:disabled){ cursor:default; }
+.soc--no > dl, .soc--no .soc__cab > b{ opacity:.5; }
