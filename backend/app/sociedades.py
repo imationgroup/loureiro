@@ -55,13 +55,6 @@ def _de(tabla: str, id_) -> int | None:
     return db.escalar(f"SELECT sociedad_id FROM {tabla} WHERE id = ?", (id_,), None) if id_ else None
 
 
-def _de_cliente(id_) -> int | None:
-    """La del cliente, si está activa: con la suya desactivada, lo nuevo que
-    se le haga va a la principal."""
-    return db.escalar("SELECT s.id FROM clientes c JOIN sociedades s ON s.id = c.sociedad_id "
-                      "WHERE c.id = ? AND s.activa = 1", (id_,), None) if id_ else None
-
-
 def _comprobar(d: dict, existente: dict | None):
     """La sociedad que llega tiene que existir; una desactivada no se elige
     para nada nuevo. En blanco es no decir nada."""
@@ -110,7 +103,7 @@ def completar(tabla: str, d: dict, existente: dict | None = None):
         d["sociedad_id"] = de_obra
     if nuevo and "sociedad_id" not in d:
         d["sociedad_id"] = (_de("presupuestos", d.get("presupuesto_id")) if tabla == "proformas" else None) \
-            or (_de_cliente(d.get("cliente_id")) if tabla != "clientes" else None) or PRINCIPAL
+            or (_de("clientes", d.get("cliente_id")) if tabla != "clientes" else None) or PRINCIPAL
 
 
 def filtro(sociedad_id: int | None, alias: str = "") -> str:
@@ -208,7 +201,16 @@ def editar(id_: int, datos: Sociedad, u: dict = Depends(sesion_actual)):
         with db.tx() as con:
             con.execute(f"UPDATE sociedades SET {', '.join(k + ' = ?' for k in d)} WHERE id = ?",
                         (*d.values(), id_))
-    return next(s for s in todas() if s["id"] == id_)
+            # Sus clientes: a la principal al desactivarla y de vuelta al
+            # reactivarla, salvo los que se hayan cambiado a otra a mano.
+            movidos = 0
+            if d.get("activa") == 0:
+                movidos = db.clientes_a_la_principal(con)
+            elif d.get("activa") == 1:
+                movidos = con.execute("UPDATE clientes SET sociedad_id = sociedad_previa "
+                                      "WHERE sociedad_previa = ? AND sociedad_id = ?", (id_, PRINCIPAL)).rowcount
+                con.execute("UPDATE clientes SET sociedad_previa = NULL WHERE sociedad_previa = ?", (id_,))
+    return {**next(s for s in todas() if s["id"] == id_), "clientes_movidos": movidos if d else 0}
 
 
 @router.delete("/{id_}")
@@ -219,6 +221,7 @@ def borrar(id_: int, u: dict = Depends(sesion_actual)):
     if any(db.escalar(f"SELECT COUNT(*) FROM {t} WHERE sociedad_id = ?", (id_,)) for t in CON_SOCIEDAD):
         raise HTTPException(409, "Esa sociedad ya tiene clientes, obras o documentos: desactívala en vez de borrarla.")
     with db.tx() as con:
+        con.execute("UPDATE clientes SET sociedad_previa = NULL WHERE sociedad_previa = ?", (id_,))
         if not con.execute("DELETE FROM sociedades WHERE id = ?", (id_,)).rowcount:
             raise HTTPException(404, "Esa sociedad no existe.")
     return {"ok": True}

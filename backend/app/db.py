@@ -1111,6 +1111,15 @@ MIGRACIONES += [("costes", "lineas", "TEXT")]
 # De qué sociedad es cada cosa (ver sociedades.py). Lo que ya había es de la 1.
 TABLAS_CON_SOCIEDAD = ("clientes", "obras", "presupuestos", "facturas", "proformas", "costes", "ingresos")
 MIGRACIONES += [(t, "sociedad_id", "INTEGER NOT NULL DEFAULT 1") for t in TABLAS_CON_SOCIEDAD]
+# La que tenía el cliente antes de que se desactivara (ver clientes_a_la_principal).
+MIGRACIONES += [("clientes", "sociedad_previa", "INTEGER")]
+
+
+def clientes_a_la_principal(con) -> int:
+    """Los clientes de una sociedad desactivada pasan a la principal (pedido el
+    2026-12-31). Se apunta la suya para devolvérsela si se reactiva."""
+    return con.execute("""UPDATE clientes SET sociedad_previa = sociedad_id, sociedad_id = 1
+                          WHERE sociedad_id IN (SELECT id FROM sociedades WHERE activa = 0 AND id != 1)""").rowcount
 
 
 def _sociedades(con):
@@ -1373,6 +1382,7 @@ def migrar():
     # Un presupuesto no se "rechaza", se cancela, y al cancelarlo se pide el
     # motivo. Los que quedaron rechazados pasan al nombre nuevo.
     con.execute("UPDATE presupuestos SET estado = 'cancelado' WHERE estado = 'rechazado'")
+    clientes_a_la_principal(con)
     con.commit()
 
 
